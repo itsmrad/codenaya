@@ -27,7 +27,7 @@ const noPageNote = (result: string) => {
   }
   return toolResultError({ data: result })
     ? "The app doesn't build right now. Fix that, then try again."
-    : "Only Vite, Next.js and TanStack Start projects can be opened for a picture.";
+    : "This kind of project can't be opened for a picture.";
 };
 
 /** Ends the sandbox, and with it the build, once nobody waits for the picture. Returns how to stop asking. */

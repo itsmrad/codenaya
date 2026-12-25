@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requireUserId } from "@/features/auth/server/require-user-id";
-import { PICTURE_FAILED, isPinnedPagesEnabled } from "@/features/pinned-pages/pinned-pages";
+import { PICTURE_FAILED, pinnedPagesEnabled } from "@/features/pinned-pages/pinned-pages";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
 import { inngest } from "@/inngest/client";
 import { convex } from "@/lib/convex-client";
@@ -16,7 +16,7 @@ const requestSchema = z.object({ projectId: z.string(), path: z.string().min(1).
 
 /** POST /api/pinned-pages: pins a page of the app, or asks for a new picture of a pinned one. The window reads the rest from Convex. */
 export async function POST(request: Request) {
-  if (!isPinnedPagesEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!pinnedPagesEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const { userId, unauthorized } = await requireUserId();
   if (unauthorized) return unauthorized;
 

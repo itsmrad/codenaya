@@ -84,7 +84,7 @@ test.each([
   ["Error: Build failed. SECRET", "The app doesn't build right now. Fix that, then try again."],
   [`${APP_NOT_OPENING}. SECRET`, "The app builds, but its first page could not be opened in a browser."],
   [BUILD_VERIFIED, "The app builds, but its first page could not be opened in a browser."],
-  [BUILD_NOT_CHECKED, "Only Vite, Next.js and TanStack Start projects can be opened for a picture."],
+  [BUILD_NOT_CHECKED, "This kind of project can't be opened for a picture."],
 ])("says why there is no picture after %j", async (result, note) => {
   mocks.check.mockResolvedValue(result);
   await take();

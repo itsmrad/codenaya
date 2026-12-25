@@ -126,7 +126,7 @@ paused sandboxes: nobody has confirmed that yet.
 
 ## Pinned pages
 
-Off by default. With `NEXT_PUBLIC_PINNED_PAGES=true` a user can pin up to 5 pages of a project,
+Off by default. With `PINNED_PAGES_ENABLED=true` a user can pin up to 5 pages of a project,
 and Codenaya keeps a picture of each. The variable is read when the app is built, so set it and
 deploy again. Users pay no credits for it, so the sandbox time is yours: decide on that first.
 

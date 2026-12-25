@@ -17,7 +17,7 @@ const post = (body: unknown = { projectId: "p1", path: "/pricing" }) =>
 beforeEach(() => {
   resetRateLimits();
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "key");
-  vi.stubEnv("NEXT_PUBLIC_PINNED_PAGES", "true");
+  vi.stubEnv("PINNED_PAGES_ENABLED", "true");
   vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.auth.mockResolvedValue({ userId: "user_1" });
   mocks.query.mockReset().mockResolvedValue({ _id: "p1" });
@@ -32,7 +32,7 @@ test("pins the page as the signed-in user and starts its picture", async () => {
 });
 
 test("does nothing at all while the feature is off", async () => {
-  vi.stubEnv("NEXT_PUBLIC_PINNED_PAGES", "");
+  vi.stubEnv("PINNED_PAGES_ENABLED", "");
   expect((await post()).status).toBe(404);
   expect([mocks.auth, mocks.query, mocks.mutation, mocks.send].flatMap(({ mock }) => mock.calls)).toEqual([]);
 });

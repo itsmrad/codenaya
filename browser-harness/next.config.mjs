@@ -9,7 +9,7 @@ export default {
   typescript: { ignoreBuildErrors: true },
   agentRules: false,
   // Off by default in the real app.
-  env: { NEXT_PUBLIC_PINNED_PAGES: "true" },
+  env: { SHOW_PINNED_PAGES: "true" },
   turbopack: {
     root,
     // Each stands for exactly this import; the paths start at this folder.

@@ -117,7 +117,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { isPinnedPagesEnabled } from "@/features/pinned-pages/pinned-pages";
+import { showPinnedPages } from "@/features/pinned-pages/pinned-pages";
 
 import { useProject, useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
@@ -915,7 +915,7 @@ export const PreviewView = ({
                     <PencilIcon />
                     Add notes
                   </DropdownMenuItem>
-                  {isPinnedPagesEnabled() && (
+                  {showPinnedPages() && (
                     <DropdownMenuItem onSelect={() => setPinsOpen(true)}>
                       <PinIcon />
                       Pinned pages
@@ -960,7 +960,7 @@ export const PreviewView = ({
             <PencilIcon className="size-4" />
           </Button>
         )}
-        {!isMobile && isPinnedPagesEnabled() && (
+        {!isMobile && showPinnedPages() && (
           <Button
             size="icon"
             variant="ghost"

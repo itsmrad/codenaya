@@ -3,6 +3,7 @@ import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 
 import { preRegisteredOAuthProviderIds } from "./src/features/integrations/catalog";
+import { pinnedPagesEnabled } from "./src/features/pinned-pages/pinned-pages";
 
 const nextConfig: NextConfig = {
   // Enable Next.js 16 Partial Prerendering and Cache Components
@@ -15,6 +16,7 @@ const nextConfig: NextConfig = {
     CODENAYA_PREREGISTERED_OAUTH_PROVIDERS: preRegisteredOAuthProviderIds(process.env),
     // So the template list can leave out Expo's card while Expo is off (#345).
     SHOW_EXPO_TEMPLATE: String(process.env.EXPO_ENABLED === "true"),
+    SHOW_PINNED_PAGES: String(pinnedPagesEnabled()),
   },
   // Stop `next dev` upserting its agent-rules block into AGENTS.md (#81).
   agentRules: false,
