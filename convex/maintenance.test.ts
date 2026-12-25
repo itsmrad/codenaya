@@ -280,6 +280,8 @@ describe("pruneUnusedUploads", () => {
       })],
     ["a problem report", (ctx, _projectId, storageId) =>
       ctx.db.insert("feedbackReports", { userId: ALICE, message: "Broken", details: {}, pictureId: storageId })],
+    ["a pinned page", (ctx, projectId, storageId) =>
+      ctx.db.insert("pinnedPages", { projectId, path: "/", state: "ready", pictureId: storageId })],
   ])("keeps the blob of %s", async (_name, hold) => {
     const { ids, left, prune } = await setup(1, hold);
     vi.setSystemTime(START + 2 * DAY);

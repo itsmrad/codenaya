@@ -1257,6 +1257,21 @@ export default defineSchema({
     .index("by_projectId", ["projectId"])
     .index("by_projectId_and_proofOf", ["projectId", "proofOf"]),
 
+  /** Pages of an app that should stay as they are (#349), with a picture of each. */
+  pinnedPages: defineTable({
+    projectId: v.id("projects"),
+    // Of the app itself: no host, no query.
+    path: v.string(),
+    state: v.union(v.literal("taking"), v.literal("ready"), v.literal("failed")),
+    // Why there is no new picture, in our own words.
+    note: v.optional(v.string()),
+    // Stays while a newer one is being taken.
+    pictureId: v.optional(v.id("_storage")),
+    takenAt: v.optional(v.number()),
+  })
+    .index("by_projectId_and_path", ["projectId", "path"])
+    .index("by_pictureId", ["pictureId"]),
+
   // ─── Showcase ───
   showcaseProjects: defineTable({
     projectId: v.id("projects"),

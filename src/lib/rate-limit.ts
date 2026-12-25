@@ -477,6 +477,13 @@ export const SLACK_CODE_RATE_LIMIT: RateLimitConfig = {
   windowMs: 10 * 60_000,
 };
 
+/** Each builds the app in a sandbox of its own to take a picture of one page. */
+export const PINNED_PAGE_RATE_LIMIT: RateLimitConfig = {
+  scope: "pinned-page",
+  limit: 10,
+  windowMs: 60 * 60_000,
+};
+
 /** Standard 429 response with a `Retry-After` header. */
 export function rateLimitedResponse(result: RateLimitResult): Response {
   return Response.json(

@@ -27,6 +27,7 @@ import {
   PowerOffIcon,
   EraserIcon,
   PencilIcon,
+  PinIcon,
   WrenchIcon,
 } from "lucide-react";
 
@@ -114,6 +115,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
+import { isPinnedPagesEnabled } from "@/features/pinned-pages/pinned-pages";
 
 import { useProject, useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
@@ -142,6 +144,11 @@ const PreviewNotes = dynamic(
 
 const ProjectSetupDialog = dynamic(
   () => import("./project-setup-dialog").then((mod) => mod.ProjectSetupDialog),
+  { ssr: false },
+);
+
+const PinnedPagesDialog = dynamic(
+  () => import("@/features/pinned-pages/components/pinned-pages-dialog").then((mod) => mod.PinnedPagesDialog),
   { ssr: false },
 );
 
@@ -251,6 +258,7 @@ export const PreviewView = ({
   });
   useRestartOnSetup(projectId, sandbox.restart);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [pinsOpen, setPinsOpen] = useState(false);
 
   // WebContainer runs in this page, so it receives only variables already destined
   // for the client bundle. Secrets go to the E2B sandbox, which runs server-side.
@@ -757,6 +765,7 @@ export const PreviewView = ({
   return (
     <div className="h-full flex flex-col bg-background">
       {setupOpen && <ProjectSetupDialog projectId={projectId} files={files} open onOpenChange={setSetupOpen} />}
+      {pinsOpen && <PinnedPagesDialog projectId={projectId} onClose={() => setPinsOpen(false)} />}
       {/* Secrets are withheld from WebContainer because it boots in this page, so
           anything mounted there is readable by the end user. Saying so explicitly
           beats letting the generated app fail with a confusing runtime error the
@@ -869,6 +878,12 @@ export const PreviewView = ({
                     <PencilIcon />
                     Add notes
                   </DropdownMenuItem>
+                  {isPinnedPagesEnabled() && (
+                    <DropdownMenuItem onSelect={() => setPinsOpen(true)}>
+                      <PinIcon />
+                      Pinned pages
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onSelect={toggleTerminal}>
                     <TerminalSquareIcon />
                     {showTerminal ? "Hide logs" : "Show logs"}
@@ -906,6 +921,18 @@ export const PreviewView = ({
             onClick={toggleNotes}
           >
             <PencilIcon className="size-4" />
+          </Button>
+        )}
+        {!isMobile && isPinnedPagesEnabled() && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className={PREVIEW_BAR_ICON}
+            title="Pin pages that should stay as they are"
+            aria-label="Pinned pages"
+            onClick={() => setPinsOpen(true)}
+          >
+            <PinIcon className="size-4" />
           </Button>
         )}
         {/* A phone-width panel is already a phone-sized frame. */}
