@@ -347,6 +347,8 @@ test("version history and a restore", async ({ app }) => {
     const messageId = await app.message("assistant", "Done.", { completedAt: Date.now() - 60_000 });
     await app.t.mutation(api.system.createProjectCheckpoint, { internalKey: KEY, projectId: app.projectId, messageId, label });
   }
+  // An edit in the checkpoint's own millisecond could be from before it, and gets no mark.
+  await new Promise((resolve) => setTimeout(resolve, 5));
   await app.alice.mutation(api.files.updateFile, { id: footer, content: "mine" });
   await app.open();
   await app.press("Version history");
