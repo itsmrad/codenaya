@@ -56,13 +56,12 @@ type Model = ReturnType<typeof buildAgentKitModel>;
 
 /** Anthropic takes its limit from the request alone, which our builder sets high. */
 const withOutputCap = (model: Model): Model => {
-  if (model.format !== "anthropic") return model;
   const onCall = model.onCall as ((adapter: unknown, body: Record<string, unknown>) => void) | undefined;
   return {
     ...model,
     onCall(adapter: unknown, body: Record<string, unknown>) {
       onCall?.(adapter, body);
-      body.max_tokens = MAX_OUTPUT_TOKENS;
+      if (model.format === "anthropic") body.max_tokens = MAX_OUTPUT_TOKENS;
     },
   } as Model;
 };
