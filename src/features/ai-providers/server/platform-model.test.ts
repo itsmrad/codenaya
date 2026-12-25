@@ -48,6 +48,18 @@ describe("platform models", () => {
     expect(editor.modelId).toBe("small-model");
   });
 
+  it.each([
+    ["openrouter", "openai/gpt-5.6-luna", { temperature: 0.3, max_tokens: 32_000 }],
+    ["openrouter", "anthropic/claude-sonnet-5.5", { temperature: 0.3, max_tokens: 32_000 }],
+    ["openai", "gpt-5.6-luna", { temperature: 0.3, max_completion_tokens: 32_000 }],
+    // May be able to write less: OpenRouter would find no provider for it.
+    ["openrouter", "someone/small-model", { temperature: 0.3 }],
+    ["groq", "openai/gpt-oss-120b", { temperature: 0.3 }],
+  ] as const)("caps what a reply on %s %s may cost", (provider, model, parameters) => {
+    vi.stubEnv(PLATFORM_KEY_ENV[provider], "key");
+    expect(platformAgentModel(provider, model, 0.3).options.defaultParameters).toEqual(parameters);
+  });
+
   it("covers every platform provider", () => {
     expect(Object.keys(PLATFORM_KEY_ENV).sort()).toEqual([...PLATFORM_PROVIDER_IDS].sort());
   });

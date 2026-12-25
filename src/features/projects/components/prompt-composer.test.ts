@@ -1,6 +1,6 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PromptComposer } from "./prompt-composer";
+import { PromptComposer, type PromptPictures } from "./prompt-composer";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputTools } from "@/components/ai-elements/prompt-input";
 import { StyleButton } from "@/features/conversations/components/style-button";
 import { Select, SelectTrigger } from "@/components/ui/select";
@@ -29,6 +29,7 @@ vi.mock("@/features/conversations/hooks/use-agent-model", () => ({ useAgentModel
 vi.mock("@/features/conversations/hooks/use-agent-tasks", () => ({ useSwarmEnabled: () => false }));
 vi.mock("@/features/conversations/hooks/use-enhance-prompt", () => ({ useEnhancePrompt: () => ({ isEnhancing: false }) }));
 vi.mock("@/features/conversations/components/agent-model-select", () => ({ AgentModelSelect: "div" }));
+vi.mock("@/features/conversations/components/composer-attach-button", () => ({ ComposerAttachButton: "button" }));
 vi.mock("@/features/conversations/components/enhance-prompt-button", () => ({ EnhancePromptButton: "button" }));
 vi.mock("@/features/conversations/components/plan-mode-toggle", () => ({ PlanModeToggle: "mode-toggle" }));
 vi.mock("@/components/ai-elements/prompt-input", () => ({
@@ -110,4 +111,51 @@ it("puts the modes and the model under the textarea, without a framework row or 
   expect(tools).toHaveLength(2);
   expect(find(tools[0], "mode-toggle")).toBeDefined();
   expect(find(tree, Select)).toBeUndefined();
+});
+
+it("keeps the pictures when nothing was started, and waits for ones that can't be sent yet", async () => {
+  const onSubmit = vi.fn().mockResolvedValue(false);
+  const file = { id: "a", type: "file" as const, url: "blob:a", mediaType: "image/png" };
+  const submit = (pictures: Partial<PromptPictures>) => {
+    harness.resetCursor();
+    const tree = PromptComposer({ onSubmit, pictures: { fileState: [[file], vi.fn()], render: () => null, ...pictures } });
+    return (find(tree, PromptInput).props.onSubmit as (message: object) => Promise<void>)({ text: "Like this", files: [file] });
+  };
+  // PromptInput drops the files of a submit that ends without an error.
+  await expect(submit({})).rejects.toThrow();
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  await submit({ blocked: true });
+  await submit({ fileState: [[{ ...file, prepare: async () => new File([], "a") }], vi.fn()] });
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+it("holds \"Plan pages first\" as Start for pictures, and keeps the box when the plan is closed", async () => {
+  const onSubmit = vi.fn().mockResolvedValue(false);
+  const file = { id: "a", type: "file" as const, url: "blob:a", mediaType: "image/png" };
+  const render = (pictures: Partial<PromptPictures> = {}) => {
+    harness.resetCursor();
+    return PromptComposer({
+      onSubmit, initialPrompt: "Like this", initialMode: "plan",
+      pictures: { fileState: [[file], vi.fn()], render: () => null, ...pictures },
+    });
+  };
+  // The first button in the box: the style button is not there for a plan.
+  const press = async (tree: ReactNode) => {
+    const button = find(tree, "button");
+    expect(find(button, "span").props.children).toBe("Plan pages first");
+    (button.props.onClick as () => void)();
+    await new Promise((resolve) => setTimeout(resolve));
+    return button.props.disabled;
+  };
+  const holds: Partial<PromptPictures>[] = [
+    { blocked: true },
+    { fileState: [[{ ...file, prepare: async () => new File([], "a") }], vi.fn()] },
+  ];
+  for (const hold of holds) expect(await press(render(hold))).toBe(true);
+  expect(onSubmit).not.toHaveBeenCalled();
+
+  // It sends no files along, so a start that didn't happen must not look for them.
+  expect(await press(render())).toBe(false);
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("Like this", "plan", undefined, undefined, true);
+  expect(find(render(), "textarea").props.value).toBe("Like this");
 });

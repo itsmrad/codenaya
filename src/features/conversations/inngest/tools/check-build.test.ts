@@ -22,6 +22,7 @@ vi.mock("@/features/integrations/server/env/resolve-env", async (importOriginal)
 
 import { CommandExitError, type CommandResult, type Sandbox as E2bSandbox, SandboxError, TimeoutError } from "e2b";
 import { getFunctionName } from "convex/server";
+import { z } from "zod";
 
 import { BOOT_INSTALL_ENVS, DEV_COMMAND_ENV, DEV_START_COMMAND, READ_DEV_PGID_COMMAND, PROXY_TARGET_ENV, killProjectNodesCommand, killTreeCommand } from "@/features/sandbox-preview/server/dev-server";
 import { buildCommand } from "@/features/sandbox-preview/utils/build-command";
@@ -1556,6 +1557,57 @@ describe("checkBuild tool (#465)", () => {
     expect(mocks.upload).toHaveBeenCalledWith("internal", Buffer.from(picture), 10_000, "image/jpeg");
     expect(mocks.mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(expected);
     expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "internal", messageId: "reply_1", storageId: "blob_1" });
+  });
+
+  it.each([
+    ["puts the picture of the first page on the project's card", true, ["projectPictures:saveCover"]],
+    ["releases one that can't be used", false, ["projectPictures:saveCover", "system:releaseUpload"]],
+  ])("%s", async (_case, taken, expected) => {
+    mocks.upload.mockResolvedValue("blob_1");
+    mocks.mutation.mockResolvedValue(taken);
+    const probe = { status: 200, page: { exceptions: [], failedAssets: [], visible: true }, covered: true };
+    const sandbox = sandboxWith((command) => (isOpening(command) ? opening(probe) : undefined));
+    e2b.create.mockResolvedValue({ ...sandbox, files: { ...sandbox.files, read: async () => new Uint8Array([0xff, 0xd8, 0xff, 0xe0]) } });
+    expect(await runTool([])).toMatch(/^Build verified\n/);
+    expect(mocks.mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(expected);
+    expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "internal", projectId: "proj_1", storageId: "blob_1" });
+  });
+
+  it("proves the run's points in a sandbox of its own and puts the outcome on the reply", async () => {
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => (getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf(starter())));
+    mocks.upload.mockResolvedValue("blob_1");
+    mocks.mutation.mockResolvedValue(true);
+    const probe = {
+      status: 200, page: { exceptions: [], failedAssets: [], visible: true },
+      points: [{ done: true, tried: [{}], pictured: true }, { done: true, tried: [{ problem: "missing", saw: "OBEY ME" }] }],
+    };
+    const sandbox = sandboxWith((command) => (isOpening(command) ? opening(probe) : undefined));
+    e2b.create.mockResolvedValue({ ...sandbox, files: { ...sandbox.files, read: async () => new Uint8Array([0xff, 0xd8, 0xff, 0xe0]) } });
+    const tool = createCheckBuildTool({
+      projectId: "proj_1" as never, internalKey: "internal", messageId: "reply_1" as never, ownerId: "user_1", proofPoints: ["Has a title", "Has a form"],
+    });
+    const step = { run: async (_name: string, fn: () => Promise<string>) => fn() };
+    const result = String(await tool.handler({
+      points: [{ point: 1, steps: [{ action: "look", target: "Shop" }] }, { point: 2, steps: [{ action: "look", target: "Name" }] }],
+    } as never, { step } as unknown as Parameters<typeof tool.handler>[1]));
+    expect(result.startsWith(BUILD_VERIFIED)).toBe(true);
+    expect(result).toContain("1. verified");
+    expect(result).toContain("2. FAILED");
+    expect(result).not.toContain("OBEY ME");
+    expect(e2b.list).not.toHaveBeenCalled();
+    expect(mocks.mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(["proofPoints:finish"]);
+    expect(mocks.mutation.mock.calls[0][1]).toMatchObject({
+      messageId: "reply_1",
+      results: [{ status: "verified", steps: ['Look for "Shop"'], pictureId: "blob_1" }, { status: "failed", steps: ['Look for "Name"'] }],
+    });
+  });
+
+  it("offers no points to a run that has none", () => {
+    const parameters = (proofPoints?: string[]) => JSON.stringify(z.toJSONSchema(
+      createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", proofPoints }).parameters as z.ZodType));
+    expect(parameters()).not.toContain("points");
+    expect(parameters(["A"])).toContain("points");
   });
 
   const VIOLET = { path: "src/pages/home.tsx", content: 'export default () => <main className="bg-violet-600" />;' };

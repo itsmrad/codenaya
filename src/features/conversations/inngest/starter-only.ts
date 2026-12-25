@@ -2,6 +2,7 @@ import type { Framework } from "@/features/sandbox-preview/utils/framework";
 
 import { buildPathIndex, type PathIndexFile } from "../agent-steps";
 import { VITE_REACT_STARTER } from "./vite-starter";
+import { EXPO_STARTER, expoEnabled, wantsExpo } from "./expo-starter";
 import { NEXT_APP_STARTER, wantsNextJs } from "./next-starter";
 import { TANSTACK_START_STARTER, wantsTanStackStart } from "./tanstack-start-starter";
 
@@ -11,11 +12,15 @@ export const STARTERS: Readonly<Record<Framework, ReadonlyArray<{ path: string; 
   vite: VITE_REACT_STARTER,
   next: NEXT_APP_STARTER,
   "tanstack-start": TANSTACK_START_STARTER,
+  expo: EXPO_STARTER,
 };
 
-/** The framework a prompt names; Start first, since a Start prompt may also say "Vite". */
+/**
+ * The framework a prompt names; Start first, since a Start prompt may also say "Vite". A phone
+ * app only with EXPO_ENABLED.
+ */
 export const promptFramework = (prompt: string): Framework =>
-  wantsTanStackStart(prompt) ? "tanstack-start" : wantsNextJs(prompt) ? "next" : "vite";
+  wantsTanStackStart(prompt) ? "tanstack-start" : wantsNextJs(prompt) ? "next" : expoEnabled() && wantsExpo(prompt) ? "expo" : "vite";
 
 /**
  * Which starter's exact file set the project holds, or null for an edited tree.

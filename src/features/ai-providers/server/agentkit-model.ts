@@ -34,6 +34,8 @@ export interface ModelTarget {
   model: string;
   /** Omitted for models that reject a non-default temperature. Never sent to Anthropic. */
   temperature?: number;
+  /** Omitted to leave the model its own limit. Anthropic always gets `ANTHROPIC_MAX_TOKENS`. */
+  maxTokens?: number;
 }
 
 export function buildAgentKitModel({
@@ -42,6 +44,7 @@ export function buildAgentKitModel({
   baseUrl,
   model,
   temperature,
+  maxTokens,
 }: ModelTarget) {
   const url = baseUrlFor({ provider, baseUrl });
 
@@ -54,11 +57,16 @@ export function buildAgentKitModel({
     });
   }
 
+  const defaultParameters = {
+    ...(temperature !== undefined ? { temperature } : {}),
+    // OpenAI's current models refuse `max_tokens`.
+    ...(maxTokens !== undefined ? { [provider === "openai" ? "max_completion_tokens" : "max_tokens"]: maxTokens } : {}),
+  };
   const adapter = openai({
     model,
     apiKey,
     baseUrl: url,
-    ...(temperature !== undefined ? { defaultParameters: { temperature } } : {}),
+    ...(Object.keys(defaultParameters).length > 0 ? { defaultParameters } : {}),
   });
   const parallel = AI_PROVIDERS[provider].parallelToolCalls !== false;
 

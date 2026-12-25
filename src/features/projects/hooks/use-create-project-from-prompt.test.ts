@@ -55,6 +55,7 @@ vi.mock("react", async (importOriginal) => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/features/conversations/hooks/use-agent-model", () => ({ useAgentModel: () => [model] }));
+vi.mock("./use-start-pictures", () => ({ useUploadStartPictures: () => mocks.upload }));
 vi.mock("./use-projects", () => ({ useUpdateProjectInstructions: () => vi.fn() }));
 vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: (ask: unknown) => mocks.ask(ask), forgetSetup: () => mocks.forget() }));
 vi.mock("@/features/conversations/setup-questions", () => ({
@@ -69,7 +70,8 @@ vi.mock("ky", async (importOriginal) => ({
 }));
 
 const mocks = vi.hoisted(() => ({
-  ask: vi.fn(), forget: vi.fn(), post: vi.fn(), push: vi.fn(),
+  ask: vi.fn(), forget: vi.fn(), post: vi.fn(), push: vi.fn(), sent: vi.fn(),
+  upload: vi.fn(async (): Promise<{ images: string[]; sent: () => void }> => ({ images: [], sent: () => {} })),
   toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
 }));
 
@@ -103,7 +105,7 @@ describe("createProject failure contract and submission lock", () => {
     expect(await createProject("A blog")).toBe(false);
     expect(mocks.ask).toHaveBeenCalledTimes(1);
     answer(null);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(mocks.post).toHaveBeenCalled());
     expect(await createProject("A blog")).toBe(false);
     expect(mocks.post).toHaveBeenCalledTimes(1);
     finish({ projectId: "project-1" });
@@ -142,6 +144,14 @@ describe("createProject failure contract and submission lock", () => {
     expect(json).not.toHaveProperty("mode");
   });
 
+  it("opens a finished template on its preview, and anything else as before", async () => {
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog", "blog")).toBe(true);
+    expect(mocks.push).toHaveBeenLastCalledWith("/projects/project-1?view=preview");
+    expect(await createProject("A blog")).toBe(true);
+    expect(mocks.push).toHaveBeenLastCalledWith("/projects/project-1");
+  });
+
   it("returns false on setup cancellation and permits retry", async () => {
     mocks.ask.mockResolvedValueOnce(undefined);
     const { createProject } = useCreateProjectFromPrompt();
@@ -164,6 +174,26 @@ describe("createProject failure contract and submission lock", () => {
     expect(mocks.push).not.toHaveBeenCalled();
   });
 
+  const answer = (status: number, body: object, headers?: HeadersInit) => new HTTPError(
+    new Response(JSON.stringify(body), { status, headers }),
+    new Request("https://example.test"),
+    {} as never,
+  );
+  it.each([
+    ["too many in a minute", answer(429, { error: "Too many requests. Try again in 42 second(s)." }, { "Retry-After": "42" }), /in 42 seconds/],
+    ["a prompt over the limit", answer(400, { error: "Invalid request", details: { prompt: ["Too big"] } }), /too long.*50,000/],
+    ["a session that ended", answer(401, { error: "Unauthorized" }), /signed out/],
+    // The server may have made it: doing it again makes a second project.
+    ["no answer", new TypeError("Failed to fetch"), /may already be there/],
+    ["a gateway that gave up", answer(504, {}), /may already be there/],
+    ["a server error", answer(500, {}), /^Unable to create project$/],
+  ])("says what to do after %s", async (_, error, words) => {
+    mocks.post.mockReturnValueOnce({ json: async () => { throw error; } });
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog")).toBe(false);
+    expect(mocks.toast.error).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words));
+  });
+
   it("counts dispatch failure with an existing project as success", async () => {
     const error = new HTTPError(
       new Response(JSON.stringify({ code: "dispatch_failed", projectId: "project-1" }), { status: 502 }),
@@ -174,6 +204,58 @@ describe("createProject failure contract and submission lock", () => {
     const { createProject } = useCreateProjectFromPrompt();
     expect(await createProject("A blog")).toBe(true);
     expect(mocks.push).toHaveBeenCalledWith("/projects/project-1");
+  });
+
+  describe("the pictures in the box", () => {
+    beforeEach(() => {
+      mocks.upload.mockResolvedValue({ images: ["s1"], sent: mocks.sent });
+    });
+    afterEach(() => {
+      mocks.upload.mockResolvedValue({ images: [], sent: () => {} });
+    });
+
+    it("go with the prompt, and leave the box once the project exists", async () => {
+      expect(await useCreateProjectFromPrompt().createProject("Build this")).toBe(true);
+      expect(mocks.post.mock.calls[0][1].json).toMatchObject({ prompt: "Build this", images: ["s1"] });
+      expect(mocks.sent).toHaveBeenCalledTimes(1);
+    });
+
+    it("stay in the box when nothing was created", async () => {
+      mocks.post.mockReturnValueOnce({ json: async () => { throw new Error("offline"); } });
+      expect(await useCreateProjectFromPrompt().createProject("Build this")).toBe(false);
+      expect(mocks.sent).not.toHaveBeenCalled();
+    });
+
+    it("stop the start when they can't be uploaded, instead of going missing", async () => {
+      mocks.upload.mockRejectedValueOnce(new Error("offline"));
+      expect(await useCreateProjectFromPrompt().createProject("Build this")).toBe(false);
+      expect(mocks.post).not.toHaveBeenCalled();
+      expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining("couldn't be sent"));
+    });
+
+    it("wait for the plan: they stay in the box when it is closed or the start fails, and go with its build", async () => {
+      const { createProject } = useCreateProjectFromPrompt();
+      const planFirst = () => createProject("Build this", undefined, false, "plan", undefined, undefined, true);
+      mocks.ask.mockResolvedValueOnce(undefined);
+      expect(await planFirst()).toBe(false);
+      expect(mocks.upload).not.toHaveBeenCalled();
+
+      mocks.ask.mockResolvedValue({ answers: {}, message: "Build this\n\nBuild this plan:" });
+      mocks.post.mockReturnValueOnce({ json: async () => { throw new Error("offline"); } });
+      expect(await planFirst()).toBe(false);
+      expect(mocks.sent).not.toHaveBeenCalled();
+      expect(mocks.forget).not.toHaveBeenCalled();
+
+      expect(await planFirst()).toBe(true);
+      expect(mocks.post.mock.lastCall?.[1].json).toMatchObject({ prompt: "Build this\n\nBuild this plan:", images: ["s1"] });
+      expect(mocks.sent).toHaveBeenCalledTimes(1);
+    });
+
+    it("stay in the box when a template starts", async () => {
+      expect(await useCreateProjectFromPrompt().createProject("A shop", "todo" as never)).toBe(true);
+      expect(mocks.upload).not.toHaveBeenCalled();
+      expect(mocks.sent).not.toHaveBeenCalled();
+    });
   });
 
   describe("credential refusals and the saved landing draft", () => {

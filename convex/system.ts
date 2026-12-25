@@ -2,6 +2,7 @@ import { compareValues, v } from "convex/values";
 
 import { MAX_ENV_KEY_LENGTH, MAX_ENV_VARS, isValidEnvKey } from "../src/features/integrations/env-keys";
 import { publicValueSecretRule } from "../src/features/integrations/credential-guard";
+import { requestLabel } from "../src/features/conversations/agent-memory";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -59,6 +60,7 @@ import {
 import { folderRepoPath, isInside, withoutPrivateFiles } from "./projectTransfer";
 import { scheduleAlert } from "./pushSubscriptions";
 import { bumpEnvGeneration } from "./runtimeHandles";
+import { markEntryChanged } from "./showcaseEntry";
 import { resolveProjectSkills } from "./skills";
 import { countProjectBuilt } from "./stats";
 import {
@@ -418,7 +420,7 @@ export const createProjectCheckpoint = mutation({
     return await createCheckpoint(ctx, {
       projectId: args.projectId,
       messageId: args.messageId,
-      label: args.label,
+      label: requestLabel(args.label),
       byBot: (await ctx.db.get("conversations", message.conversationId))?.botId !== undefined,
     });
   },
@@ -466,6 +468,7 @@ export const updateFile = mutation({
     if (locked) throw lockedError(locked);
 
     await writeFileContent(ctx, file, args.content);
+    await markEntryChanged(ctx, args.projectId);
 
     return args.fileId;
   },
@@ -502,6 +505,7 @@ export const createFile = mutation({
     });
     await insertFileContent(ctx, fileId, args.projectId, args.content);
     await recordPackageJsonReady(ctx, args);
+    await markEntryChanged(ctx, args.projectId);
 
     return fileId;
   },
@@ -568,6 +572,7 @@ export const createFiles = mutation({
 
       results.push({ name: file.name, fileId });
     }
+    if (results.some((result) => !result.error)) await markEntryChanged(ctx, args.projectId);
 
     return results;
   },
@@ -635,6 +640,7 @@ export const renameFile = mutation({
       name: args.newName,
       updatedAt: Date.now(),
     });
+    await markEntryChanged(ctx, args.projectId);
 
     return args.fileId;
   },
@@ -660,6 +666,7 @@ export const deleteFile = mutation({
     if (locked) throw lockedError(locked);
 
     await deleteFileTree(ctx, file);
+    await markEntryChanged(ctx, args.projectId);
 
     return args.fileId;
   },
@@ -785,7 +792,8 @@ export const createBinaryFile = mutation({
       parentId: args.parentId,
       updatedAt: Date.now(),
     });
-    
+    await markEntryChanged(ctx, args.projectId);
+
     return fileId;
   },
 });

@@ -50,6 +50,18 @@ describe("detectFramework", () => {
     expect(detectFramework(["package.json"])).toBeNull();
   });
 
+  it("detects Expo last, and leaves an app whose dev script runs something else alone", () => {
+    const expo = { dependencies: { expo: "58.1.5" } };
+    expect(detectFramework(["package.json"], expo)).toBe("expo");
+    expect(detectFramework(["package.json"], { ...expo, scripts: { dev: "expo start --tunnel" } })).toBe("expo");
+    expect(detectFramework(["package.json"], { ...expo, scripts: { dev: "node server.js" } })).toBeNull();
+    expect(detectFramework(["package.json", "app.json", "app/_layout.tsx"])).toBe("expo");
+    expect(detectFramework(["package.json", "app.json"])).toBeNull();
+    expect(detectFramework(["package.json", "vite.config.ts"], expo)).toBe("vite");
+    expect(detectFramework(["package.json", "next.config.ts"], expo)).toBe("next");
+    expect(needsSandbox("expo")).toBe(true);
+  });
+
   it("ignores configs that are not at the project root", () => {
     expect(detectFramework(["package.json", "app/vite.config.ts", "app/next.config.js"])).toBeNull();
   });

@@ -26,6 +26,24 @@ The hand button beside the model sets how free the agent is in this project. It 
 
 The question appears above the message box, and the agent waits up to 15 minutes for you. If you say no, or don't answer, it changes nothing more in that run. Risky actions in connected services always ask, with every choice.
 
+## Let a run prove its work
+
+The same menu has **Prove it works**. It is off by default and uses more credits.
+
+With it on, a Build message starts with 3 to 5 points taken from your request, such as "Sending the form shows a thank you message". They stand on the run in place of its task list. When the build passes, Codenaya opens a copy of your app and tries each point:
+
+| Result | What it means |
+| --- | --- |
+| **Verified** | The steps worked and brought up the expected text. |
+| **Failed** | The steps worked, but the expected text never came, or the page threw an error. |
+| **Not checked** | Nobody knows. It took too long, a button was not found, or it needs a sign-in or your environment variables. |
+
+The agent chooses the steps, and Codenaya gives the result. Open **How it was checked** under a point for the steps and a picture of the app after the last one. So read a point as "this worked once, this way", not as a full test. The agent may correct a failed point once. A file changed after the check turns every result back to **Not checked**.
+
+Press **Fix this one** under a failed point to send just that point back to the agent. The pictures are only for you. A run's pictures go once 10 newer runs of the project have some; its words stay.
+
+Ask / Plan messages, Swarm messages and bots have no points.
+
 ## Ask a question
 
 In **Ask / Plan**, the agent can read your project but not change it. Ask how something works or why something fails, and you get an answer in the chat.

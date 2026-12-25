@@ -3,7 +3,8 @@ import { hasPendingIntent, savePendingIntent, takePendingIntent } from "@/lib/pe
 /**
  * A repo from an "Open in Codenaya" link (/import) opened while signed out, or
  * one that needs GitHub connected first, kept across the redirects so the
- * dashboard can open the import dialog when the user is back.
+ * dashboard can open the import dialog when the user is back. Empty when the
+ * visitor only chose to import: the dialog then opens without an address.
  */
 export const savePendingImport = (repo: string) =>
   savePendingIntent({ kind: "import", repo });

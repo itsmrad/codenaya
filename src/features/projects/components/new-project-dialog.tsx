@@ -11,6 +11,7 @@ import {
 import type { ProjectFramework } from "../utils/project-framework";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
 import type { DesignKitName } from "@/features/conversations/design-kits";
+import { useStartPictures } from "../hooks/use-start-pictures";
 import { useCreateProjectFromPrompt } from "../hooks/use-create-project-from-prompt";
 import { PromptComposer } from "./prompt-composer";
 
@@ -24,6 +25,7 @@ export const NewProjectDialog = ({
   onOpenChange,
 }: NewProjectDialogProps) => {
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
+  const pictures = useStartPictures();
 
   const handleSubmit = async (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName, planFirst?: boolean) => {
     const created = await createProject(prompt, undefined, false, mode, framework, designKit, planFirst);
@@ -44,6 +46,7 @@ export const NewProjectDialog = ({
         </DialogHeader>
         <div className="px-3 pb-3 pt-1">
           <PromptComposer
+            pictures={pictures}
             onSubmit={handleSubmit}
             isSubmitting={isSubmitting}
             autoFocus

@@ -104,6 +104,7 @@ const PROVIDER_NAMES: Readonly<Record<ProviderId, string>> = {
   replicate: "Replicate",
   mapbox: "Mapbox",
   mux: "Mux",
+  "browser-use": "Browser Use",
 };
 
 /** A catalog provider's name, or `undefined` for an unknown id, prototype keys such as "constructor" included. */

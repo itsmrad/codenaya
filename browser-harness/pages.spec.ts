@@ -11,6 +11,8 @@ const SEALED = { kekProvider: "local", kekKeyId: "k", wrappedDek: "w", ciphertex
 const published = (app: App, title: string, more: object = {}) =>
   app.t.run(async (ctx) => {
     const projectId = await ctx.db.insert("projects", { name: title, ownerId: "user_bob", updatedAt: 1 });
+    const bob = await ctx.db.query("users").withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", "user_bob")).unique();
+    if (!bob) await ctx.db.insert("users", { clerkUserId: "user_bob", name: "Bob Builder", updatedAt: 1 });
     return ctx.db.insert("showcaseProjects", {
       projectId, ownerId: "user_bob", ownerName: "Bob Builder", title,
       description: "Shows the opening hours, the bread of the day and a form for orders, in one page that also works offline.",
@@ -123,6 +125,19 @@ test("the showcase", async ({ app }) => {
   await page.getByLabel("Search showcase").fill("garden");
   await expect(page.getByRole("link", { name: /Bread of the day/ })).toHaveCount(0);
   await app.look("showcase-search");
+  await page.getByRole("button", { name: "Your profile" }).click();
+  const profile = page.getByRole("dialog");
+  await profile.getByLabel("Handle").fill("Admin");
+  await page.keyboard.press("Enter");
+  await expect(profile.getByText("This handle is reserved. Choose another one.")).toBeVisible();
+  await app.look("profile-refused");
+  await profile.getByLabel("Handle").fill("Alice-Bakes");
+  await profile.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Profile saved")).toBeVisible();
+  await page.getByRole("button", { name: "Your profile" }).click();
+  await expect(profile.getByRole("link", { name: "Open profile" })).toHaveAttribute("href", "/u/alice-bakes");
+  await app.look("profile");
+  await closeWithEsc(page, "dialog", "Your profile");
   await page.getByLabel("Search showcase").fill("nothing like it");
   await expect(page.getByRole("link", { name: /Garden planner/ })).toHaveCount(0);
   await app.look("showcase-empty");
@@ -164,6 +179,25 @@ test("publish to the showcase, with the upload from the keyboard", async ({ app 
   await expect(page.getByText("Published to showcase!")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await app.look("published");
+
+  // Changed since: the dot, and the same form with the entry in it.
+  await app.file("about.tsx", "export default function About() { return null }");
+  await app.refresh();
+  await page.getByRole("button", { name: "Published, changed since" }).click();
+  await expect(page.getByRole("menuitem", { name: "Update" })).toBeVisible();
+  await app.look("published-changed", "[role=menu]");
+  await page.getByRole("menuitem", { name: "Update" }).click();
+  await expect(dialog.getByLabel("Title")).toHaveValue("Bakery shop");
+  await expect(dialog.getByLabel("Category")).toHaveText("Blog");
+  await expect(dialog.getByRole("button", { name: "react", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByRole("img", { name: "Current screenshot" })).toBeVisible();
+  await dialog.getByLabel("Description").fill("Now with an about page.");
+  await app.look("publish-update");
+  await dialog.getByRole("button", { name: "Update", exact: true }).click();
+  await expect(page.getByText("Showcase entry updated")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Published", exact: true })).toBeVisible();
+  const [entry] = await t.run((ctx) => ctx.db.query("showcaseProjects").collect());
+  expect(entry).toMatchObject({ description: "Now with an about page.", previewImageId: expect.any(String) });
 });
 
 test("environment variables", async ({ app }) => {

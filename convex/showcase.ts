@@ -5,13 +5,16 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
+import { NO_NAME, profileOf, profileWithHandle, publicAuthors } from "./creatorProfiles";
 import { appError } from "./errors";
 import { getOwnedProject } from "./projects";
 import { remixProject } from "./projectCopy";
 import { getUnclaimedStorage, releaseBlobs } from "./projectCascade";
 import { recordProjectEvent } from "./activationEvents";
 import schema from "./schema";
+import { entryWithStatus, liveEntry } from "./showcaseEntry";
 import { findingLocations, projectTextFiles, publicEnvVars } from "./secretScan";
+import { normalizeHandle } from "../src/features/showcase/handle";
 import { scanProject } from "../src/features/security/scan-project";
 
 // ─── Queries ───
@@ -66,40 +69,29 @@ const matchesTags = (item: Doc<"showcaseProjects">, tags: ShowcaseTags) =>
   (!tags.designStyle?.length || tags.designStyle.some((d) => item.designStyle.includes(d)));
 
 /**
- * A published entry as anyone may see it, with its preview image URL. The
+ * Published entries as anyone may see them, with their preview image URLs. The
  * project and owner ids stay private: API routes act on a project id, so a
  * public one would hand every visitor a target (#208). The preview's storage
  * id stays private too: it is a handle on the blob, the URL is all a viewer
- * needs (#211).
+ * needs (#211). `ownerHandle` is null unless the owner chose one.
  */
-const toPublicEntry = async (
+const toPublicEntries = async (
   ctx: QueryCtx,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out on purpose
-  { projectId, ownerId, previewImageId, secretScanAcknowledged, ...entry }: Doc<"showcaseProjects">
-) => {
-  const previewUrl = previewImageId
-    ? await ctx.storage.getUrl(previewImageId)
-    : null;
-  return { ...entry, previewUrl };
-};
-
-/** A project's showcase entry with this status, if it has one. */
-const entryWithStatus = (
-  ctx: QueryCtx,
-  projectId: Id<"projects">,
-  status: Doc<"showcaseProjects">["status"]
+  entries: Doc<"showcaseProjects">[],
+  authorOf = publicAuthors(ctx)
 ) =>
-  ctx.db
-    .query("showcaseProjects")
-    .withIndex("by_projectId_and_status", (q) =>
-      q.eq("projectId", projectId).eq("status", status)
+  await Promise.all(
+    entries.map(
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out on purpose
+      async ({ projectId, ownerId, previewImageId, secretScanAcknowledged, filesChangedAt, ...entry }) => {
+        const previewUrl = previewImageId
+          ? await ctx.storage.getUrl(previewImageId)
+          : null;
+        const { name: ownerName, handle: ownerHandle } = await authorOf(ownerId, entry.ownerName);
+        return { ...entry, ownerName, previewUrl, ownerHandle };
+      }
     )
-    .first();
-
-/** A project's live entry: an unlisted one is still published as far as its owner is concerned. */
-const liveEntry = async (ctx: QueryCtx, projectId: Id<"projects">) =>
-  (await entryWithStatus(ctx, projectId, "published")) ??
-  (await entryWithStatus(ctx, projectId, "unlisted"));
+  );
 
 /** A page of public showcase entries, tag-filtered. */
 const toFeedPage = async (
@@ -107,11 +99,7 @@ const toFeedPage = async (
   results: PaginationResult<Doc<"showcaseProjects">>,
   tags: ShowcaseTags
 ) => {
-  const page = await Promise.all(
-    results.page
-      .filter((item) => matchesTags(item, tags))
-      .map((item) => toPublicEntry(ctx, item))
-  );
+  const page = await toPublicEntries(ctx, results.page.filter((item) => matchesTags(item, tags)));
   return { ...results, page };
 };
 
@@ -126,11 +114,12 @@ const WEEK_MS = 7 * DAY_MS;
 const WEEKLY_EVENT_LIMIT = 500;
 const WEEKLY_PAGE_MAX = 50;
 const publicEntryValidator = schema.tables.showcaseProjects.validator
-  .omit("projectId", "ownerId", "previewImageId", "secretScanAcknowledged")
+  .omit("projectId", "ownerId", "previewImageId", "secretScanAcknowledged", "filesChangedAt")
   .extend({
     _id: v.id("showcaseProjects"),
     _creationTime: v.number(),
     previewUrl: v.union(v.string(), v.null()),
+    ownerHandle: v.union(v.string(), v.null()),
   });
 
 /** Shared bounded weekly scores; no counter writes or extra reads on the vote path. */
@@ -159,7 +148,9 @@ const weeklyRanking = async (ctx: QueryCtx, now: number) => {
 
 export const getTopCreators = query({
   args: { now: v.number(), limit: v.optional(v.number()) },
-  returns: v.array(v.object({ name: v.string(), avatarUrl: v.union(v.string(), v.null()), score: v.number() })),
+  returns: v.array(v.object({
+    name: v.string(), avatarUrl: v.union(v.string(), v.null()), score: v.number(), handle: v.union(v.string(), v.null()),
+  })),
   handler: async (ctx, args) => {
     const ranked = await weeklyRanking(ctx, args.now);
     const creators = new Map<string, { name: string; avatarUrl: string | null; score: number }>();
@@ -169,7 +160,11 @@ export const getTopCreators = query({
       else creators.set(item.ownerId, { name: item.ownerName, avatarUrl: item.ownerAvatarUrl ?? null, score });
     }
     const limit = Number.isFinite(args.limit ?? 5) ? Math.min(5, Math.max(1, Math.floor(args.limit ?? 5))) : 5;
-    return [...creators.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
+    const top = [...creators].sort(([, a], [, b]) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
+    const authorOf = publicAuthors(ctx);
+    return await Promise.all(top.map(async ([ownerId, creator]) => ({
+      ...creator, ...(await authorOf(ownerId, creator.name)),
+    })));
   },
 });
 
@@ -204,7 +199,7 @@ export const list = query({
       const size = Number.isFinite(requested) ? Math.min(WEEKLY_PAGE_MAX, Math.max(1, Math.floor(requested))) : WEEKLY_PAGE_MAX;
       const end = offset + size;
       return {
-        page: await Promise.all(ranked.slice(offset, end).map((item) => toPublicEntry(ctx, item))),
+        page: await toPublicEntries(ctx, ranked.slice(offset, end)),
         isDone: end >= ranked.length,
         continueCursor: String(Math.min(end, ranked.length)),
       };
@@ -245,7 +240,69 @@ export const getById = query({
       return null;
     }
 
-    return await toPublicEntry(ctx, item);
+    return (await toPublicEntries(ctx, [item]))[0];
+  },
+});
+
+/** Most entries on a profile page: the newest ones. */
+const PROFILE_MAX = 60;
+
+/**
+ * A creator's public profile, or null for an unknown handle and for someone
+ * with nothing published. The name and picture are those of their newest
+ * entry, so the page never shows one that isn't public already.
+ */
+export const getProfile = query({
+  args: { handle: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      handle: v.string(),
+      name: v.string(),
+      avatarUrl: v.union(v.string(), v.null()),
+      entries: v.array(publicEntryValidator),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const profile = await profileWithHandle(ctx, normalizeHandle(args.handle));
+    if (!profile) return null;
+    // shortcut: no paging; add it when somebody publishes more than PROFILE_MAX.
+    const entries = await ctx.db
+      .query("showcaseProjects")
+      .withIndex("by_ownerId_and_status_and_publishedAt", (q) =>
+        q.eq("ownerId", profile.userId).eq("status", "published"))
+      .order("desc")
+      .take(PROFILE_MAX);
+    if (entries.length === 0) return null;
+    const [{ ownerName, ownerAvatarUrl }] = entries;
+    const authorOf = publicAuthors(ctx);
+    return {
+      handle: profile.handle,
+      name: (await authorOf(profile.userId, ownerName)).name,
+      avatarUrl: ownerAvatarUrl ?? null,
+      entries: await toPublicEntries(ctx, entries, authorOf),
+    };
+  },
+});
+
+/** Entries listed in the sitemap: the newest ones. */
+const SITEMAP_MAX = 500;
+
+/** What /sitemap.xml links to: published entries, and the profiles of their owners. */
+export const getSitemap = query({
+  args: {},
+  returns: v.object({
+    entries: v.array(v.object({ id: v.id("showcaseProjects"), publishedAt: v.number() })),
+    handles: v.array(v.string()),
+  }),
+  handler: async (ctx) => {
+    const entries = await publishedInOrder(ctx, "newest").take(SITEMAP_MAX);
+    const owners = [...new Set(entries.map(({ ownerId }) => ownerId))];
+    const profiles = await Promise.all(owners.map((ownerId) => profileOf(ctx, ownerId)));
+    return {
+      entries: entries.map(({ _id, publishedAt }) => ({ id: _id, publishedAt })),
+      handles: profiles.flatMap((profile) => (profile ? [profile.handle] : [])),
+    };
   },
 });
 
@@ -297,6 +354,37 @@ export const isProjectPublished = query({
   },
 });
 
+/**
+ * What the owner published of this project, to edit it, and whether the
+ * project's files changed since; null when it isn't published. Owner-only.
+ */
+export const getOwnEntry = query({
+  args: { projectId: v.id("projects") },
+  returns: v.union(
+    v.null(),
+    schema.tables.showcaseProjects.validator
+      .pick("title", "description", "category", "techStack", "designStyle")
+      .extend({
+        _id: v.id("showcaseProjects"),
+        previewUrl: v.union(v.string(), v.null()),
+        changed: v.boolean(),
+      }),
+  ),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, args.projectId, identity.subject);
+
+    const entry = await liveEntry(ctx, args.projectId);
+    if (!entry) return null;
+    const { _id, title, description, category, techStack, designStyle } = entry;
+    return {
+      _id, title, description, category, techStack, designStyle,
+      previewUrl: entry.previewImageId ? await ctx.storage.getUrl(entry.previewImageId) : null,
+      changed: entry.filesChangedAt !== undefined,
+    };
+  },
+});
+
 /** Most entries `getTrending` returns, whatever the client asks for (#212). */
 const TRENDING_MAX = 50;
 
@@ -311,7 +399,7 @@ export const getTrending = query({
       .order("desc")
       .take(limit);
 
-    return await Promise.all(results.map((item) => toPublicEntry(ctx, item)));
+    return await toPublicEntries(ctx, results);
   },
 });
 
@@ -347,7 +435,7 @@ export const getFeatured = query({
       results = topVoted.filter((item) => item.previewImageId).slice(0, limit);
     }
 
-    return await Promise.all(results.map((item) => toPublicEntry(ctx, item)));
+    return await toPublicEntries(ctx, results);
   },
 });
 
@@ -403,18 +491,20 @@ const secretScanGate = async (ctx: QueryCtx, projectId: Id<"projects">, acknowle
   );
 };
 
+const listingArgs = {
+  projectId: v.id("projects"),
+  title: v.string(),
+  description: v.string(),
+  previewImageId: v.optional(v.id("_storage")),
+  techStack: v.array(v.string()),
+  designStyle: v.array(v.string()),
+  category: v.string(),
+  /** The owner chose "Continue anyway" in the secret scan dialog (#300). */
+  acknowledgeSecretFindings: v.optional(v.boolean()),
+};
+
 export const publish = mutation({
-  args: {
-    projectId: v.id("projects"),
-    title: v.string(),
-    description: v.string(),
-    previewImageId: v.optional(v.id("_storage")),
-    techStack: v.array(v.string()),
-    designStyle: v.array(v.string()),
-    category: v.string(),
-    /** The owner chose "Continue anyway" in the secret scan dialog (#300). */
-    acknowledgeSecretFindings: v.optional(v.boolean()),
-  },
+  args: listingArgs,
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
 
@@ -445,16 +535,8 @@ export const publish = mutation({
       { once: true },
     );
 
-    const rawEmail = identity.email;
-    const emailLocalPart = rawEmail ? rawEmail.split("@")[0] : null;
-    const authorName =
-      identity.name ||
-      identity.nickname ||
-      emailLocalPart ||
-      "Anonymous";
-
     const listing = {
-      ownerName: authorName,
+      ownerName: identity.name || identity.nickname || NO_NAME,
       ownerAvatarUrl: identity.pictureUrl,
       title: args.title,
       description: args.description,
@@ -468,6 +550,7 @@ export const publish = mutation({
       publishedAt: now,
       updatedAt: now,
       secretScanAcknowledged,
+      filesChangedAt: undefined,
     };
 
     // Republishing brings the unpublished entry back with the new listing,
@@ -489,6 +572,40 @@ export const publish = mutation({
       viewCount: 0,
       importCount: 0,
     });
+  },
+});
+
+/**
+ * Changes the words and the picture of a published project's entry, and marks
+ * it up to date. An entry has no files of its own, so there is nothing else to
+ * bring over. Without a new picture the current one stays. The files are
+ * scanned as on publish; votes and the publish date are kept.
+ */
+export const updateEntry = mutation({
+  args: listingArgs,
+  returns: v.null(),
+  handler: async (ctx, { projectId, previewImageId, acknowledgeSecretFindings, ...words }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, projectId, identity.subject);
+    if (previewImageId) await getUnclaimedStorage(ctx, previewImageId);
+
+    const entry = await liveEntry(ctx, projectId);
+    if (!entry) throw appError("NOT_FOUND", "This project is no longer published");
+    const secretScanAcknowledged = await secretScanGate(ctx, projectId, acknowledgeSecretFindings === true);
+
+    // A staff pick is of what was shown then, as on republish.
+    const relisted =
+      previewImageId !== undefined || words.title !== entry.title || words.description !== entry.description;
+    await ctx.db.patch("showcaseProjects", entry._id, {
+      ...words,
+      ...(previewImageId ? { previewImageId } : {}),
+      ...(relisted ? { featured: undefined } : {}),
+      secretScanAcknowledged,
+      filesChangedAt: undefined,
+      updatedAt: Date.now(),
+    });
+    if (previewImageId) await releaseBlobs(ctx, [entry.previewImageId]);
+    return null;
   },
 });
 

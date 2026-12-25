@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { NEXT_APP_STARTER } from "@/features/conversations/inngest/next-starter";
 import { TANSTACK_START_STARTER } from "@/features/conversations/inngest/tanstack-start-starter";
 import { VITE_REACT_STARTER } from "@/features/conversations/inngest/vite-starter";
-import { buildBinaryFileList, getChangedFiles, getRemovedPaths, hasStarterPage, isRemovablePath } from "./file-tree";
+import type { Doc } from "../../../../convex/_generated/dataModel";
+import { buildBinaryFileList, getChangedFiles, getRemovedPaths, hasStarterPage, isRemovablePath, isUntouchedStarter } from "./file-tree";
 
 describe("buildBinaryFileList", () => {
   it("lists a stored file with its download URL", () => {
@@ -79,5 +80,18 @@ describe("hasStarterPage", () => {
 
   it("skips folders and pictures, which have no text", () => {
     expect(hasStarterPage([{}, { content: "" }])).toBe(false);
+  });
+});
+
+describe("isUntouchedStarter", () => {
+  const seeded = VITE_REACT_STARTER.map(({ path, content }) => ({ name: path, content, type: "file", updatedAt: 1_005 }) as Doc<"files">);
+
+  it("is true until any file is written, also while the starter's page is still there", () => {
+    expect(isUntouchedStarter(seeded, 1_000)).toBe(true);
+    expect(isUntouchedStarter([...seeded, { ...seeded[0], name: "src/hero.tsx", updatedAt: 9_000 }], 1_000)).toBe(false);
+  });
+
+  it("is false for files that aren't a starter's", () => {
+    expect(isUntouchedStarter([{ ...seeded[0], content: "{}" }], 1_000)).toBe(false);
   });
 });

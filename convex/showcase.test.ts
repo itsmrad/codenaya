@@ -32,6 +32,9 @@ type Seed = Partial<
 async function seed(t: T, entries: Seed[]) {
   return await t.run(async (ctx) => {
     const ids: Id<"showcaseProjects">[] = [];
+    if (!(await ctx.db.query("users").first())) {
+      await ctx.db.insert("users", { clerkUserId: "user_alice", name: "Alice", updatedAt: 0 });
+    }
     for (const entry of entries) {
       const projectId = await ctx.db.insert("projects", {
         name: entry.title,
@@ -575,7 +578,7 @@ describe("showcase.incrementView (#269)", () => {
     expect(await viewsOf(t, id)).toBe(2);
   });
 
-  test("publish names an email-only author by their email's local part", async () => {
+  test("an author without an account name is Anonymous, or goes by their handle", async () => {
     const t = convexTest(schema, modules);
     const user = t.withIdentity({ subject: "user_ada", email: "ada.l@example.com" });
     const projectId = await t.run((ctx) =>
@@ -589,7 +592,24 @@ describe("showcase.incrementView (#269)", () => {
       designStyle: [],
       category: "tool",
     });
-    expect(await t.run(async (ctx) => (await ctx.db.get(id))?.ownerName)).toBe("ada.l");
+    const shown = async () => {
+      const [entry, creators] = await Promise.all([
+        t.query(api.showcase.getById, { id }),
+        t.query(api.showcase.getTopCreators, { now: Date.now() }),
+      ]);
+      return [entry?.ownerName, ...creators.map(({ name }) => name)];
+    };
+    await t.run((ctx) =>
+      ctx.db.insert("showcaseEvents", { showcaseProjectId: id, kind: "upvote", createdAt: Date.now(), userId: "voter" }));
+    expect(await t.run(async (ctx) => (await ctx.db.get(id))?.ownerName)).toBe("Anonymous");
+    expect(await shown()).toEqual(["Anonymous", "Anonymous"]);
+
+    // A username can be an email address.
+    await t.run((ctx) => ctx.db.patch(id, { ownerName: "ada.l@example.com" }));
+    expect(await shown()).toEqual(["Anonymous", "Anonymous"]);
+
+    await user.mutation(api.creatorProfiles.setHandle, { handle: "ada" });
+    expect(await shown()).toEqual(["ada", "ada"]);
   });
 });
 
@@ -694,6 +714,100 @@ test("deleting a published project takes it off the showcase at once, even while
   }
 });
 
+describe("a published project that changed since", () => {
+  const words = { title: "Todo", description: "", techStack: [], designStyle: [], category: "tool" };
+  const setup = async () => {
+    const t = convexTest(schema, modules);
+    const alice = t.withIdentity({ subject: "user_alice", name: "Alice" });
+    const projectId = await t.run((ctx) =>
+      ctx.db.insert("projects", { name: "Todo", ownerId: "user_alice", updatedAt: 0 }));
+    const fileId = await alice.mutation(api.files.createFile, { projectId, name: "a.ts", content: "1" });
+    const id = await alice.mutation(api.showcase.publish, { ...words, projectId });
+    const changed = async () => (await alice.query(api.showcase.getOwnEntry, { projectId }))?.changed;
+    const update = (more: object = {}) => alice.mutation(api.showcase.updateEntry, { ...words, projectId, ...more });
+    return { t, alice, projectId, fileId, id, changed, update };
+  };
+
+  test("the owner's and the agent's file changes count, a rename or a setting does not", async () => {
+    process.env.CODENAYA_CONVEX_INTERNAL_KEY = "test-key";
+    const { alice, projectId, fileId, changed, update } = await setup();
+    const agent = { internalKey: "test-key", projectId };
+    expect(await changed()).toBe(false);
+    await alice.mutation(api.projects.rename, { id: projectId, name: "Other name" });
+    await alice.mutation(api.projects.updateSettings, { id: projectId, settings: {} });
+    expect(await changed()).toBe(false);
+
+    const changes: [string, () => Promise<unknown>][] = [
+      ["edit", () => alice.mutation(api.files.updateFile, { id: fileId, content: "2" })],
+      ["rename", () => alice.mutation(api.files.renameFile, { id: fileId, newName: "b.ts" })],
+      ["agent edit", () => alice.mutation(api.system.updateFile, { ...agent, fileId, content: "3" })],
+      ["agent rename", () => alice.mutation(api.system.renameFile, { ...agent, fileId, newName: "c.ts" })],
+      ["agent create", () => alice.mutation(api.system.createFile, { ...agent, name: "d.ts", content: "" })],
+      ["agent create many", () => alice.mutation(api.system.createFiles, { ...agent, files: [{ name: "e.ts", content: "" }] })],
+      ["delete with undo", () => alice.mutation(api.checkpoints.deleteFileWithUndo, { id: fileId })],
+    ];
+    for (const [name, change] of changes) {
+      await change();
+      expect(await changed(), name).toBe(true);
+      await update();
+      expect(await changed(), name).toBe(false);
+    }
+    // A batch that created nothing is no change.
+    await alice.mutation(api.system.createFiles, { ...agent, files: [{ name: "e.ts", content: "" }] });
+    expect(await changed()).toBe(false);
+
+    const checkpointId = await alice.run((ctx) =>
+      ctx.db.query("checkpoints").first().then((row) => row!._id));
+    await alice.mutation(api.checkpoints.restore, { checkpointId });
+    expect(await changed(), "restore").toBe(true);
+    await update();
+    await alice.mutation(api.checkpoints.restore, { checkpointId });
+    expect(await changed(), "a restore of the same files").toBe(false);
+  });
+
+  test("Update changes the words, keeps votes, picture and date, and swaps the picture only for a new one", async () => {
+    const { t, id, update } = await setup();
+    const first = await storeImage(t);
+    await update({ previewImageId: first });
+    await t.run((ctx) => ctx.db.patch(id, { upvotes: 3, publishedAt: 5, featured: true }));
+
+    await update({ category: "game" });
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+      category: "game", previewImageId: first, upvotes: 3, publishedAt: 5, featured: true, status: "published",
+    });
+    const second = await storeImage(t);
+    await update({ title: "New", previewImageId: second });
+    const entry = await t.run((ctx) => ctx.db.get(id));
+    expect(entry).toMatchObject({ title: "New", previewImageId: second, upvotes: 3 });
+    // The staff picked what it was before.
+    expect(entry?.featured).toBeUndefined();
+    expect(await t.run((ctx) => ctx.db.system.get(first))).toBeNull();
+  });
+
+  test("only the owner can read or change it, and the public entry says nothing", async () => {
+    const { t, alice, projectId, fileId, id } = await setup();
+    await alice.mutation(api.files.updateFile, { id: fileId, content: "2" });
+    const bob = t.withIdentity({ subject: "user_bob" });
+    for (const other of [bob, t]) {
+      await expect(other.query(api.showcase.getOwnEntry, { projectId })).rejects.toThrow();
+      await expect(other.mutation(api.showcase.updateEntry, { ...words, projectId })).rejects.toThrow();
+    }
+    expect(await t.query(api.showcase.getById, { id })).not.toHaveProperty("filesChangedAt");
+    expect((await t.query(api.showcase.list, { paginationOpts: page(5) })).page[0]).not.toHaveProperty("filesChangedAt");
+  });
+
+  test("Update scans the files for keys, and refuses a project that is not published", async () => {
+    const { alice, projectId, id, update } = await setup();
+    const key = ["sk", "live", "51HxQ2kLm9Np3Rt7Vw0Yz4Ab"].join("_");
+    await alice.mutation(api.files.createFile, { projectId, name: "pay.ts", content: `const key = "${key}";` });
+    await expect(update()).rejects.toMatchObject({ data: { reason: "secrets_found" } });
+    await update({ acknowledgeSecretFindings: true });
+    await alice.mutation(api.showcase.unpublish, { id });
+    await expect(update()).rejects.toThrow("no longer published");
+    expect(await alice.query(api.showcase.getOwnEntry, { projectId })).toBeNull();
+  });
+});
+
 describe("showcase.importToWorkspace", () => {
   const importAs = (t: T, subject: string, showcaseProjectId: Id<"showcaseProjects">) =>
     t.withIdentity({ subject }).mutation(api.showcase.importToWorkspace, { showcaseProjectId });
@@ -769,7 +883,7 @@ describe("weekly showcase", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ showcaseProjectId: id, kind: "upvote", userId: "user_bob", createdAt: now });
     expect(await t.query(api.showcase.getTopCreators, { now })).toEqual([
-      { name: "Alice", avatarUrl: null, score: 1 },
+      { name: "Alice", avatarUrl: null, score: 1, handle: null },
     ]);
   });
 
@@ -833,7 +947,8 @@ describe("weekly showcase", () => {
     expect((await t.query(api.showcase.list, { sortBy: "week", now, techStack: ["react"], paginationOpts: page(10) })).page).toEqual([]);
     const creators = await t.query(api.showcase.getTopCreators, { now, limit: 100 });
     expect(creators.map((creator) => creator.score)).toEqual([2, 1]);
-    expect(Object.keys(creators[0]).sort()).toEqual(["avatarUrl", "name", "score"]);
+    expect(Object.keys(creators[0]).sort()).toEqual(["avatarUrl", "handle", "name", "score"]);
+    expect(creators.map((creator) => creator.handle)).toEqual([null, null]); // Nobody chose one.
   });
 
   test("returns an empty weekly page and creators for legacy entries with no events", async () => {

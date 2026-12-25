@@ -191,6 +191,30 @@ test("removing it deletes the folder after a checkpoint; another user is refused
   expect(saved.label).toBe("Before removing octocat/api");
 });
 
+test("a restore says so when it brings the removed folder back, to its owner only", async () => {
+  const { t, projectId, alice, bob } = await setup();
+  const before = await checkpoint(t, projectId);
+  await add(t, projectId);
+  const during = await checkpoint(t, projectId);
+  const oldRepository = async (checkpointId: Id<"checkpoints">) =>
+    (await alice.query(api.checkpoints.restoreInfo, { checkpointId })).oldRepository;
+  expect(await oldRepository(during)).toBeNull();
+
+  await alice.mutation(api.folderRepo.remove, { projectId });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await oldRepository(during)).toEqual({ repo: "octocat/api", path: "api", sendsTo: "octocat/site" });
+  expect(await oldRepository(before)).toBeNull();
+  await expect(bob.query(api.checkpoints.restoreInfo, { checkpointId: during })).rejects.toThrow(/Unauthorized/);
+  await expect(t.query(api.checkpoints.restoreInfo, { checkpointId: during })).rejects.toThrow(/Unauthorized/);
+
+  // Another repository in the same folder is where they would go now.
+  const link = { folderId: (await t.run((ctx) => ctx.db.query("files").first()))!._id, path: "api", ready: true };
+  await t.run((ctx) => ctx.db.patch("projects", projectId, { folderRepo: { ...link, sync: { ...API, repo: "octocat/other" } } }));
+  expect(await oldRepository(during)).toMatchObject({ sendsTo: "octocat/other" });
+  await t.run((ctx) => ctx.db.patch("projects", projectId, { folderRepo: undefined, githubSync: undefined }));
+  expect(await oldRepository(during)).toMatchObject({ sendsTo: null });
+});
+
 test("the job's functions need the internal key", async () => {
   const { t, projectId } = await setup();
   await expect(t.query(api.folderRepo.files, { internalKey: "wrong", projectId })).rejects.toThrow();

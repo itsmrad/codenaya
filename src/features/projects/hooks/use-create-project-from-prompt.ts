@@ -17,14 +17,16 @@ import {
   withSetupAnswers,
   withSetupDecisions,
 } from "@/features/conversations/setup-questions";
-import type { StarterTemplateId } from "@/features/templates/templates";
+import { type StarterTemplateId, getStarterTemplate } from "@/features/templates/templates";
 import { isSendRefusal } from "@/features/conversations/send-refusal";
+import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
 import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 
 import type { ProjectFramework } from "../utils/project-framework";
 import { clearPendingPrompt } from "../utils/pending-prompt";
 import { getProjectGeneration, isCurrentProjectGeneration } from "../utils/project-handoff";
 import { useUpdateProjectInstructions } from "./use-projects";
+import { useUploadStartPictures } from "./use-start-pictures";
 
 /** The create-with-prompt body; build omits the mode, as the chat composer does. */
 export const createWithPromptBody = (
@@ -35,6 +37,7 @@ export const createWithPromptBody = (
   mode?: ComposerMode,
   framework?: ProjectFramework,
   designKit?: DesignKitName,
+  images: Id<"_storage">[] = [],
 ) => ({
   prompt,
   model,
@@ -43,7 +46,24 @@ export const createWithPromptBody = (
   ...(framework ? { framework } : {}),
   ...(mode && mode !== "build" ? { mode } : {}),
   ...(designKit ? { designKit } : {}),
+  ...(images.length ? { images } : {}),
 });
+
+// Creating it again would make a second project and pay for a second run, so the user looks first.
+const UNKNOWN_CREATION = "We didn't hear back, so your project may already be there. Check your projects before you create it again.";
+
+/** What to do after an answer that names no fix of its own. */
+const creationFailure = ({ status, headers }: Response, promptRefused: boolean) => {
+  if (status === 504) return UNKNOWN_CREATION;
+  if (status === 429) {
+    return `You've created a lot of projects in a short time. Try again in ${Number(headers.get("Retry-After")) || 60} seconds.`;
+  }
+  if (status === 401) return "You're signed out. Sign in again, then create the project.";
+  if (status === 400 && promptRefused) {
+    return `This prompt is too long. Keep it under ${MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters.`;
+  }
+  return "Unable to create project";
+};
 
 /**
  * Creates a project from a prompt (which also starts the agent on it) and
@@ -54,6 +74,7 @@ export const createWithPromptBody = (
  * `framework` overrides prompt detection when picked in the new-project composer;
  * `designKit` is the look picked in the style gallery.
  * `planFirst` opens the plan of its pages before that run (#351), which then builds.
+ * The pictures in the box go with it; a template leaves them there.
  * `createProject` resolves to true once it navigates, so callers can clear
  * their input or close a dialog.
  */
@@ -63,6 +84,7 @@ export const useCreateProjectFromPrompt = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [agentModel] = useAgentModel();
   const updateInstructions = useUpdateProjectInstructions();
+  const uploadPictures = useUploadStartPictures();
 
   const createProject = useCallback(
     async (
@@ -92,6 +114,7 @@ export const useCreateProjectFromPrompt = () => {
       }
 
       submitting.current = true;
+      let sentPictures: (() => void) | undefined;
       setIsSubmitting(true);
       try {
         // Lock before setup questions too: state alone cannot block same-tick calls.
@@ -107,6 +130,14 @@ export const useCreateProjectFromPrompt = () => {
         // The plan is checked already, so what follows it is a build.
         const runMode = mode === "plan" && (planFirst || choices?.message) ? "build" : mode;
 
+        const pictures = templateId ? undefined : await uploadPictures().catch(() => null);
+        if (pictures === null) {
+          toastError("Your pictures couldn't be sent. Check them in the box and try again.");
+          return false;
+        }
+
+        sentPictures = pictures?.sent;
+
         const { projectId } = await ky
           .post("/api/projects/create-with-prompt", {
             json: createWithPromptBody(
@@ -117,6 +148,7 @@ export const useCreateProjectFromPrompt = () => {
               runMode,
               framework,
               choices?.message ? choices.designKit : designKit,
+              pictures?.images,
             ),
             timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
@@ -132,19 +164,23 @@ export const useCreateProjectFromPrompt = () => {
         }
 
         if (stale()) return false;
+        sentPictures?.();
         toast.success("Project created");
-        router.push(`/projects/${projectId}`);
+        // A finished app (#362) opens on itself, which also starts its preview, not on an empty editor.
+        const finished = templateId && getStarterTemplate(templateId)?.instant;
+        router.push(`/projects/${projectId}${finished ? "?view=preview" : ""}`);
         return true;
       } catch (error) {
         if (error instanceof HTTPError) {
           const body = await error.response
-            .json<{ code?: string; error?: string; projectId?: Id<"projects"> }>()
-            .catch(() => ({ code: undefined, error: undefined, projectId: undefined }));
+            .json<{ code?: string; error?: string; projectId?: Id<"projects">; details?: { prompt?: string[] } }>()
+            .catch(() => ({ code: undefined, error: undefined, projectId: undefined, details: undefined }));
           // The project was created but its agent run could not start: open it
           // anyway, where the failed reply offers a retry.
           if (body.code === "dispatch_failed" && body.projectId) {
             if (stale()) return false;
             forgetSetup();
+            sentPictures?.();
             toast.error("Project created, but the agent couldn't start. Retry from the chat.");
             router.push(`/projects/${body.projectId}`);
             return true;
@@ -160,15 +196,17 @@ export const useCreateProjectFromPrompt = () => {
             toastError(body.error);
             return false;
           }
+          toastError(creationFailure(error.response, body.details?.prompt !== undefined));
+          return false;
         }
-        toastError("Unable to create project");
+        toastError(UNKNOWN_CREATION);
         return false;
       } finally {
         submitting.current = false;
         setIsSubmitting(false);
       }
     },
-    [router, agentModel, updateInstructions],
+    [router, agentModel, updateInstructions, uploadPictures],
   );
 
   return { createProject, isSubmitting };

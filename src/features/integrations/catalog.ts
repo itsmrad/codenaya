@@ -327,7 +327,16 @@ const CATALOG = {
     trustedHostnames: ["mcp.stripe.com"],
     supportsReadOnly: false,
     scope: NO_URL_SCOPING,
-    destructiveTools: ["stripe_api_write", "create_refund"],
+    // Every tool of https://docs.stripe.com/mcp#tools that writes, spends or moves money
+    // (reviewed 2026-12-25), then the single-purpose writes of earlier versions of the
+    // server. Listed by name, so neither a read-only hint nor a stored baseline skips approval.
+    destructiveTools: [
+      "stripe_api_write", "send_money", "transfer_money", "convert_currency", "setup_recipient",
+      "atlas_company_formation", "send_stripe_feedback",
+      "create_refund", "create_customer", "create_product", "create_price", "create_coupon",
+      "create_payment_link", "create_invoice", "create_invoice_item", "finalize_invoice",
+      "cancel_subscription", "update_subscription", "update_dispute",
+    ],
     // Reads from https://docs.stripe.com/mcp#tools. stripe_api_read dispatches any GET method, so it stays gated.
     readOnlyTools: [
       "get_balance_summary", "get_stripe_account_info", "search_stripe_documentation",
@@ -336,10 +345,11 @@ const CATALOG = {
     apiKey: {
       header: "Authorization",
       valuePrefix: "Bearer ",
-      hint: "Restricted key (rk_...)",
+      hint: "Agent API key",
+      docsUrl: "https://docs.stripe.com/keys#agent-keys",
     },
     notes:
-      "No URL-level read-only mode. Least privilege comes from the restricted key's own permissions, so prefer a read-scoped rk_ key.",
+      "Use an agent API key from your Stripe Dashboard, with only the permissions the agent needs. Older restricted and secret keys stop working here on 11 January 2027. There is no read-only mode: what the key may do is the limit.",
   },
 
   context7: {
@@ -2734,6 +2744,33 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
+  },
+
+  // https://docs.browser-use.com/cloud/guides/mcp-server
+  "browser-use": {
+    id: "browser-use",
+    displayName: "Browser Use",
+    description: "Run tasks on websites in a hosted browser.",
+    category: "Automation",
+    logo: "/integrations/browser-use.svg",
+    mcpUrl: "https://api.browser-use.com/v3/mcp",
+    authModes: ["api_key"],
+    trustedHostnames: ["api.browser-use.com"],
+    supportsReadOnly: false,
+    scope: NO_URL_SCOPING,
+    // Every documented tool: a session acts on real websites, and the lists show what it saw there.
+    destructiveTools: [
+      "run_session",
+      "send_task",
+      "stop_session",
+      "get_session",
+      "get_session_messages",
+      "list_sessions",
+      "list_browser_profiles",
+    ],
+    readOnlyTools: [],
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Browser Use API key" },
+    notes: "Requires a Browser Use API key; sessions are charged to your Browser Use account. No URL-level read-only mode; all tools require approval.",
   },
 
 } as const satisfies Record<string, ProviderDefinition>;

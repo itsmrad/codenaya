@@ -25,6 +25,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   createImage: { running: "Creating picture", done: "Created picture" },
   createFolder: { running: "Creating folder", done: "Created folder" },
   scaffoldViteApp: { running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
+  scaffoldExpoApp: { running: "Scaffolding Expo app", done: "Scaffolded Expo app" },
   updateFile: { running: "Editing", done: "Edited" },
   editFile: { running: "Editing", done: "Edited" },
   renameFile: { running: "Renaming", done: "Renamed" },

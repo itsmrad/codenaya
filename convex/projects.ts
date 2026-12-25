@@ -17,8 +17,10 @@ import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { pauseForFailedImport } from "./messageQueue";
 import { deleteProjectBatch, hideShowcaseEntries } from "./projectCascade";
+import { coverUrls } from "./projectPictures";
 import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
+import { markEntryChanged } from "./showcaseEntry";
 import { goingOn } from "./waitingMessages";
 import { assertCanCopy, copyProjectFiles, remixProject } from "./projectCopy";
 import { userSkillKey } from "../src/features/skills/types";
@@ -80,14 +82,15 @@ export async function getOwnedProject(
 }
 
 /**
- * Marks the project edited, at most once a minute: every project query reads
- * this row, so each patch re-runs all of them (ADR 0008).
+ * Marks the project's files edited, at most once a minute: every project query
+ * reads this row, so each patch re-runs all of them (ADR 0008).
  */
 export async function touchProject(ctx: MutationCtx, project: Doc<"projects">) {
   const now = Date.now();
   if (now - project.updatedAt >= 60_000) {
     await ctx.db.patch("projects", project._id, { updatedAt: now });
   }
+  await markEntryChanged(ctx, project._id);
 }
 
 function assertValidName(name: string) {
@@ -178,6 +181,19 @@ export const setAskBefore = mutation({
   },
 });
 
+/** Sets whether runs list what they have to prove and check it, which uses more credits. A run under way keeps its own. */
+export const setProof = mutation({
+  args: { id: v.id("projects"), proof: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { id, proof }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, id, identity.subject);
+
+    await ctx.db.patch("projects", id, { proof: proof || undefined, updatedAt: Date.now() });
+    return null;
+  },
+});
+
 /** Sets the most credits one run may use; absent means no limit. A run under way keeps its own. */
 export const setRunCreditLimit = mutation({
   args: {
@@ -253,8 +269,8 @@ export const getPartial = query({
 });
 
 /**
- * The user's projects, each with optional `published`, `lastRun` and
- * `runFinishedAt` for its dashboard card (#318). All come from a fixed number
+ * The user's projects, each with optional `published`, `lastRun`,
+ * `runFinishedAt` and `coverUrl` for its dashboard card (#318). All come from a fixed number
  * of reads per user, not per project.
  */
 export const get = query({
@@ -298,12 +314,15 @@ export const get = query({
     // A bot's run with nothing to report is no news for the card.
     const finishedAt = new Map(finished.filter((run) => !run.quiet).reverse().map((run) => [run.projectId, run.at]));
 
+    const covers = await coverUrls(ctx, userId, MAX_PROJECTS_LISTED);
+
     // Unset rather than false/absent values, so older clients see the same docs.
     return projects.map((project) => ({
       ...project,
       published: published.has(project._id) || undefined,
       lastRun: lastRun.get(project._id),
       runFinishedAt: finishedAt.get(project._id),
+      coverUrl: covers.get(project._id),
     }));
   },
 });
@@ -410,6 +429,7 @@ export const duplicate = mutation({
       askBefore: source.askBefore,
       runCreditLimit: source.runCreditLimit,
       thinkingEffort: source.thinkingEffort,
+      proof: source.proof,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
@@ -487,6 +507,7 @@ export const forkFromCheckpoint = mutation({
       askBefore: source.askBefore,
       runCreditLimit: source.runCreditLimit,
       thinkingEffort: source.thinkingEffort,
+      proof: source.proof,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });

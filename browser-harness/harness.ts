@@ -22,6 +22,9 @@ const modules = Object.fromEntries(
     .map((name) => [`./${name}`, () => import(path.join(convexDir, name))]),
 );
 
+/** Marks a refusal the test asked for, which is no error of the page's. */
+const CHOSEN = "x-harness-answer";
+
 type NewMessage = Partial<Omit<Doc<"messages">, "_id" | "_creationTime">>;
 
 /** A project of Alice's with one chat, in a database of its own, and the page that shows it. */
@@ -31,7 +34,7 @@ export class App {
   readonly errors: string[] = [];
   /** Requests to `/api/*` as they came in. */
   readonly posts: { path: string; body: unknown }[] = [];
-  /** What `/api/*` does and answers, by path. Anything else succeeds and does nothing. */
+  /** What `/api/*` does and answers, by path: JSON, or a `Response` to refuse. Anything else succeeds and does nothing. */
   readonly routes: Record<string, (body: never) => unknown> = {};
   projectId!: Id<"projects">;
   chatId!: Id<"conversations">;
@@ -51,9 +54,13 @@ export class App {
     });
     page.on("response", (response) => {
       // Links to pages that are not in the harness are looked up ahead.
-      if (response.status() >= 400 && !response.url().includes("_rsc=")) this.errors.push(`${response.status()} ${response.url()}`);
+      if (response.status() >= 400 && !response.url().includes("_rsc=") && !response.headers()[CHOSEN]) this.errors.push(`${response.status()} ${response.url()}`);
     });
-    page.on("pageerror", (error) => this.errors.push(`uncaught: ${error.message}`));
+    // WebKit reports a link looked up ahead as an error when the test leaves the page before the answer.
+    const leftBehind = /^\/localhost:3123\/\S*[?&]_rsc=\S+ due to access control checks\.$/;
+    page.on("pageerror", ({ message }) => {
+      if (!(this.name.startsWith("webkit-") && leftBehind.test(message))) this.errors.push(`uncaught: ${message}`);
+    });
     await page.exposeFunction("__convex", async (kind: "query" | "mutation" | "action", name: string, args: Record<string, Value>) => {
       try {
         const run = alice[kind] as (ref: unknown, args: unknown) => Promise<unknown>;
@@ -80,7 +87,9 @@ export class App {
       const { pathname } = new URL(route.request().url());
       const body = route.request().postDataJSON() as never;
       this.posts.push({ path: pathname, body });
-      await route.fulfill({ json: (await this.routes[pathname]?.(body)) ?? { success: true } });
+      const answer = await this.routes[pathname]?.(body);
+      if (!(answer instanceof Response)) return route.fulfill({ json: answer ?? { success: true } });
+      await route.fulfill({ status: answer.status, headers: { [CHOSEN]: "1" }, contentType: "application/json", body: await answer.text() });
     });
   }
 
@@ -130,10 +139,24 @@ export class App {
     if (await this.box.isVisible()) await this.expectSendInside();
     // The rules read the page, not the engine, so one browser is enough.
     if (this.page.context().browser()?.browserType().name() !== "chromium") return;
+    const still = await this.settle();
     const { violations } = await new AxeBuilder({ page: this.page }).include(within).withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       // Radix names the content of a closed fold, which is only there once it is open.
       .disableRules(["aria-valid-attr-value"]).analyze();
+    await still.evaluate((style) => (style as Element).remove());
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target, failureSummary }) => `${target.join(" ")} ${failureSummary}`).join("; ")}`), `${name}: accessibility`).toEqual([]);
+  }
+
+  /** Waits until nothing fades or moves any more, but not for a spinner, and lets nothing start to fade until the style it returns is gone. */
+  private async settle() {
+    await this.page.waitForFunction(() =>
+      document.getAnimations().every(({ playState, effect }) => playState !== "running" || effect?.getComputedTiming().endTime === Infinity),
+    undefined, { timeout: 3_000 }).catch((error: Error) => {
+      // Something still moves: the check says what is wrong with it.
+      if (error.name !== "TimeoutError") throw error;
+    });
+    // A toast that leaves during the check is gone at once, never half see-through.
+    return this.page.addStyleTag({ content: "*, ::before, ::after { transition: none !important }" });
   }
 
   /** The message box's row of buttons ends inside the box. */

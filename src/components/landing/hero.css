@@ -240,6 +240,15 @@
   background: var(--chip);
 }
 /* The model's name keeps to the right and gives way first; its list opens over the box, not the button. */
+.land-composer [data-landing-add] > button {
+  width: 34px;
+  height: 38px;
+  border-radius: 10px;
+}
+.land-composer [data-landing-add] > button:hover,
+.land-composer [data-landing-add] > button[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--chip) 50%, transparent);
+}
 .land-composer [data-landing-model] {
   position: static;
   justify-content: flex-end;
@@ -343,6 +352,9 @@
     height: 43px;
     padding: 0 8px;
   }
+  .land-composer [data-landing-add] > button {
+    height: 43px;
+  }
   .land-composer [aria-label^="Model:"] {
     gap: 3px;
     padding: 0 5px;
@@ -438,8 +450,12 @@
     flex: 1;
   }
   .land-composer [role="radio"],
-  .land-composer [data-style-button] {
+  .land-composer [data-style-button],
+  .land-composer [data-landing-add] > button {
     height: 40px;
+  }
+  .land-composer [data-landing-add] > button {
+    width: 40px;
   }
   .land-composer [data-style-button] > span {
     display: block;

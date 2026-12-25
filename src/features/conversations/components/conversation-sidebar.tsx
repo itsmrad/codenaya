@@ -12,12 +12,6 @@ import { Button } from "@/components/ui/button";
 import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
 import { cn } from "@/lib/utils";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
-import {
-  useAiProviderKeys,
-  usePlatformModelsOrCatalog,
-} from "@/features/ai-providers/hooks/use-ai-providers";
-import { modelAcceptsImages } from "@/features/ai-providers/registry";
-import { resolveCatalogModel } from "@/features/ai-providers/platform";
 import { detectCredential } from "@/features/integrations/credential-guard";
 import { findPastedSecret } from "@/features/integrations/pasted-secret";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
@@ -80,12 +74,12 @@ import { buildPathIndex } from "../agent-steps";
 import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
 import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
+import { useImageSupport } from "../hooks/use-image-support";
 import { type Checkpoint, undoAction, useRestoreCheckpoint, useCheckpoints } from "../hooks/use-checkpoints";
 import { useUploadChatImages } from "../hooks/use-chat-images";
 import { type Rerun, RERUN_REFUSALS, rerunOf } from "../rerun";
 import { CONTINUE_MESSAGE } from "../run-progress";
 import type { SelectedElement } from "../selected-elements";
-import { visionSwitchTarget } from "../vision-switch";
 
 // Each its own chunk, for the first load budget.
 const PastConversationsDialog = dynamic(
@@ -139,14 +133,7 @@ export const ConversationSidebar = ({
   const chooseMode = useChatStore((state) => state.chooseMode);
   const setMode = (mode: ComposerMode) => chooseMode(projectId, mode);
   const swarmEnabled = useSwarmEnabled();
-  // A key still loading (or gone) is left to the server to check.
-  const modelKeys = useAiProviderKeys();
-  const platform = usePlatformModelsOrCatalog();
-  const modelKey = modelKeys?.find((key) => key._id === agentModel.keyId);
-  const acceptsImages = !agentModel.keyId
-    ? resolveCatalogModel(platform, agentModel.modelId).vision
-    : !modelKey || modelAcceptsImages(agentModel.modelId, modelKey);
-  const visionSwitch = acceptsImages ? undefined : visionSwitchTarget(agentModel, platform, modelKey);
+  const { acceptsImages, visionSwitch } = useImageSupport(agentModel);
   const {
     conversations,
     ownConversationId,
@@ -849,6 +836,7 @@ export const ConversationSidebar = ({
           botChat={botChat}
           checkpoints={checkpoints && checkpointByMessage}
           onRestore={setRestoreTarget}
+          onOpenHistory={() => setCheckpointHistoryOpen(true)}
           pathOf={pathOf}
           onOpenFile={handleOpenFile}
           resend={resend}

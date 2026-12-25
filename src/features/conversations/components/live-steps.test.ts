@@ -14,7 +14,7 @@ vi.mock("convex/react", async (original) => ({
     args === "skip" ? undefined : results[getFunctionName(query)],
   useMutation: () => () => undefined,
 }));
-vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
+vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined, useRestoreInfo: () => undefined }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.now() }));
 vi.mock("@/components/ui/collapsible", async (original) => ({
   ...(await original<object>()),
@@ -75,4 +75,12 @@ it("keeps a run that has been quiet for long a running run", () => {
   const html = renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true, onRetry: async () => true }));
   expect(html).toContain('data-run-status="running"');
   expect(html).not.toMatch(/Stopped responding|Taking too long|Stop and retry/);
+});
+
+it("a reply shows its checkpoint's number, and none without one", () => {
+  const html = (version?: number) => renderToStaticMarkup(createElement(AssistantMessage, {
+    message: { ...reply, status: "completed", content: "Done." }, isLast: true, version, onOpenHistory: () => {},
+  }));
+  expect(html(4)).toContain("Version 4, from before this run. Open version history");
+  expect(html()).not.toContain("Open version history");
 });
