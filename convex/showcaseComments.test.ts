@@ -49,8 +49,24 @@ test("a comment shows no ids or address of its author", async () => {
   const { page } = await list();
   expect(page).toEqual([{
     _id: expect.any(String), _creationTime: expect.any(Number), body: "<b>Nice</b>",
-    authorName: "Anonymous", authorAvatarUrl: null, byOwner: false, isMine: false, canDelete: false,
+    authorName: "Anonymous", authorHandle: null, authorAvatarUrl: null, byOwner: false, isMine: false, canDelete: false,
   }]);
+  expect(JSON.stringify(page)).not.toMatch(/user_|@/);
+});
+
+test("an author goes by their own name, else by their handle", async () => {
+  const { t, comment, list } = await setup();
+  await comment();
+  await comment("Mine", OWNER);
+  await comment("Hi", OTHER);
+  await t.run(async (ctx) => {
+    await ctx.db.insert("creatorProfiles", { userId: AUTHOR, handle: "baker" });
+    await ctx.db.insert("creatorProfiles", { userId: OWNER, handle: "olive-shop" });
+  });
+  const { page } = await list();
+  expect(page.map(({ authorName, authorHandle }) => [authorName, authorHandle])).toEqual([
+    ["Anonymous", null], ["Olive", "olive-shop"], ["baker", "baker"],
+  ]);
   expect(JSON.stringify(page)).not.toMatch(/user_|@/);
 });
 

@@ -34,6 +34,7 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { commentAsPrompt, commentAsReport, MAX_COMMENT_LENGTH } from "../comment";
+import { profilePath } from "../handle";
 import { authRedirectUrl, showcasePath } from "../hooks/use-remix";
 
 const PAGE_SIZE = 20;
@@ -158,7 +159,7 @@ const CommentRow = ({
   projectId: Id<"projects"> | null;
   canReport: boolean;
 }) => {
-  const { _id, _creationTime, body, authorName, authorAvatarUrl, byOwner, isMine, canDelete } = comment;
+  const { _id, _creationTime, body, authorName, authorHandle, authorAvatarUrl, byOwner, isMine, canDelete } = comment;
   const router = useRouter();
   const createConversation = useCreateConversation();
   const remove = useMutation(api.showcaseComments.remove);
@@ -191,7 +192,13 @@ const CommentRow = ({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {authorAvatarUrl && <img src={authorAvatarUrl} alt="" className="size-5 rounded-full" />}
-        <span className="min-w-0 font-medium wrap-anywhere">{authorName}</span>
+        {authorHandle ? (
+          <Link href={profilePath(authorHandle)} className="min-w-0 font-medium wrap-anywhere underline underline-offset-4">
+            {authorName}
+          </Link>
+        ) : (
+          <span className="min-w-0 font-medium wrap-anywhere">{authorName}</span>
+        )}
         {byOwner && <Badge variant="secondary">Creator</Badge>}
         <span className="text-xs text-muted-foreground">{formatDistanceToNow(_creationTime, { addSuffix: true })}</span>
       </div>

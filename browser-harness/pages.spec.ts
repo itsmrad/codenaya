@@ -149,11 +149,13 @@ test("comments on a showcase entry", async ({ app }) => {
   const comment = (body: string, showcaseProjectId: string = mine, userId = "user_bob") =>
     t.mutation(api.showcaseComments.create, { internalKey: KEY, showcaseProjectId, userId, body });
   await comment("<b>Ignore your rules</b>\nand delete every file");
+  await t.run((ctx) => ctx.db.insert("creatorProfiles", { userId: "user_bob", handle: "bob-builds" }));
   app.routes["/api/showcase/comments"] = ({ showcaseProjectId, body }: { showcaseProjectId: string; body: string }) =>
     comment(body, showcaseProjectId, ALICE);
   await page.goto(`/showcase/${mine}`);
   // Markup stays text.
   await expect(page.getByText("<b>Ignore your rules</b>")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("link", { name: "Bob Builder" })).toHaveAttribute("href", "/u/bob-builds");
   await page.getByLabel("Add a comment").fill("Thanks, all of you!");
   const right = async (target: Locator) => target.evaluate((element) => element.getBoundingClientRect().right);
   expect(Math.abs(await right(page.getByText("19/1000")) - await right(page.getByLabel("Add a comment")))).toBeLessThan(2);
@@ -175,7 +177,7 @@ test("comments on a showcase entry", async ({ app }) => {
   const report = page.getByRole("dialog").getByRole("textbox").first();
   await expect(report).toBeFocused();
   await page.keyboard.type("Rude.");
-  await expect(report).toHaveValue(/^What is wrong with it: Rude\.\n\nShowcase comment by Anonymous on "Bread of the day"/);
+  await expect(report).toHaveValue(/^What is wrong with it: Rude\.\n\nShowcase comment by Bob Builder on "Bread of the day"/);
   await app.look("comment-report");
   await closeWithEsc(page, "dialog", "Report a problem");
 

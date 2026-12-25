@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { isAdminIdentity, requireAdmin, writeAudit } from "./admin";
 import { verifyAuth } from "./auth";
+import { publicAuthors } from "./creatorProfiles";
 import { appError } from "./errors";
 import { assertNotDeleted } from "./feedback";
 import { validateInternalKey } from "./internalKey";
@@ -21,13 +22,13 @@ const publishedEntry = async (ctx: QueryCtx, id: Id<"showcaseProjects">) => {
   return entry?.status === "published" ? entry : null;
 };
 
-const authorOf = (ctx: QueryCtx, { authorId }: Doc<"showcaseComments">) =>
+const accountOf = (ctx: QueryCtx, { authorId }: Doc<"showcaseComments">) =>
   ctx.db
     .query("users")
     .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", authorId))
     .unique();
 
-/** An entry's comments, newest first. Never says who the author is beyond the name and picture. */
+/** An entry's comments, newest first. Never says who the author is beyond the public name, handle and picture. */
 export const list = query({
   args: { showcaseProjectId: v.id("showcaseProjects"), paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(
@@ -36,6 +37,7 @@ export const list = query({
       _creationTime: v.number(),
       body: v.string(),
       authorName: v.string(),
+      authorHandle: v.union(v.string(), v.null()),
       authorAvatarUrl: v.union(v.string(), v.null()),
       byOwner: v.boolean(),
       isMine: v.boolean(),
@@ -53,19 +55,21 @@ export const list = query({
       .withIndex("by_showcaseProjectId", (q) => q.eq("showcaseProjectId", showcaseProjectId))
       .order("desc")
       .paginate(paginationOpts);
+    const authorOf = publicAuthors(ctx);
     const page = await Promise.all(
       result.page.map(async (comment) => {
-        const author = await authorOf(ctx, comment);
+        const account = await accountOf(ctx, comment);
         // The purge of a deleted account may still be on its way here.
-        if (author?.deletedAt) return [];
+        if (account?.deletedAt) return [];
+        const { name: authorName, handle: authorHandle } = await authorOf(comment.authorId, account?.name ?? "");
         const isMine = identity?.subject === comment.authorId;
         return [{
           _id: comment._id,
           _creationTime: comment._creationTime,
           body: comment.body,
-          // A Clerk username can be an email address.
-          authorName: author?.name && !author.name.includes("@") ? author.name : "Anonymous",
-          authorAvatarUrl: author?.imageUrl ?? null,
+          authorName,
+          authorHandle,
+          authorAvatarUrl: account?.imageUrl ?? null,
           byOwner: comment.authorId === entry.ownerId,
           isMine,
           canDelete: isMine || moderates,
