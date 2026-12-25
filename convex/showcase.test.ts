@@ -575,7 +575,7 @@ describe("showcase.incrementView (#269)", () => {
     expect(await viewsOf(t, id)).toBe(2);
   });
 
-  test("publish names an email-only author by their email's local part", async () => {
+  test("an author without an account name is Anonymous, or goes by their handle", async () => {
     const t = convexTest(schema, modules);
     const user = t.withIdentity({ subject: "user_ada", email: "ada.l@example.com" });
     const projectId = await t.run((ctx) =>
@@ -589,7 +589,24 @@ describe("showcase.incrementView (#269)", () => {
       designStyle: [],
       category: "tool",
     });
-    expect(await t.run(async (ctx) => (await ctx.db.get(id))?.ownerName)).toBe("ada.l");
+    const shown = async () => {
+      const [entry, creators] = await Promise.all([
+        t.query(api.showcase.getById, { id }),
+        t.query(api.showcase.getTopCreators, { now: Date.now() }),
+      ]);
+      return [entry?.ownerName, ...creators.map(({ name }) => name)];
+    };
+    await t.run((ctx) =>
+      ctx.db.insert("showcaseEvents", { showcaseProjectId: id, kind: "upvote", createdAt: Date.now(), userId: "voter" }));
+    expect(await t.run(async (ctx) => (await ctx.db.get(id))?.ownerName)).toBe("Anonymous");
+    expect(await shown()).toEqual(["Anonymous", "Anonymous"]);
+
+    // A username can be an email address.
+    await t.run((ctx) => ctx.db.patch(id, { ownerName: "ada.l@example.com" }));
+    expect(await shown()).toEqual(["Anonymous", "Anonymous"]);
+
+    await user.mutation(api.creatorProfiles.setHandle, { handle: "ada" });
+    expect(await shown()).toEqual(["ada", "ada"]);
   });
 });
 

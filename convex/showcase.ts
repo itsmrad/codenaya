@@ -68,6 +68,13 @@ const matchesTags = (item: Doc<"showcaseProjects">, tags: ShowcaseTags) =>
   (!tags.techStack?.length || tags.techStack.some((t) => item.techStack.includes(t))) &&
   (!tags.designStyle?.length || tags.designStyle.some((d) => item.designStyle.includes(d)));
 
+/** The author's name when their account has none. */
+const NO_NAME = "Anonymous";
+
+/** The name others see: an author without one, or whose name is an email address, goes by their handle. */
+const publicName = (name: string, handle: string | null) =>
+  name === NO_NAME || name.includes("@") ? handle ?? NO_NAME : name;
+
 /**
  * A published entry as anyone may see it, with its preview image URL. The
  * project and owner ids stay private: API routes act on a project id, so a
@@ -84,7 +91,7 @@ const toPublicEntry = async (
     ? await ctx.storage.getUrl(previewImageId)
     : null;
   const ownerHandle = (await profileOf(ctx, ownerId))?.handle ?? null;
-  return { ...entry, previewUrl, ownerHandle };
+  return { ...entry, ownerName: publicName(entry.ownerName, ownerHandle), previewUrl, ownerHandle };
 };
 
 /** A page of public showcase entries, tag-filtered. */
@@ -159,9 +166,10 @@ export const getTopCreators = query({
     }
     const limit = Number.isFinite(args.limit ?? 5) ? Math.min(5, Math.max(1, Math.floor(args.limit ?? 5))) : 5;
     const top = [...creators].sort(([, a], [, b]) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
-    return await Promise.all(top.map(async ([ownerId, creator]) => ({
-      ...creator, handle: (await profileOf(ctx, ownerId))?.handle ?? null,
-    })));
+    return await Promise.all(top.map(async ([ownerId, creator]) => {
+      const handle = (await profileOf(ctx, ownerId))?.handle ?? null;
+      return { ...creator, name: publicName(creator.name, handle), handle };
+    }));
   },
 });
 
@@ -274,8 +282,7 @@ export const getProfile = query({
     const [{ ownerName, ownerAvatarUrl }] = entries;
     return {
       handle: profile.handle,
-      // A Clerk nickname can be an email address.
-      name: ownerName.includes("@") ? profile.handle : ownerName,
+      name: publicName(ownerName, profile.handle),
       avatarUrl: ownerAvatarUrl ?? null,
       entries: await Promise.all(entries.map((entry) => toPublicEntry(ctx, entry))),
     };
@@ -532,16 +539,8 @@ export const publish = mutation({
       { once: true },
     );
 
-    const rawEmail = identity.email;
-    const emailLocalPart = rawEmail ? rawEmail.split("@")[0] : null;
-    const authorName =
-      identity.name ||
-      identity.nickname ||
-      emailLocalPart ||
-      "Anonymous";
-
     const listing = {
-      ownerName: authorName,
+      ownerName: identity.name || identity.nickname || NO_NAME,
       ownerAvatarUrl: identity.pictureUrl,
       title: args.title,
       description: args.description,
