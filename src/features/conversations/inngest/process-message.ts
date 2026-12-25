@@ -954,7 +954,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId)].filter(Boolean).join("\n\n");
+    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId, firstRequest)].filter(Boolean).join("\n\n");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message

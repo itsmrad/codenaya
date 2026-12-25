@@ -1,7 +1,14 @@
 import type { StyleTheme } from "../design-style";
 
 /** `dark` may be missing where the kit keeps one look. */
-export type KitTheme = Pick<StyleTheme, "light" | "fields"> & Partial<Pick<StyleTheme, "dark">>;
+export type KitTheme = Pick<StyleTheme, "light" | "fields"> & Partial<Pick<StyleTheme, "dark">> & {
+  /** Set by `paletteFrom` alone. The fields on a dim page, where pale ones would glare. */
+  dimFields?: readonly string[];
+  /** Nothing deep or glaring anywhere, the sidebar included. */
+  soft?: true;
+  /** The mode it opens in, whatever the kit or the device says. */
+  first?: "light" | "dark";
+};
 
 /** One design as code to build from. Each kit is one file next to this one. */
 export type DesignKit = {

@@ -1,4 +1,4 @@
-import { contrastRatio } from "@/features/projects/theme";
+import { contrastRatio, toHex } from "@/features/projects/theme";
 import type { ProjectFile } from "@/features/sandbox-preview/server/project-sandbox";
 
 import { DESIGN_KITS, type DesignKitName } from "../../design-kits";
@@ -28,40 +28,6 @@ const smallText = (files: ProjectFile[]) => {
     const sizes = [...line.matchAll(/\btext-\[([\d.]+)(px|rem)\]|\bfont-size:\s*([\d.]+)(px|rem)/g)].map(([, a, unitA, b, unitB]) => px(a ?? b, unitA ?? unitB));
     return (xsIsSmall && /(?<![\w-])text-xs(?![\w-])/.test(line)) || sizes.some((size) => size < MIN_PX) ? [`${path}:${index + 1}: ${line.trim().slice(0, 120)}`] : [];
   }));
-};
-
-const channel = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 255).toString(16).padStart(2, "0");
-
-/** #rrggbb of an opaque hex, oklch(), hsl() or rgb() colour; null for anything else. */
-export const toHex = (color: string): string | null => {
-  const hex = color.match(/^#([\da-f]{3}|[\da-f]{6})$/i)?.[1];
-  if (hex) return `#${hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex}`.toLowerCase();
-  const [, kind, body] = color.match(/^(oklch|hsl|rgb)a?\(([^()/]+)\)$/i) ?? [];
-  const parts = body?.trim().split(/[\s,]+/) ?? [];
-  if (parts.length !== 3 || !parts.every((part) => /^-?[\d.]+(?:%|deg)?$/.test(part))) return null;
-  const [a, b, c] = parts.map((part) => parseFloat(part));
-  if (kind.toLowerCase() === "rgb") return parts.some((part) => part.endsWith("%")) ? null : `#${[a, b, c].map((value) => channel(value / 255)).join("")}`;
-  if (kind.toLowerCase() === "hsl") {
-    const part = (n: number) => {
-      const k = (n + a / 30) % 12;
-      return b / 100 * Math.min(c / 100, 1 - c / 100) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-    };
-    return `#${[0, 8, 4].map((n) => channel(c / 100 - part(n))).join("")}`;
-  }
-  // OKLab to linear sRGB, Björn Ottosson's matrices.
-  const lightness = parts[0].endsWith("%") ? a / 100 : a;
-  const chroma = parts[1].endsWith("%") ? b * 0.004 : b;
-  const [x, y] = [chroma * Math.cos((c * Math.PI) / 180), chroma * Math.sin((c * Math.PI) / 180)];
-  const [l, m, s] = [
-    lightness + 0.3963377774 * x + 0.2158037573 * y,
-    lightness - 0.1055613458 * x - 0.0638541728 * y,
-    lightness - 0.0894841775 * x - 1.291485548 * y,
-  ].map((value) => value ** 3);
-  return `#${[
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ].map((value) => channel(value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055)).join("")}`;
 };
 
 const PAIRS = [

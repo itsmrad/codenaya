@@ -1,5 +1,6 @@
 import type { ProjectFile } from "@/features/sandbox-preview/server/project-sandbox";
 
+import { coloursInWords, NEGATION } from "../../design-kits/colour-words";
 import { STYLE_BAN } from "../../design-style";
 
 /**
@@ -43,7 +44,6 @@ export const isPurple = (color: string): boolean => {
   return chroma >= 0.15 && hue >= 238 && hue <= 300;
 };
 
-const NEGATION = /\b(?:no|not|never|don'?t|do not|without|avoid|ban|remove|replace|stop|drop|instead of|rid of|hate|less)\b/i;
 /** Whether the user names it in a clause that does not turn it down. */
 export const asks = (words: string, name: RegExp) =>
   words.split(/[.!?;\n]|\bbut\b/i).some((clause) => {
@@ -56,7 +56,9 @@ export const asks = (words: string, name: RegExp) =>
  * user wrote for this app; what it asks for is allowed.
  */
 export const bannedStyles = (files: ProjectFile[], userWords: string): string[] => {
-  const purple = !asks(userWords, /\b(?:purple|violet|indigo|lilac|lavender|plum|magenta)/i);
+  const named = coloursInWords(userWords);
+  const purple = !asks(userWords, /\b(?:purple|violet|indigo|lilac|lavend[ae]r|plum|magenta|fuchsia|mauve|wisteria|orchid|periwinkle|aubergine|eggplant|amethyst|baingani|jamuni|beguni)/i) &&
+    ![named?.main, named?.second].some((hex) => hex && isPurple(hex));
   const gradient = !asks(userWords, /\bgradient/i);
   const blob = !asks(userWords, /\b(?:glow|blob|blur)/i);
   const found: string[] = [];
