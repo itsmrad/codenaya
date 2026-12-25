@@ -100,7 +100,7 @@ import {
   runDevServer,
   type DevStart,
 } from "@/features/sandbox-preview/server/dev-server";
-import { EXPO_GUARD_FAILED } from "@/features/sandbox-preview/server/expo-guard";
+import { expoNotStarted } from "@/features/sandbox-preview/server/expo-guard";
 import {
   createBridgeInjector,
   rewriteProxyHeaders,
@@ -715,7 +715,7 @@ export async function POST(request: Request) {
 
         // Track the port detected from dev server output
         let detectedPort: number | null = null;
-        let guardFailed = false;
+        let notStarted: string | undefined;
 
         devStart = {
           command: devCmdWithHost,
@@ -739,7 +739,7 @@ export async function POST(request: Request) {
           },
           onStderr: (data) => {
             sendStderr(data);
-            guardFailed ||= data.includes(EXPO_GUARD_FAILED);
+            notStarted ??= expoNotStarted(data);
             if (!detectedPort) {
               detectedPort = parsePortFromOutput(data);
             }
@@ -759,7 +759,7 @@ export async function POST(request: Request) {
         );
 
         if (!localPort) {
-          throw new BootError(guardFailed ? EXPO_GUARD_FAILED :
+          throw new BootError(notStarted ??
             `Could not detect dev server port${savedPort ? ` ${savedPort}` : ""}. ` +
               "Check the terminal output above for errors."
           );
