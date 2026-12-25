@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MAX_CHAT_IMAGE_BYTES } from "@/features/conversations/chat-images";
 
 import type { Framework } from "../utils/framework";
-import { BROWSER_SOURCE, OPEN_APP_SOURCE, PICTURE_PAGE_SOURCE, PROVE_POINT_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
+import { BROWSER_SOURCE, LINKED_PAGES_SOURCE, OPEN_APP_SOURCE, PICTURE_PAGE_SOURCE, PROVE_POINT_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
 import { quote } from "./provider/helpers";
 import type { Sandbox } from "./provider/types";
 
@@ -12,6 +12,7 @@ import type { Sandbox } from "./provider/types";
  * build in the sandbox, asks for the first page and, when the sandbox's image
  * has a browser, loads it there and collects what goes wrong. The agent can also
  * name a few steps to try there: a click, some typing, Enter, a choice, a text to look for.
+ * With the time left, the pages linked from the first one are opened as well.
  *
  * A failure costs the user a repair, so only what the code is clearly at fault
  * for is one. Everything the page or the server printed is untrusted.
@@ -92,18 +93,26 @@ const pointProbeSchema = z.object({
 });
 type PointProbe = z.infer<typeof pointProbeSchema>;
 
+const pageProbeSchema = z.object({
+  exceptions: exceptionsSchema,
+  /** Errors the page only wrote to the console. */
+  logged: exceptionsSchema.optional(),
+  /** What an error boundary's screen says, when it is up. */
+  errorScreen: z.string().optional(),
+  failedAssets: z.array(z.string()),
+  /** Null when it could not be told. */
+  visible: z.boolean().nullable(),
+});
+
 const probeSchema = z.object({
   /** Absent when nothing answered. */
   status: z.number().int().optional(),
   /** The end of the server's output, when it did not answer or answered with an error. */
   log: z.string().optional(),
   /** Absent without a browser, or when it did not finish. */
-  page: z.object({
-    exceptions: exceptionsSchema,
-    failedAssets: z.array(z.string()),
-    /** Null when it could not be told. */
-    visible: z.boolean().nullable(),
-  }).optional(),
+  page: pageProbeSchema.optional(),
+  /** The pages the first one links to; without `page` when it was not opened in time. */
+  links: z.array(z.object({ path: z.string().max(200), page: pageProbeSchema.optional() })).max(5).optional(),
   /** The steps that were tried, in order. Absent when none was. */
   tried: triedSchema.optional(),
   /** What the page threw during the steps. */
@@ -130,6 +139,8 @@ export interface OpenedApp {
   details?: string;
   /** The script did not end by itself, so what it started may still run. */
   cutShort?: boolean;
+  /** The pages linked from the first one: how many work, and the paths there was no time for. Absent when there are none. */
+  links?: { working: number; late: string[] };
   /** Absent when no step was tried. */
   tried?: TriedSteps;
   /** The first page as it opened, as a JPEG; only when asked for, and of an app that works. */
@@ -177,33 +188,64 @@ const RECOVERED = /Minified React error #(?:418|419|421|422|423|425)\b|[Hh]ydrat
 /** Whether an exception came from another site's script, such as an analytics tag. */
 const isFromOutside = (url: string) => /^https?:/.test(url) && !url.startsWith("http://127.0.0.1:");
 
-/** What a probe's report means for the check. Pure, so every outcome can be tested. */
-export const judgeOpenedApp = ({ status, log, page }: Probe, hasEnvVars: boolean): OpenedApp => {
-  const problem = (reason: string, details: string, excused = false): OpenedApp => ({
-    opened: null,
-    failed: !excused && !hasEnvVars && !NOT_THE_CODE.some((pattern) => pattern.test(details)),
-    reason,
-    details,
-  });
-  if (status === undefined) {
-    return { opened: null, failed: false, reason: "The built app did not answer when it was started for this check.", details: log };
-  }
-  if (status >= 500) return problem(`The first page answered with HTTP ${status}.`, log ?? "");
-  if (status >= 400) return { opened: null, failed: false, reason: `The first page answered with HTTP ${status}.` };
-  if (!page) return { opened: "answer", failed: false };
-
-  const details = [
+/** What was seen of one page. `name` starts the sentence on what is wrong with it. */
+const judgePage = (page: z.infer<typeof pageProbeSchema>, name: string, hasEnvVars: boolean): OpenedApp => {
+  const isOwn = ({ text, url }: { text: string; url: string }) => !isFromOutside(url) && !RECOVERED.test(text);
+  const logged = (page.logged ?? []).filter(isOwn);
+  const details = [...new Set([
     ...page.exceptions.map(({ text }) => text),
+    ...logged.map(({ text }) => text),
     ...page.failedAssets.map((asset) => `Did not load: ${asset}`),
-  ].join("\n");
-  const outside = page.exceptions.some(({ url }) => isFromOutside(url));
-  if (page.visible === false) return problem("The first page stays blank.", details, outside);
-  const own = page.exceptions.filter(({ text, url }) => !isFromOutside(url) && !RECOVERED.test(text));
-  if (own.length > 0) return problem("The first page throws an error while it loads.", details);
+  ])].join("\n");
+  const problem = (reason: string, text: string, excused = false) => brokenApp(`${name} ${reason}`, text, hasEnvVars, excused);
+
+  if (page.visible === false) return problem("stays blank.", details, page.exceptions.some(({ url }) => isFromOutside(url)));
+  // The starter's own words, or any other error boundary's when an error was logged with it.
+  if (page.errorScreen && (/something went wrong/i.test(page.errorScreen) || logged.length > 0)) {
+    return problem("crashes and shows the app's error screen.", details || page.errorScreen);
+  }
+  // An app may log an error it dealt with; one of React's own is a crash.
+  if (page.exceptions.some(isOwn) || logged.some(({ text }) => /Minified React error/.test(text))) return problem("throws an error while it loads.", details);
+  const noted = page.exceptions.length > 0 || page.failedAssets.length > 0;
   return {
     opened: page.visible ? "browser" : "answer",
     failed: false,
-    ...(details ? { reason: "The first page opens, but the browser reported problems.", details } : {}),
+    ...(noted ? { reason: `${name} opens, but the browser reported problems.`, details } : {}),
+  };
+};
+
+const brokenApp = (reason: string, details: string, hasEnvVars: boolean, excused = false): OpenedApp => ({
+  opened: null,
+  failed: !excused && !hasEnvVars && !NOT_THE_CODE.some((pattern) => pattern.test(details)),
+  reason,
+  details,
+});
+
+/** What a probe's report means for the check. Pure, so every outcome can be tested. */
+export const judgeOpenedApp = ({ status, log, page, links = [] }: Probe, hasEnvVars: boolean): OpenedApp => {
+  if (status === undefined) {
+    return { opened: null, failed: false, reason: "The built app did not answer when it was started for this check.", details: log };
+  }
+  if (status >= 500) return brokenApp(`The first page answered with HTTP ${status}.`, log ?? "", hasEnvVars);
+  if (status >= 400) return { opened: null, failed: false, reason: `The first page answered with HTTP ${status}.` };
+  if (!page) return { opened: "answer", failed: false };
+
+  const first = judgePage(page, "The first page", hasEnvVars);
+  if (first.opened !== "browser" || links.length === 0) return first;
+  const seen = links.flatMap(({ path, page: linked }) => (linked ? [{ path, ...judgePage(linked, "It", hasEnvVars) }] : []));
+  const broken = seen.filter(({ opened }) => opened === null);
+  const app = {
+    ...first,
+    links: { working: seen.filter(({ opened }) => opened === "browser").length, late: links.filter((link) => !link.page).map(({ path }) => path) },
+  };
+  if (broken.length === 0) return app;
+  // Those the code is at fault for come first, and alone when there are any.
+  const atFault = broken.filter(({ failed }) => failed);
+  return {
+    ...app,
+    failed: atFault.length > 0,
+    reason: "The first page opens, but a page it links to does not work.",
+    details: (atFault.length > 0 ? atFault : broken).map(({ path, reason, details }) => `${path}: ${reason}\n${details}`).join("\n"),
   };
 };
 
@@ -295,12 +337,13 @@ export const openApp = async (
     serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, picture: picturePath, steps,
     ...(withCover && { cover: coverPath }),
     ...(points.length > 0 ? { points, pointMs: POINT_BUDGET_MS, pointsMs: POINTS_BUDGET_MS } : {}),
-    ...(pages.length > 0 ? { pages, pageMs: PAGE_BUDGET_MS, pagesMs: PAGES_BUDGET_MS } : {}),
+    // Within the time the rest leaves: they get none of their own.
+    ...(pages.length > 0 ? { pages, pageMs: PAGE_BUDGET_MS, pagesMs: PAGES_BUDGET_MS } : { links: true }),
   };
   const timeoutMs = budgetMs + OPEN_SLACK_MS;
   let probe: Probe | null = null;
   try {
-    const script = `${BROWSER_SOURCE}${TRY_STEPS_SOURCE}${points.length > 0 ? PROVE_POINT_SOURCE : ""}${pages.length > 0 ? PICTURE_PAGE_SOURCE : ""}${OPEN_APP_SOURCE}openApp(${JSON.stringify(options)});`;
+    const script = `${BROWSER_SOURCE}${TRY_STEPS_SOURCE}${points.length > 0 ? PROVE_POINT_SOURCE : ""}${pages.length > 0 ? PICTURE_PAGE_SOURCE : LINKED_PAGES_SOURCE}${OPEN_APP_SOURCE}openApp(${JSON.stringify(options)});`;
     const { stdout } = await sandbox.run(`node -e ${quote(script)}`, { cwd: dir, timeoutMs, requestTimeoutMs: timeoutMs });
     probe = parseProbe(stdout);
   } catch (error) {

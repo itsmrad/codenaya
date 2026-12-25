@@ -83,6 +83,8 @@ const pictures = async (prefix: string) => {
       const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme });
       const page = await context.newPage();
       page.on("pageerror", ({ message }) => errors.add(message));
+      // An error boundary catches a page that crashes; React then only logs it.
+      page.on("console", (message) => { if (message.type() === "error") errors.add(message.text().slice(0, 300)); });
       for (let tries = 0; ; tries++) {
         try { await page.goto(url); break; } catch (error) { if (tries === 20) throw error; await page.waitForTimeout(500); }
       }

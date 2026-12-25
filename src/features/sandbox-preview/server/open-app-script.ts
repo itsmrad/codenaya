@@ -94,6 +94,12 @@ const showsSomething = (origin) => {
   });
 };
 
+/** Runs in the page: what the screen of an error boundary says, which keeps a crash from showing up as one. */
+const errorScreen = () => {
+  const heading = document.querySelector("[role=alert] h1");
+  return heading && heading.closest("[role=alert]").innerText.replace(/\s+/g, " ").trim();
+};
+
 /** Opens the address in a new tab, of its own context when one is given, and waits until it shows something and has settled. */
 const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs = 1000, browserContextId, prepare } = {}) => {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", browserContextId });
@@ -103,6 +109,8 @@ const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs
   const assets = new Map();
   let exceptions = [];
   const failedAssets = [];
+  // Errors the page only logged: React does so for one that a boundary caught.
+  const logged = [];
   let loaded;
   const load = new Promise((resolve) => { loaded = resolve; });
   browser.listen(({ method, params, sessionId: from }) => {
@@ -115,6 +123,11 @@ const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs
       const frame = stackTrace && stackTrace.callFrames[0];
       const message = exception.description || (exception.value === undefined ? text : text + " " + JSON.stringify(exception.value));
       if (exceptions.length < 5) exceptions.push({ id: exceptionId, text: clip(message, 1500), url: clip(at || (frame && frame.url), 300) });
+    }
+    if (method === "Runtime.consoleAPICalled" && params.type === "error") {
+      const error = params.args.find(({ subtype }) => subtype === "error");
+      const frame = params.stackTrace && params.stackTrace.callFrames[0];
+      if (error && logged.length < 5) logged.push({ text: clip(error.description, 1500), url: clip(frame && frame.url, 300) });
     }
     // A rejection that was handled after all.
     if (method === "Runtime.exceptionRevoked") exceptions = exceptions.filter(({ id }) => id !== params.exceptionId);
@@ -131,15 +144,16 @@ const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs
   const { errorText } = await send("Page.navigate", { url });
   if (errorText) throw new Error(errorText);
   await Promise.race([load, sleep(loadMs)]);
-  const look = async () => {
+  const ask = async (question) => {
     try {
-      const { result } = await send("Runtime.evaluate", {
-        expression: "(" + showsSomething + ")(" + JSON.stringify(origin) + ")", returnByValue: true,
-      });
-      return typeof result.value === "boolean" ? result.value : null;
+      return (await send("Runtime.evaluate", { expression: "(" + question + ")(" + JSON.stringify(origin) + ")", returnByValue: true })).result.value;
     } catch {
-      return null; // Between two pages, or a page too busy to answer.
+      return undefined; // Between two pages, or a page too busy to answer.
     }
+  };
+  const look = async () => {
+    const shown = await ask(showsSomething);
+    return typeof shown === "boolean" ? shown : null;
   };
   const until = Date.now() + blankMs;
   let visible = await look();
@@ -148,7 +162,42 @@ const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs
     visible = await look();
   }
   await sleep(settleMs);
-  return { send, report: () => ({ visible, failedAssets, exceptions: exceptions.map(({ text, url: at }) => ({ text, url: at })) }) };
+  const screen = await ask(errorScreen);
+  return {
+    send, ask,
+    close: () => browser.send("Target.closeTarget", { targetId }).catch(() => {}),
+    report: () => ({
+      visible, failedAssets, exceptions: exceptions.map(({ text, url: at }) => ({ text, url: at })),
+      logged: logged.length ? logged : undefined, errorScreen: screen && typeof screen === "string" ? clip(screen, 500) : undefined,
+    }),
+  };
+};
+`;
+
+/** The pages the first page links to, opened one after the other to see that each works. */
+export const LINKED_PAGES_SOURCE = String.raw`
+const MAX_LINKED_PAGES = 5;
+
+/** Runs in the page: the paths it links to, without what a link could end or delete. */
+const linkedPaths = (origin) => {
+  const own = (path) => path.replace(/\/+$/, "") || "/";
+  const paths = location.origin !== origin ? [] : [...document.querySelectorAll("a[href]")]
+    .filter((link) => link.origin === origin && !link.search && !link.hash && !link.hasAttribute("download") &&
+      !/(?:sign|log)[-_ ]?(?:out|off)|delete|remove|cancel|unsubscribe|reset/i.test(link.pathname + " " + link.innerText))
+    .map((link) => own(link.pathname))
+    .filter((path) => path.length <= 200 && path !== "/" && path !== own(location.pathname) && !/^\/api\/|\.\w+$/.test(path));
+  return [...new Set(paths)];
+};
+
+/** Fills in the page of each link as it goes, so a run cut short keeps what it saw. */
+const openLinkedPages = async (browser, url, links, until, limits = { loadMs: 3000, blankMs: 2000, settleMs: 500 }) => {
+  for (const link of links) {
+    if (until - Date.now() < 2000) return;
+    const page = await openPage(browser, new URL(link.path, url).href, limits).catch(() => undefined);
+    if (!page) continue;
+    link.page = page.report();
+    await page.close();
+  }
 };
 `;
 
@@ -355,7 +404,8 @@ const picturePage = async (browser, url, { pageMs, page: limits = { loadMs: 5000
  * everything it started, by its own deadline at the latest.
  */
 export const OPEN_APP_SOURCE = String.raw`
-const openApp = async ({ serve, budgetMs, profile, picture, cover, steps, points = [], pointMs, pointsMs, pages = [], pageMs, pagesMs }) => {
+const openApp = async ({ serve, budgetMs, profile, picture, cover, steps, points = [], pointMs, pointsMs, pages = [], pageMs, pagesMs, links }) => {
+  const until = Date.now() + budgetMs;
   const { spawn } = require("node:child_process");
   const { createServer } = require("node:net");
   const result = {};
@@ -428,6 +478,9 @@ const openApp = async ({ serve, budgetMs, profile, picture, cover, steps, points
       const browser = launchBrowser(start, binary, profile);
       opened = await openPage(browser, url);
       result.page = opened.report();
+      // Asked before the steps, which change the page.
+      const linked = links && result.page.visible ? await opened.ask(linkedPaths) : [];
+      if (Array.isArray(linked)) result.links = linked.slice(0, MAX_LINKED_PAGES).map((path) => ({ path }));
       const takePicture = async (path) => {
         const { data } = await opened.send("Page.captureScreenshot", { format: "jpeg", quality: 70 });
         require("node:fs").writeFileSync(path, Buffer.from(data, "base64"));
@@ -468,6 +521,7 @@ const openApp = async ({ serve, budgetMs, profile, picture, cover, steps, points
           result.pages.push(data ? {} : { problem });
         }
       }
+      if (links) await openLinkedPages(browser, url, result.links || [], until - 1000);
     }
   } catch { /* What is missing from the result was not seen. */ }
   finish();
