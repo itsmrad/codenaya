@@ -326,11 +326,11 @@ const JOBS: [words: RegExp, site: DesignKitName[], app: DesignKitName[]][] = [
   [/\b(?:kids?|child(?:ren)?|toddlers?|(?:son|daughter),?(?: who)?(?: is)? [2-9]\b|(?:[2-9]|two|three|four|five|six|seven|eight|nine)[- ]years?[- ]olds?)\b/i, ["bright-shop", "drawn-site", "sticker-book"], ["big-buttons", "arcade", "sticker-book"]],
   [/\b(?:cute\w*|kawaii|coquette|stickers?|scrap ?book)\b/i, ["sticker-book", "drawn-site", "bright-shop"], ["sticker-book", "small-drawings", "colour-blocks"]],
   [/\b(?:wedding|invitation|rsvp|birthday party|housewarming)\b/i, ["invitation", "photo-names"], ["invitation"]],
-  [/\b(?:law(?:yers?| firm| office)?|legal|clinic|doctors?|dentists?|notary|accountants?|insurance|funeral|therapists?)\b/i, ["sober-site", "front-page", "quiet-luxury"], ["warm-dashboard", "side-panel", "clean-table", "booking-board"]],
+  [/\b(?:law(?:yers?| firm| office)?|legal|clinic|doctors?|dentists?|notary|accountants?|insurance|funeral|therapists?)\b/i, ["sober-site", "front-page", "quiet-luxury", "fixed-side"], ["warm-dashboard", "side-panel", "clean-table", "booking-board"]],
   [/\b(?:software|saas|startup|developers?|api)\b/i, ["software-site", "loud-poster", "front-page", "bright-shop"], ["step-list", "warm-dashboard", "side-panel", "clean-table"]],
-  [/\b(?:hotel|hostel|rooms|guest ?house|holiday homes?|real estate)\b/i, ["photo-market", "photo-names", "quiet-luxury", "drawn-site", "front-page", "bright-shop"], ["booking-board", "photo-market"]],
-  [/\b(?:news|magazine|blog|newsletter)\b/i, ["front-page", "photo-names", "loud-poster", "quiet-luxury"], ["quiet-page", "photo-feed", "ribbon-rows"]],
-  [/\b(?:portfolio|photograph\w*|gallery|exhibition)\b/i, ["photo-names", "quiet-luxury", "front-page", "loud-poster", "photo-market", "drawn-site", "bright-shop"], ["photo-feed", "photo-market"]],
+  [/\b(?:hotel|hostel|rooms|guest ?house|holiday homes?|real estate)\b/i, ["photo-market", "photo-names", "quiet-luxury", "drawn-site", "front-page", "bright-shop", "fixed-side", "action-tiles"], ["booking-board", "photo-market"]],
+  [/\b(?:news|magazine|blog|newsletter)\b/i, ["front-page", "photo-names", "loud-poster", "quiet-luxury", "fixed-side"], ["quiet-page", "photo-feed", "ribbon-rows"]],
+  [/\b(?:portfolio|photograph\w*|gallery|exhibition)\b/i, ["photo-names", "quiet-luxury", "front-page", "loud-poster", "photo-market", "drawn-site", "bright-shop", "fixed-side", "action-tiles"], ["photo-feed", "photo-market"]],
   [/\b(?:chat(?:bot)?|messag(?:es|ing|er)|assistant)\b/i, [], ["friendly-chat"]],
   [/\b(?:book(?:ing|ings)|appointments?|reservations?|rota|shifts?)\b/i, [], ["booking-board", "warm-dashboard", "clean-table"]],
   [/\b(?:orders|inventory|stock|admin|invoices?|warehouse)\b/i, [], ["clean-table", "side-panel", "warm-dashboard"]],
@@ -348,10 +348,10 @@ const JOBS: [words: RegExp, site: DesignKitName[], app: DesignKitName[]][] = [
 ];
 /** Skeletons for all other subjects, by the tone of the world. Website, then app. */
 const TONE_KITS: Record<Tone, [site: DesignKitName[], app: DesignKitName[]]> = {
-  quiet: [["quiet-luxury", "photo-names", "front-page", "photo-market", "drawn-site", "sober-site"], ["plain-numbers", "ribbon-rows", "warm-dashboard", "small-drawings"]],
-  loud: [["loud-poster", "bright-shop", "photo-names", "drawn-site"], ["colour-blocks", "night-lime", "ribbon-rows"]],
-  warm: [["drawn-site", "photo-market", "bright-shop", "front-page", "photo-names"], ["small-drawings", "warm-dashboard", "colour-blocks", "ribbon-rows"]],
-  play: [["bright-shop", "drawn-site", "sticker-book", "loud-poster"], ["small-drawings", "colour-blocks", "sticker-book", "ribbon-rows"]],
+  quiet: [["quiet-luxury", "photo-names", "front-page", "photo-market", "drawn-site", "sober-site", "fixed-side", "price-board", "day-programme"], ["plain-numbers", "ribbon-rows", "warm-dashboard", "small-drawings"]],
+  loud: [["loud-poster", "bright-shop", "photo-names", "drawn-site", "action-tiles", "price-board", "day-programme"], ["colour-blocks", "night-lime", "ribbon-rows"]],
+  warm: [["drawn-site", "photo-market", "bright-shop", "front-page", "photo-names", "price-board", "fixed-side", "action-tiles", "day-programme"], ["small-drawings", "warm-dashboard", "colour-blocks", "ribbon-rows"]],
+  play: [["bright-shop", "drawn-site", "sticker-book", "loud-poster", "action-tiles", "price-board"], ["small-drawings", "colour-blocks", "sticker-book", "ribbon-rows"]],
 };
 
 const hash = (text: string) => {
