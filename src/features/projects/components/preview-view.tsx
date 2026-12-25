@@ -332,7 +332,12 @@ export const PreviewView = ({
     () => postToPreview(selecting ? "select:on" : "select:off"),
     [postToPreview, selecting],
   );
-  useEffect(sendSelectMode, [sendSelectMode]);
+  // A page starts with it off, and each load is told again: nothing to say to a frame that is still loading.
+  useEffect(() => {
+    if (!selecting) return;
+    postToPreview("select:on");
+    return () => postToPreview("select:off");
+  }, [selecting, postToPreview]);
   // The app is another origin, so only its bridge can clear what it saved. Set while waiting for it.
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stopWaitingForClear = useCallback(() => {
