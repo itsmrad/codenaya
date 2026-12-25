@@ -922,11 +922,11 @@ export const processMessage = inngest.createFunction(
     };
     const reading = reads ? await readPerson() : null;
     // The colours they asked for: null means none, undefined that nobody read the request, so the kit looks for them in the words.
-    const asked = reading ? (reading.coloursAsked && reading.style?.colours) || null : undefined;
+    const askedColours = reading ? (reading.coloursAsked && reading.style?.colours) || null : undefined;
     const composed = composes ? reading?.style ?? parseStyle({}, worlds) : null;
     // A style picked from a card stays as it was shown, but for a colour of their own and what is drawn from their subject.
     const style: Style | null = composed && picked
-      ? { ...parseStyle({}, [picked])!, colours: asked ?? picked.colours, signature: composed.signature } : composed;
+      ? { ...parseStyle({}, [picked])!, colours: askedColours ?? picked.colours, signature: composed.signature } : composed;
     // The user's own pick of a kit, else the style made for them.
     const look = composes ? style : pickedKit;
     const designKit = style?.kit ?? pickedKit;
@@ -938,7 +938,7 @@ export const processMessage = inngest.createFunction(
           .catch((error) => { console.error("[process-message] saving the style failed", error); }));
     }
     // The Expo rules ride only on Expo runs, and reach swarm workers this way too.
-    const guidance = (app === "expo" ? EXPO_NOTE : "") + projectGuidance + designKitSection(look, projectId, lookRequest, asked) + readingSection(reading, designKit !== null);
+    const guidance = (app === "expo" ? EXPO_NOTE : "") + projectGuidance + designKitSection(look, projectId, lookRequest, askedColours) + readingSection(reading, designKit !== null);
 
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
@@ -1009,7 +1009,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(look, projectId, lookRequest, asked)].filter(Boolean).join("\n\n");
+    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(look, projectId, lookRequest, askedColours)].filter(Boolean).join("\n\n");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message
