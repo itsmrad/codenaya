@@ -179,8 +179,9 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
     await app.message("assistant", `Answer ${i}. ${"More words about it. ".repeat(20)}`);
   }
   await app.open();
-  // The messages' own padding is 16 px.
   const log = page.getByRole("log");
+  await expect(log.locator("[data-message-id]").last()).toBeVisible();
+  // The messages' own padding is 16 px.
   await expect.poll(() => log.evaluate((node) => {
     const last = [...node.querySelectorAll("[data-message-id]")].at(-1)!;
     return Math.round(node.parentElement!.querySelector(".chat-composer")!.getBoundingClientRect().top - last.getBoundingClientRect().bottom);
