@@ -172,6 +172,13 @@ const mix = (over: string, under: string, share: number) => {
   return `#${top.map((value, index) => Math.round(value * share + bottom[index] * (1 - share)).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
 };
 
+/** The border of a form field: as quiet as it can be at 3:1 on every ground it stands on. */
+const seen = (text: string, grounds: string[]) => {
+  let share = 0.3;
+  while (share < 1 && grounds.some((ground) => contrastRatio(mix(text, grounds[0], share), ground) < 3)) share += 0.02;
+  return mix(text, grounds[0], share);
+};
+
 /** The starter's token names with the kit's colours. */
 export const kitTokens = (theme: KitTheme, mode: "light" | "dark"): Record<string, string> => {
   const [ground, surface, text, quiet, accent, onAccent] = theme[mode] ?? theme.light;
@@ -185,7 +192,7 @@ export const kitTokens = (theme: KitTheme, mode: "light" | "dark"): Record<strin
   return {
     background: ground, foreground: text, card: surface, "card-foreground": text, popover: surface, "popover-foreground": text,
     primary: accent, "primary-foreground": onAccent, secondary: soft, "secondary-foreground": text, muted: soft, "muted-foreground": quiet,
-    accent: soft, "accent-foreground": text, border: line, input: line, ring: contrastRatio(accent, ground) >= 3 ? accent : quiet,
+    accent: soft, "accent-foreground": text, border: line, input: seen(text, [ground, surface]), ring: contrastRatio(accent, ground) >= 3 ? accent : quiet,
     sidebar, "sidebar-foreground": inkSidebar ? ground : text,
     "sidebar-primary": active[0], "sidebar-primary-foreground": active[1],
     "sidebar-accent": inkSidebar ? mix(ground, text, 0.14) : theme.soft ? soft : line, "sidebar-accent-foreground": inkSidebar ? ground : text,
@@ -227,7 +234,7 @@ export const designKitNote = (name: DesignKitName | null, seed: string, request 
   const kit: DesignKit = DESIGN_KITS[name];
   const { theme, named } = themeFor(kit, seed, request, colours);
   const [ground, , , , accent] = opening(kit, theme, request);
-  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${ground}, accent ${accent}, fields ${theme.fields.join(" ")}) and its font ${kit.fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text and drawing comes from that list. ${kit.drawings ? "The kit brings the finished drawing: copy its file as it is, places included." : "The kit has no drawings; at each DRAW HERE comment draw those things yourself, outline first, and remove the comment. What you cannot draw well (food, people, animals) becomes a real photo of it or large type on a flat field."} Change the look only where my own words ask for it.${named ? ` These are the colours I asked for${theme.soft ? ", soft on the eyes: every large area stays pale, nothing deep or near-black" : ""}.` : ""}`;
+  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${ground}, accent ${accent}, fields ${theme.fields.join(" ")}) and its font ${kit.fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text, drawing, number and button comes from that list, not from what the kit was cut from (a recipe book has no word count and no Focus button). ${kit.drawings ? "The kit brings the finished drawing: copy its file as it is, places included." : "The kit has no drawings; at each DRAW HERE comment draw those things yourself, outline first, and remove the comment. What you cannot draw well (food, people, animals) becomes a real photo of it or large type on a flat field."} Change the look only where my own words ask for it.${named ? ` These are the colours I asked for${theme.soft ? ", soft on the eyes: every large area stays pale, nothing deep or near-black" : ""}.` : ""}`;
 };
 
 const HOW_TO_DRAW = ` Every DRAW HERE comment is a place you fill with this app's own things; none may stay empty.
@@ -254,16 +261,16 @@ export const designKitSection = (name: DesignKitName | null, seed: string, reque
   return `
 
 <design_kit name="${name}">
-The design direction of this new app is decided: ${own(kit.look)}. Do not name another one. This replaces choosing a recipe, a colour theme, fonts and a signature from the style guide.
-Only the user can change it: where their own words, references or bans, the project's instructions or a Style section in the request set colours, fonts or a look, put theirs in the tokens and keep the structure and care of this code.${named ? COLOURS_ASKED(theme) : ""}
-1. Write the theme file first: the tokens and fonts below exactly as they are, with a comment that names this kit and what you vary.
-2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words.${drawing ? " " : HOW_TO_DRAW}Keep the sizes, spacing, field colours, few boxes and the one corner style: with round buttons, every frame, table and picture is round too. Add the imports; in Next.js a file with state or handlers starts with "use client"${kit.code.includes("<NavLink") ? ", and without react-router NavLink becomes the Link of the project's own router, active by the current path" : ""}. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the whole name, one icon button and one short button, the h1 stands below at full width, a row puts its button under the text.
-3. Build the rest in the same manner.
+The design direction of this new app is decided: ${own(kit.look)}. It replaces the style guide's recipe, colour theme, fonts and signature.
+Only the user can change it: where their own words, references or bans, the project's instructions or a Style section in the request set colours, fonts or a look, put theirs in the tokens and keep this code's structure and care.${named ? COLOURS_ASKED(theme) : ""}
+1. Write the theme file first: tokens and fonts exactly as below, with a comment naming this kit and what you vary.
+2. Build the main screen from the components below (cut from ${kit.sample.about}) with this app's own names, words, data and drawings. Leave out what this subject has no use for, even if named below.${drawing ? " " : HOW_TO_DRAW}Keep sizes, spacing, field colours, few boxes and one corner style: with round buttons, every frame, table and picture is round. Add the imports; in Next.js a file with state or handlers starts with "use client"${kit.code.includes("<NavLink") ? ", and without react-router NavLink becomes the Link of the project's own router, active by the current path" : ""}. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. What people can place starts in empty space, never on words, at 390px and 1440px. At 390px the header holds the whole name, one icon and one short button; the h1 stands below at full width, a row's button under its text.
+3. Build the rest the same way.
 
-Theme file, over the starter's tokens of the same name (keep the rest, with --chart-1 to --chart-5 set from the fields):
+Theme file, over the starter's tokens of the same name (keep the rest, --chart-1 to --chart-5 from the fields):
 ${block(":root", { radius: kit.radius, ...kitTokens(theme, root) })}
 ${dark}In @theme inline add ${names.map((token) => `--color-${token}: var(--${token});`).join(" ")}
-Fields are flat and always carry text-field-foreground, in both modes.
+Fields are flat and carry text-field-foreground in both modes.
 Fonts: ${fonts.text ? `${fontLine("headings", fonts.heading)} as --font-display; ${fontLine("text", fonts.text)} as --font-sans` : `${fontLine("everything", fonts.heading)} as --font-sans`}.
 ${modeLine(kit.modes, first)}
 

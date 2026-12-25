@@ -1,9 +1,9 @@
 import type { DesignKit } from "./kit";
 
 export const bigButtons: DesignKit = {
-  look: "big buttons: one flat bright scene, one friendly drawn creature, one question at a time, huge coloured answer buttons with a solid lower edge, a path of steps at the bottom",
-  asked: /\b(?:for (?:my )?(?:small |little |young )?(?:kids|children|toddlers|little one)|(?:[2-9]|two|three|four|five|six|seven|eight|nine)[- ]years?[- ]olds?|child-?friendly|playful|gamified learning|fun and friendly)\b/gi,
-  subject: /\b(?:kids?|child(?:ren)?|toddlers?|preschool|lessons?|spelling|maths?|multiplication|reading practice|quiz(?:zes)?|flashcards?|language learning|vocabulary)\b/gi,
+  look: "big buttons: for children and for learning by play, one flat bright scene, one friendly drawn creature, one question at a time, huge coloured answer buttons with a solid lower edge, a path of steps at the bottom",
+  asked: /\b(?:for (?:my )?(?:small |little |young )?(?:kids|children|toddlers|little one)|(?:[2-9]|two|three|four|five|six|seven|eight|nine)[- ]years?[- ]olds?|(?:son|daughter|nephew|niece|grandson|granddaughter),?(?: who)?(?: is)? [2-9]\b(?![.:]\d)|child-?friendly|playful|gamified learning|fun and friendly)\b/gi,
+  subject: /\b(?:kids?|child(?:ren)?|toddlers?|preschool|kindergarten|lessons?|spelling|maths?|multiplication|reading practice|quiz(?:zes)?|flashcards?|language learning|vocabulary)\b/gi,
   themes: [
     { light: ["#BFE8F5", "#FFFDF3", "#20310F", "#3F5430", "#20310F", "#FFFDF3"], dark: ["#10202A", "#1B303C", "#FFFDF3", "#B5CBD4", "#FFD21A", "#20310F"], fields: ["#FFD21A", "#FF9F7A", "#9BE08A", "#FFB3D1"] },
     { light: ["#FFE38A", "#FFFDF3", "#33210A", "#5F4717", "#33210A", "#FFFDF3"], dark: ["#2A1D0A", "#3F2D13", "#FFF6DC", "#DCC69A", "#FFD21A", "#33210A"], fields: ["#FF9F7A", "#9BE08A", "#8FD8F0", "#FFB3D1"] },

@@ -68,7 +68,7 @@ export function Post({ post, press, stamp, onPress, onAnswer }: { post: PostData
         <div className="mt-2.5 rounded-md bg-card px-5 pt-2 pb-[18px]">
           <ul className="divide-y divide-border">{answers.map((answer, index) => <li key={index} className="py-3"><b className="mr-2">{answer.who}</b>{answer.text}</li>)}</ul>
           <form className="mt-4 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (draft.trim()) onAnswer(draft.trim()); setDraft(""); }}>
-            <input value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="Write an answer" placeholder="Write an answer" className="h-[46px] min-w-0 flex-1 rounded-md bg-background px-4 placeholder:text-muted-foreground" /><button className="rounded-md bg-primary px-4 font-bold text-primary-foreground">Send</button>
+            <input value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="Write an answer" placeholder="Write an answer" className="h-[46px] min-w-0 flex-1 rounded-md border border-input bg-background px-4 placeholder:text-muted-foreground" /><button className="rounded-md bg-primary px-4 font-bold text-primary-foreground">Send</button>
           </form>
         </div>
       )}

@@ -53,7 +53,7 @@ export function TileRow({ items, picked, onPick }: { items: { id: string; label:
       {items.map(({ id, label, title, drawing }) => (
         <button key={id} aria-pressed={picked === id} onClick={() => onPick(id)} className="group rounded-3xl bg-card px-3 pt-4 pb-5 text-center transition duration-200 hover:-translate-y-1 aria-pressed:ring-3 aria-pressed:ring-primary">
           <span className="text-[15px] font-semibold text-muted-foreground">{label}</span>
-          <Drawing name={drawing} className="mt-2 w-full transition duration-500 group-hover:rotate-12" />
+          <Drawing name={drawing} className="mt-2 size-full transition duration-500 group-hover:rotate-12" />
           <b className="mt-2.5 block text-[17px] leading-tight font-semibold">{title}</b>
         </button>
       ))}
@@ -75,7 +75,7 @@ export function CheckList({ title, items, onToggle, onAdd }: { title: string; it
         </label>
       ))}
       <form className="mt-4 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onAdd(name.trim()); setName(""); }}>
-        <input value={name} onChange={(event) => setName(event.target.value)} aria-label="Add an item" placeholder="Add an item" className="h-12 min-w-0 flex-1 rounded-[15px] bg-secondary px-4 placeholder:text-muted-foreground" />
+        <input value={name} onChange={(event) => setName(event.target.value)} aria-label="Add an item" placeholder="Add an item" className="h-12 min-w-0 flex-1 rounded-[15px] border border-input bg-secondary px-4 placeholder:text-muted-foreground" />
         <Button className="h-12 rounded-[15px] px-5">Add</Button>
       </form>
     </aside>

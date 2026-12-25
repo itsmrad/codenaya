@@ -63,7 +63,7 @@ export function Letter({ title, onJoin }: { title: string; onJoin: (email: strin
   return (
     <form className="mt-14 grid items-center gap-7 bg-field-1 p-6 text-field-foreground md:grid-cols-[1fr_auto] md:p-10" onSubmit={(event) => { event.preventDefault(); onJoin(String(new FormData(event.currentTarget).get("email"))); }}>
       <h2 className="font-display text-[42px] leading-[1.05] font-semibold tracking-tight">{title}</h2>
-      <div className="flex gap-2 max-md:flex-col"><input name="email" type="email" required aria-label="Your email" placeholder="Your email" className="h-14 bg-white px-4 text-[17px] placeholder:text-[#615B52] md:w-72" /><button className="h-14 bg-field-foreground px-6 text-[17px] font-semibold whitespace-nowrap text-white">Send it to me</button></div>
+      <div className="flex gap-2 max-md:flex-col"><input name="email" type="email" required aria-label="Your email" placeholder="Your email" className="h-14 border border-field-foreground bg-white px-4 text-[17px] placeholder:text-[#615B52] md:w-72" /><button className="h-14 bg-field-foreground px-6 text-[17px] font-semibold whitespace-nowrap text-white">Send it to me</button></div>
     </form>
   );
 }`,

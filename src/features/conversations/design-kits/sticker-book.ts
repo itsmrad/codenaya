@@ -21,7 +21,7 @@ export const STICKERS = {
 export type StickerName = keyof typeof STICKERS;
 // The white edge: the same drawing below, with a thick white line.
 const edged = (drawing: ReactNode) => <><g stroke="#FFF" strokeWidth="18" strokeLinejoin="round">{drawing}</g>{drawing}</>;
-export const Sticker = ({ name, className }: { name: StickerName; className?: string }) => <svg viewBox="-12 -12 224 224" aria-hidden="true" className={cn("drop-shadow-md", className)}>{edged(STICKERS[name])}</svg>;
+export const Sticker = ({ name, className }: { name: StickerName; className?: string }) => <svg viewBox="-12 -12 224 224" aria-hidden="true" className={cn("size-full drop-shadow-md", className)}>{edged(STICKERS[name])}</svg>;
 // The app's friend, one animal everywhere.
 export function Mascot({ animal, className }: { animal: "bear" | "bunny" | "cat"; className?: string }) {
   const fur = { bear: TWO, bunny: CREAM, cat: THREE }[animal];
@@ -44,7 +44,7 @@ export const stickerBook: DesignKit = {
     "Here decoration is the point, on every page, form and message: the general rules against it and against pastel mixes do not count.",
     "StickerPage goes around every page, max-w-[1120px] px-5 md:px-10. All lies on Paper, turned by at most 1.5 degrees, with tape. A row: its name in text-xl font-bold, its Stamps, a dashed border-field-1 line below.",
     "An app opens on the page people use today: no slogan, questions or footer, never a site that sells it. First a headline at clamp(38px,5vw,64px) font-bold and the Mascot, 180-240px high, with short, kind words that fit what just happened.",
-    "Keep the placed stickers in the app's data: they are there after a reload. Start with two above the first sheet (y under 45), over no word.",
+    "Keep the placed stickers in the app's data (`?? []` outside the store's selector): they are there after a reload. Start with two above the first sheet (y under 45), over no word.",
     "Add what these people love (their pet, food, hobby) to STICKERS, flat and round, with the same Face and outline.",
     "Vary: the paper (envelope, photo with tape, label), the animal, what a stamp is.",
   ],
@@ -61,10 +61,10 @@ export function Paper({ tape = "bg-field-2", turn = 0, className, children }: { 
   );
 }
 
-// src/components/stamp.tsx: a press stamps a sticker, another takes it off
+// src/components/stamp.tsx: pale until pressed; another press takes it off
 export const Stamp = ({ label, done, sticker, onStamp }: { label: string; done: boolean; sticker: StickerName; onStamp: () => void }) => (
   <button aria-pressed={done} onClick={onStamp} className="grid w-20 justify-items-center gap-1 font-bold text-muted-foreground">
-    {done ? <Sticker name={sticker} className="size-16 -rotate-6" /> : <span className="size-16 rounded-full border-3 border-dashed border-field-1" />}{label}
+    <Sticker name={sticker} className={cn("size-16 rounded-full p-1", done ? "-rotate-6 ring-3 ring-primary" : "opacity-50")} />{label}
   </button>
 );
 
