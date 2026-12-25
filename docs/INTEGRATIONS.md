@@ -335,6 +335,12 @@ Google Maps, Perplexity, Brevo, Better Stack, CircleCI, Kagi, Jina AI, You.com, 
 
 Unauthenticated initialize matched the documented open handshake or authentication challenge for all 17 endpoints on 2026-11-16. No credentials, sign-in or tool calls were used. All tools remain approval-gated, including tools advertising read-only hints; account permissions, plans and usage charges apply. Open initialization does not establish free or unauthenticated tool access.
 
+## Hosted browsers
+
+Browser Use takes an API key as `Authorization: Bearer <key>` at `https://api.browser-use.com/v3/mcp`. Its documentation calls this server legacy (V3) and names no hosted successor. All seven documented tools, and any new one, require approval. Read from the documentation on 2026-12-25; no connection was made.
+
+Browserbase is left out: its documentation only shows the key as part of the server address, and an address is not a place for a secret.
+
 ## Batch B vendor-hosted OAuth providers
 
 Datadog, Honeycomb, Grafana Cloud, New Relic, LaunchDarkly, Postman, Heroku, Sourcegraph, ClickHouse, Algolia, Apify, Bright Data, Parallel, fal, Replicate, Mapbox and Mux use the existing OAuth discovery and dynamic client registration flow. All 17 remain approval-gated, with no URL-level read-only mode claimed.
