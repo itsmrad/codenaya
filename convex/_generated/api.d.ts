@@ -93,6 +93,7 @@ import type * as sandboxConnections from "../sandboxConnections.js";
 import type * as secretScan from "../secretScan.js";
 import type * as shareCheck from "../shareCheck.js";
 import type * as showcase from "../showcase.js";
+import type * as showcaseComments from "../showcaseComments.js";
 import type * as showcaseEntry from "../showcaseEntry.js";
 import type * as sketches from "../sketches.js";
 import type * as skills from "../skills.js";
@@ -196,6 +197,7 @@ declare const fullApi: ApiFromModules<{
   secretScan: typeof secretScan;
   shareCheck: typeof shareCheck;
   showcase: typeof showcase;
+  showcaseComments: typeof showcaseComments;
   showcaseEntry: typeof showcaseEntry;
   sketches: typeof sketches;
   skills: typeof skills;

@@ -109,7 +109,7 @@ export class App {
   /** Opens the project and waits for its chat. */
   async open() {
     await this.page.goto(`/projects/${this.projectId}`);
-    if (this.phone) await this.page.getByRole("tab", { name: "Chat" }).click();
+    if (this.chatIsTab) await this.page.getByRole("tab", { name: "Chat" }).click();
     await expect(this.box).toBeVisible({ timeout: 30_000 });
   }
 
@@ -124,6 +124,11 @@ export class App {
 
   get phone() {
     return this.page.viewportSize()!.width < 768;
+  }
+
+  /** Phones and tablets show the chat in place of the app, not beside it. */
+  get chatIsTab() {
+    return this.page.viewportSize()!.width < 1024;
   }
 
   /** A control of the chat's or the project's top bar, which a phone keeps in the project menu. */

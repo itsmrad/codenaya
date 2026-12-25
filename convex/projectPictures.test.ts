@@ -53,10 +53,15 @@ test("a card gets its project's newest picture, and the one before is deleted", 
 });
 
 test("nobody else is given it", async () => {
-  const { projectId, newProject, upload, save, cards } = await setup();
+  const { t, projectId, newProject, upload, save, cards } = await setup();
   const bobs = await newProject(BOB);
   await save(projectId, await upload());
   expect([...(await cards(BOB))]).toEqual([[bobs, undefined]]);
+  const cover = (subject: string, id = projectId) => t.withIdentity({ subject }).query(api.projectPictures.cover, { projectId: id });
+  expect(await cover(ALICE)).toBe((await cards()).get(projectId));
+  expect(await cover(BOB, bobs)).toBeNull();
+  await expect(cover(BOB)).rejects.toThrow();
+  await expect(t.query(api.projectPictures.cover, { projectId })).rejects.toThrow();
 });
 
 test("refuses a wrong key, another type, a blob that is in use and a project being deleted", async () => {

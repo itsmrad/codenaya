@@ -66,7 +66,7 @@ it.each(["A Next.js blog", "Use TanStack Start for a blog"])("lets the prompt de
   expect(find(tree, Select)).toBeUndefined();
   expect(find(tree, SelectTrigger)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: prompt });
-  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined, undefined);
+  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined, undefined, undefined);
   expect(getItem).not.toHaveBeenCalled();
 });
 
@@ -76,7 +76,7 @@ it.each(["next", "vite", "tanstack-start"] as const)("passes through a landing/t
   const tree = PromptComposer({ onSubmit, initialFramework });
   expect(find(tree, Select)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: "A blog" });
-  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework, undefined);
+  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework, undefined, undefined);
 });
 
 it("sends the picked style, and neither shows nor sends one for a plan", async () => {
@@ -93,11 +93,11 @@ it("sends the picked style, and neither shows nor sends one for a plan", async (
   expect(find(render(), StyleButton)).toBeUndefined();
   onSubmit.mockResolvedValueOnce(false);
   await submit();
-  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "plan", undefined, undefined);
+  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "plan", undefined, undefined, undefined);
 
   (find(render(), "mode-toggle").props.onModeChange as (mode: string) => void)("build");
   await submit();
-  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "build", undefined, "bright-shop");
+  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "build", undefined, "bright-shop", undefined);
   // The next app starts without it.
   expect(find(render(), StyleButton).props.value).toBeUndefined();
 });
@@ -127,4 +127,35 @@ it("keeps the pictures when nothing was started, and waits for ones that can't b
   await submit({ blocked: true });
   await submit({ fileState: [[{ ...file, prepare: async () => new File([], "a") }], vi.fn()] });
   expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+it("holds \"Plan pages first\" as Start for pictures, and keeps the box when the plan is closed", async () => {
+  const onSubmit = vi.fn().mockResolvedValue(false);
+  const file = { id: "a", type: "file" as const, url: "blob:a", mediaType: "image/png" };
+  const render = (pictures: Partial<PromptPictures> = {}) => {
+    harness.resetCursor();
+    return PromptComposer({
+      onSubmit, initialPrompt: "Like this", initialMode: "plan",
+      pictures: { fileState: [[file], vi.fn()], render: () => null, ...pictures },
+    });
+  };
+  // The first button in the box: the style button is not there for a plan.
+  const press = async (tree: ReactNode) => {
+    const button = find(tree, "button");
+    expect(find(button, "span").props.children).toBe("Plan pages first");
+    (button.props.onClick as () => void)();
+    await new Promise((resolve) => setTimeout(resolve));
+    return button.props.disabled;
+  };
+  const holds: Partial<PromptPictures>[] = [
+    { blocked: true },
+    { fileState: [[{ ...file, prepare: async () => new File([], "a") }], vi.fn()] },
+  ];
+  for (const hold of holds) expect(await press(render(hold))).toBe(true);
+  expect(onSubmit).not.toHaveBeenCalled();
+
+  // It sends no files along, so a start that didn't happen must not look for them.
+  expect(await press(render())).toBe(false);
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("Like this", "plan", undefined, undefined, true);
+  expect(find(render(), "textarea").props.value).toBe("Like this");
 });

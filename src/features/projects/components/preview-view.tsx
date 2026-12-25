@@ -117,7 +117,7 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
-import { useProject, useRecordFirstPreviewShown } from "../hooks/use-projects";
+import { useProject, useProjectCover, useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
 import { useRestartOnSetup } from "../hooks/use-restart-on-setup";
 import { isPreviewOnScreen, markPreviewOpened } from "../utils/first-run";
@@ -228,6 +228,7 @@ export const PreviewView = ({
     () => untouchedTemplate(files && !files.some((file) => file.storageId) ? buildFlatFileList(files) : []),
     [files],
   );
+  const lastPicture = useProjectCover(projectId);
   const sandboxOnly = needsSandbox(framework);
   const activeEngine = sandboxOnly ? "sandbox" : requestedEngine;
   // Opened from a project that used the in-browser engine, without a page load in
@@ -716,6 +717,7 @@ export const PreviewView = ({
       ended={ended ? (sandbox.endedByTime ? "time" : "other") : null}
       isLoading={isLoading}
       template={template}
+      lastPicture={lastPicture}
       bootPhase={bootPhase}
       bootHistory={sandbox.bootHistory}
       terminalOutput={terminalOutput}
@@ -1054,6 +1056,7 @@ const PreviewContent = ({
   ended,
   isLoading,
   template,
+  lastPicture,
   bootPhase,
   bootHistory,
   terminalOutput,
@@ -1084,6 +1087,8 @@ const PreviewContent = ({
   isLoading: boolean;
   /** The starter template this project still is, file for file. */
   template: string | undefined;
+  /** The picture the agent's last check took of the app. */
+  lastPicture: string | undefined;
   bootPhase: BootPhase | null;
   bootHistory: BootHistory;
   terminalOutput: string;
@@ -1209,6 +1214,7 @@ const PreviewContent = ({
         log={terminalOutput}
         firstStepLabel={activeEngine === "webcontainer" ? "Start WebContainer" : undefined}
         template={template}
+        cover={lastPicture}
       />
     )}
 

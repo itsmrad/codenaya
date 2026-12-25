@@ -2,9 +2,11 @@ import { v } from "convex/values";
 
 import { isChatImageType, MAX_CHAT_IMAGE_BYTES } from "../src/features/conversations/chat-images";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server";
+import { verifyAuth } from "./auth";
 import { validateInternalKey } from "./internalKey";
 import { getUnclaimedStorage, releaseStorageIfUnreferenced } from "./projectCascade";
+import { getOwnedProject } from "./projects";
 
 /**
  * Pictures of a project's own app, one per project and `key`: a new one replaces the old, so
@@ -64,6 +66,18 @@ export async function coverUrls(ctx: QueryCtx, ownerId: string, limit: number) {
     covers.map(async ({ projectId, storageId }) => [projectId, (await ctx.storage.getUrl(storageId)) ?? undefined] as const),
   ));
 }
+
+/** The address of the project's cover, for its owner. Null when it has none. */
+export const cover = query({
+  args: { projectId: v.id("projects") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { projectId }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, projectId, identity.subject);
+    const picture = await pictureRow(ctx, projectId, COVER_KEY);
+    return picture && (await ctx.storage.getUrl(picture.storageId));
+  },
+});
 
 /** A picture the agent's check took of the app's first page. False when it can't be used; the caller then releases it. */
 export const saveCover = mutation({
