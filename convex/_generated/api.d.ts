@@ -91,6 +91,7 @@ import type * as secretScan from "../secretScan.js";
 import type * as shareCheck from "../shareCheck.js";
 import type * as showcase from "../showcase.js";
 import type * as showcaseEntry from "../showcaseEntry.js";
+import type * as sketches from "../sketches.js";
 import type * as skills from "../skills.js";
 import type * as stats from "../stats.js";
 import type * as swarm from "../swarm.js";
@@ -190,6 +191,7 @@ declare const fullApi: ApiFromModules<{
   shareCheck: typeof shareCheck;
   showcase: typeof showcase;
   showcaseEntry: typeof showcaseEntry;
+  sketches: typeof sketches;
   skills: typeof skills;
   stats: typeof stats;
   swarm: typeof swarm;
