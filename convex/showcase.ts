@@ -3,7 +3,7 @@ import { paginationOptsValidator, paginationResultValidator, type PaginationResu
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { NO_NAME, profileOf, profileWithHandle, publicAuthors } from "./creatorProfiles";
 import { appError } from "./errors";
@@ -14,7 +14,14 @@ import { recordProjectEvent } from "./activationEvents";
 import schema from "./schema";
 import { entryWithStatus, liveEntry } from "./showcaseEntry";
 import { findingLocations, projectTextFiles, publicEnvVars } from "./secretScan";
+import { isChatImageType } from "../src/features/conversations/chat-images";
 import { normalizeHandle } from "../src/features/showcase/handle";
+import {
+  MAX_DESCRIPTION_LENGTH,
+  MAX_TAGS,
+  MAX_TAG_LENGTH,
+  MAX_TITLE_LENGTH,
+} from "../src/features/showcase/limits";
 import { scanProject } from "../src/features/security/scan-project";
 
 // ─── Queries ───
@@ -503,18 +510,39 @@ const listingArgs = {
   acknowledgeSecretFindings: v.optional(v.boolean()),
 };
 
+/** Checked when a listing is written; one stored before keeps what it has until then. */
+const assertListingFits = (listing: Record<"title" | "description" | "category", string> & Record<"techStack" | "designStyle", string[]>) => {
+  const refuse = (message: string) => appError("INVALID_ARGUMENT", message);
+  if (listing.title.length > MAX_TITLE_LENGTH) throw refuse(`The title can have at most ${MAX_TITLE_LENGTH} characters.`);
+  if (listing.description.length > MAX_DESCRIPTION_LENGTH) {
+    throw refuse(`The description can have at most ${MAX_DESCRIPTION_LENGTH} characters.`);
+  }
+  for (const tags of [listing.techStack, listing.designStyle, [listing.category]]) {
+    if (tags.length > MAX_TAGS || tags.some((tag) => tag.length > MAX_TAG_LENGTH)) {
+      throw refuse(`A list can have at most ${MAX_TAGS} tags, each of at most ${MAX_TAG_LENGTH} characters.`);
+    }
+  }
+};
+
+/**
+ * A preview must be a fresh upload: an id something else holds would publish
+ * someone else's blob under a public URL (#211). And it must be a picture.
+ */
+const assertPreviewImage = async (ctx: MutationCtx, storageId: Id<"_storage">) => {
+  const { contentType } = await getUnclaimedStorage(ctx, storageId);
+  if (!isChatImageType(contentType)) {
+    throw appError("INVALID_ARGUMENT", "The screenshot must be a PNG, JPEG, WebP or GIF image.");
+  }
+};
+
 export const publish = mutation({
   args: listingArgs,
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
 
     await getOwnedProject(ctx, args.projectId, identity.subject);
-
-    // A preview must be a fresh upload: an id something else holds would
-    // publish someone else's blob under a public URL (#211).
-    if (args.previewImageId) {
-      await getUnclaimedStorage(ctx, args.previewImageId);
-    }
+    assertListingFits(args);
+    if (args.previewImageId) await assertPreviewImage(ctx, args.previewImageId);
 
     if (await liveEntry(ctx, args.projectId)) {
       throw appError("CONFLICT", "Project is already published to showcase");
@@ -587,7 +615,8 @@ export const updateEntry = mutation({
   handler: async (ctx, { projectId, previewImageId, acknowledgeSecretFindings, ...words }) => {
     const identity = await verifyAuth(ctx);
     await getOwnedProject(ctx, projectId, identity.subject);
-    if (previewImageId) await getUnclaimedStorage(ctx, previewImageId);
+    assertListingFits(words);
+    if (previewImageId) await assertPreviewImage(ctx, previewImageId);
 
     const entry = await liveEntry(ctx, projectId);
     if (!entry) throw appError("NOT_FOUND", "This project is no longer published");

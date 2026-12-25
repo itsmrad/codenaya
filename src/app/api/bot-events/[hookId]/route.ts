@@ -6,7 +6,7 @@ import { readBoundedBody } from "@/features/billing/server/bounded-body";
 import { detectCredential } from "@/features/integrations/credential-guard";
 import { inngest } from "@/inngest/client";
 import { convex } from "@/lib/convex-client";
-import { BOT_EVENT_RATE_LIMIT, checkRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
+import { BOT_EVENT_RATE_LIMIT, BOT_EVENT_REFUSED_RATE_LIMIT, checkRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
 
 import { api } from "../../../../../convex/_generated/api";
 
@@ -29,14 +29,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ hoo
   // Before the limit: made-up addresses would push other users' counts out of it.
   if (!check) return unknown();
 
-  // Before the check, so a secret can't be guessed in a loop.
+  // A call that doesn't prove who sent it has its own limit, so it never uses up the sender's.
+  const refuse = (response: Response) => {
+    const rateLimit = checkRateLimit(hookId, BOT_EVENT_REFUSED_RATE_LIMIT);
+    return rateLimit.allowed ? response : rateLimitedResponse(rateLimit);
+  };
+  const bytes = await readBoundedBody(request, EVENT_MAX_BYTES);
+  if (!bytes) return refuse(answer(413, { error: `The body can be at most ${EVENT_MAX_BYTES / 1024} KB.` }));
+  if (!(await isFromSender(check, request.headers, bytes))) return refuse(unknown());
+
   const rateLimit = checkRateLimit(hookId, BOT_EVENT_RATE_LIMIT);
   if (!rateLimit.allowed) return rateLimitedResponse(rateLimit);
-
-  const bytes = await readBoundedBody(request, EVENT_MAX_BYTES);
-  if (!bytes) return answer(413, { error: `The body can be at most ${EVENT_MAX_BYTES / 1024} KB.` });
-
-  if (!(await isFromSender(check, request.headers, bytes))) return unknown();
 
   const type = request.headers.get("x-github-event");
   // GitHub's test of a new webhook.

@@ -456,9 +456,16 @@ export const SHOWCASE_COMMENT_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
-/** Calls to one bot's web address, right secret or not. What is stored has its own limit in Convex. */
+/** Events to one bot's web address that carry its secret. What is stored has its own limit in Convex. */
 export const BOT_EVENT_RATE_LIMIT: RateLimitConfig = {
   scope: "bot-event",
+  limit: 60,
+  windowMs: 60_000,
+};
+
+/** Calls to one bot's web address without its secret, counted apart so that the bot's own events still come in. */
+export const BOT_EVENT_REFUSED_RATE_LIMIT: RateLimitConfig = {
+  scope: "bot-event-refused",
   limit: 60,
   windowMs: 60_000,
 };

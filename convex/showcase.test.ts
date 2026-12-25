@@ -63,9 +63,13 @@ async function seed(t: T, entries: Seed[]) {
   });
 }
 
-/** A stored file to use as a preview image. */
-const storeImage = (t: T) =>
-  t.run((ctx) => ctx.storage.store(new Blob(["png"], { type: "image/png" })));
+/** A stored file to use as a preview image. convex-test leaves contentType unset; the real upload sets it. */
+const storeImage = (t: T, contentType = "image/png") =>
+  t.run(async (ctx) => {
+    const id = await ctx.storage.store(new Blob(["png"]));
+    await ctx.db.patch(id as unknown as Id<"projects">, { contentType } as never);
+    return id;
+  });
 
 const page = (numItems: number, cursor: string | null = null) => ({ numItems, cursor });
 const titles = (items: { title: string }[]) => items.map((item) => item.title);
@@ -782,6 +786,37 @@ describe("a published project that changed since", () => {
     // The staff picked what it was before.
     expect(entry?.featured).toBeUndefined();
     expect(await t.run((ctx) => ctx.db.system.get(first))).toBeNull();
+  });
+
+  test("a new and a changed listing have the same limits, and one stored before stays readable", async () => {
+    const { t, alice, projectId, id, update } = await setup();
+    const other = await t.run((ctx) => ctx.db.insert("projects", { name: "New", ownerId: "user_alice", updatedAt: 0 }));
+    const publish = (more: object) => alice.mutation(api.showcase.publish, { ...words, ...more, projectId: other });
+    const full = {
+      title: "x".repeat(100), description: "x".repeat(280), category: "x".repeat(50),
+      techStack: Array.from({ length: 30 }, () => "x".repeat(50)), designStyle: ["x".repeat(50)],
+    };
+    const refused = { data: { code: "INVALID_ARGUMENT" } };
+    const tooMuch = [
+      { title: "x".repeat(101) },
+      { description: "x".repeat(281) },
+      { category: "x".repeat(51) },
+      { techStack: ["x".repeat(51)] },
+      { designStyle: Array.from({ length: 31 }, () => "x") },
+      { previewImageId: await storeImage(t, "text/html") },
+      { previewImageId: await storeImage(t, "image/svg+xml") },
+    ];
+    for (const more of tooMuch) {
+      await expect(publish(more)).rejects.toMatchObject(refused);
+      await expect(update(more)).rejects.toMatchObject(refused);
+    }
+    await publish(full);
+    await update(full);
+
+    const title = "x".repeat(200);
+    await t.run((ctx) => ctx.db.patch(id, { title }));
+    expect(await t.query(api.showcase.getById, { id })).toMatchObject({ title });
+    expect(await alice.query(api.showcase.getOwnEntry, { projectId })).toMatchObject({ title });
   });
 
   test("only the owner can read or change it, and the public entry says nothing", async () => {

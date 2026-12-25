@@ -87,6 +87,12 @@ describe("connecting", () => {
     expect(await connect("new")).toBe(false);
   });
 
+  test("a deleted account gets no code", async () => {
+    await t.run((ctx) => ctx.db.insert("users", { clerkUserId: ALICE, name: "", updatedAt: 0, deletedAt: 1 }));
+    await expect(saveCode(ALICE, "code")).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    expect(await links()).toEqual([]);
+  });
+
   test("a Slack account belongs to the account it was connected to last", async () => {
     await connected();
     await saveCode(BOB, "bobs");
