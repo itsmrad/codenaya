@@ -30,6 +30,8 @@ import { cn } from "@/lib/utils";
 
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { sanitizeAgentText, stuckFilePath } from "../agent-steps";
+import { PinCheck, type PinPictures } from "@/features/pinned-pages/components/pin-check";
+
 import { useChatSendBlock } from "../hooks/use-queue-chat-message";
 import { useAgentTasks } from "../hooks/use-agent-tasks";
 import { useLiveReply } from "../hooks/use-conversations";
@@ -255,7 +257,7 @@ export const UserMessage = ({
 
 interface AssistantMessageProps {
   /** `imageUrls`: the pictures the agent took of the app it tried. */
-  message: Doc<"messages"> & { imageUrls?: string[]; proofPictureUrls?: (string | null)[] };
+  message: Doc<"messages"> & { imageUrls?: string[]; proofPictureUrls?: (string | null)[]; pinPictures?: PinPictures[] };
   /** What the user added while this reply's run was going. */
   added?: AddedMessage[];
   /** Last message in the conversation: gets the retry action. */
@@ -449,6 +451,7 @@ export const AssistantMessage = ({
           {run ? <div className={MARGIN}>{run}</div> : undefined}
         </SwarmBoard>
       ) : run}
+      {message.pinCheck && <PinCheck check={message.pinCheck} pictures={saved.pinPictures} />}
       {status === "cancelled" && steps.length === 0 && !ending && (
         <p className="text-sm text-muted-foreground">Request cancelled</p>
       )}

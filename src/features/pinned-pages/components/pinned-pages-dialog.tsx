@@ -47,7 +47,9 @@ export const PinnedPagesDialog = ({ projectId, onClose }: { projectId: Id<"proje
         <DialogHeader>
           <DialogTitle>Pinned pages</DialogTitle>
           <DialogDescription>
-            Pin a page that is right, and Codenaya keeps a picture of how it looks. You can pin {MAX_PINNED_PAGES} pages.
+            Pin a page that is right, and Codenaya keeps a picture of how it looks. A few minutes after a
+            run that changed your app, the chat says which pinned pages look different. A single changed word is too small
+            to notice. You can pin {MAX_PINNED_PAGES} pages.
           </DialogDescription>
         </DialogHeader>
         {pins && (pins.length < MAX_PINNED_PAGES

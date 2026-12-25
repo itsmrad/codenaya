@@ -99,6 +99,39 @@ test("the author, the entry's owner and admins delete a comment, nobody else", a
   expect(await t.run((ctx) => ctx.db.query("adminAuditLog").collect())).toHaveLength(1);
 });
 
+test("counts what the owner hasn't seen, for the owner only", async () => {
+  const { t, projectId, entryId, comment } = await setup();
+  const owner = t.withIdentity({ subject: OWNER });
+  const unread = async () => {
+    const card = (await owner.query(api.projects.get, {}))[0].unreadComments;
+    expect((await owner.query(api.showcase.getOwnEntry, { projectId }))?.unreadComments).toBe(card ?? 0);
+    return card;
+  };
+  const markRead = (subject: string) =>
+    t.withIdentity({ subject }).mutation(api.showcaseComments.markRead, { showcaseProjectId: entryId });
+
+  const seen = await comment();
+  await comment("Mine", OWNER);
+  expect(await unread()).toBe(1);
+  expect(await t.query(api.showcase.getById, { id: entryId })).not.toHaveProperty("unreadComments");
+  await markRead(OTHER);
+  expect(await unread()).toBe(1);
+  await markRead(OWNER);
+  expect(await unread()).toBeUndefined();
+
+  // A deleted comment only takes away what it added.
+  await new Promise((done) => setTimeout(done, 5));
+  const unseen = await comment();
+  await comment("Hi", OTHER);
+  await owner.mutation(api.showcaseComments.remove, { id: seen });
+  expect(await unread()).toBe(2);
+  await owner.mutation(api.showcaseComments.remove, { id: unseen });
+  expect(await unread()).toBe(1);
+
+  await t.run((ctx) => ctx.db.patch("showcaseProjects", entryId, { status: "unlisted" }));
+  expect(await unread()).toBeUndefined();
+});
+
 test("only the owner learns the project to send a comment to", async () => {
   const { t, projectId, entryId } = await setup();
   const ask = (as: Pick<typeof t, "query">) => as.query(api.showcaseComments.ownProject, { showcaseProjectId: entryId });
@@ -138,4 +171,5 @@ test("comments go with their author's account", async () => {
     vi.useRealTimers();
   }
   expect((await rows()).map(({ authorId }) => authorId)).toEqual([OWNER]);
+  expect(await t.run((ctx) => ctx.db.query("showcaseProjects").first())).not.toHaveProperty("unreadComments");
 });

@@ -48,6 +48,19 @@ export const proofPointValidator = v.object({
   pictureGone: v.optional(v.literal(true)),
 });
 
+/** What came of comparing the pinned pages with their pictures (#349). Bounded: MAX_PINNED_PAGES. */
+export const pinCheckValidator = v.object({
+  state: v.union(v.literal("running"), v.literal("done")),
+  // Why nothing was compared, in Codenaya's words.
+  note: v.optional(v.string()),
+  pages: v.array(v.object({
+    pinId: v.id("pinnedPages"),
+    path: v.string(),
+    result: v.union(v.literal("same"), v.literal("changed"), v.literal("unknown")),
+    note: v.optional(v.string()),
+  })),
+});
+
 /**
  * One row of an agent run, recorded for display only (the chat panel's
  * "Worked for Xs" block). `targets` are human-readable paths, URLs or env keys,
@@ -868,6 +881,8 @@ export default defineSchema({
     proofPoints: v.optional(v.array(proofPointValidator)),
     // When they were last checked: a file written after that check makes it worth nothing.
     proofCheckedAt: v.optional(v.number()),
+    // Assistant messages only: how the project's pinned pages look after the run (#349).
+    pinCheck: v.optional(pinCheckValidator),
     // When the run stopped (completed or cancelled), for "Worked for Xs".
     completedAt: v.optional(v.number()),
     // Assistant messages only: the model the run used.
@@ -1300,6 +1315,8 @@ export default defineSchema({
     // Stays while a newer one is being taken.
     pictureId: v.optional(v.id("_storage")),
     takenAt: v.optional(v.number()),
+    // The run after which it last looked different. That picture is in `projectPictures`.
+    changedIn: v.optional(v.id("messages")),
   })
     .index("by_projectId_and_path", ["projectId", "path"])
     .index("by_pictureId", ["pictureId"]),
@@ -1308,7 +1325,7 @@ export default defineSchema({
   projectPictures: defineTable({
     projectId: v.id("projects"),
     ownerId: v.string(),
-    // "cover": the first page, on the dashboard card.
+    // "cover": the first page, on the dashboard card. "pin:<id>": how a pinned page last differed (#349).
     key: v.string(),
     storageId: v.id("_storage"),
     takenAt: v.number(),
@@ -1357,6 +1374,11 @@ export default defineSchema({
      * last updated; absent when they didn't. Private to the owner.
      */
     filesChangedAt: v.optional(v.number()),
+    /**
+     * Comments by others the owner hasn't seen: how many, and when the first of
+     * them came. Absent when there are none. Private to the owner.
+     */
+    unreadComments: v.optional(v.object({ count: v.number(), since: v.number() })),
     publishedAt: v.number(),
     updatedAt: v.number(),
   })

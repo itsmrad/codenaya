@@ -5,7 +5,7 @@ import Link from "next/link";
 import { formatDistanceToNowStrict } from "date-fns";
 import { toast } from "sonner";
 import { FaGithub } from "react-icons/fa";
-import { ExternalLinkIcon, LinkIcon, MoreHorizontalIcon } from "lucide-react";
+import { ExternalLinkIcon, LinkIcon, MessageCircleIcon, MoreHorizontalIcon } from "lucide-react";
 
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { MENU_ITEM } from "@/components/menu-chrome";
@@ -111,6 +111,13 @@ export const ProjectCard = memo(function ProjectCard({
           <div className="mt-0.5 flex items-center gap-x-3 text-[13px] text-muted-foreground max-sm:flex-wrap">
             <Status project={project} needsYou={needsYou} finishedUnseen={finishedUnseen} />
             {project.published && <Mark glyph="publish">Published</Mark>}
+            {project.unreadComments && (
+              <span className="flex shrink-0 items-center gap-1 font-medium text-foreground" title="New comments">
+                <MessageCircleIcon aria-hidden="true" className="size-3.5" />
+                {project.unreadComments}
+                <span className="sr-only">new {project.unreadComments === 1 ? "comment" : "comments"}</span>
+              </span>
+            )}
             {(project.importStatus === "completed" || project.exportStatus === "completed") && (
               <FaGithub role="img" aria-label="On GitHub" className="size-3.5 shrink-0" />
             )}

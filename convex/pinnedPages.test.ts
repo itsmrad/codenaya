@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
 /** Pinned pages (#349): who can see and change them, and when their pictures go. */
+import type { FunctionArgs } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -138,4 +139,109 @@ test("never goes into a copy, a fork, a share link or a remix", async () => {
     return found;
   });
   expect(holders).toEqual(["pinnedPages"]);
+});
+
+const withRun = async () => {
+  const base = await setup();
+  const { t, projectId } = base;
+  const run = () => t.run(async (ctx) => {
+    const conversationId = (await ctx.db.query("conversations").first())?._id
+      ?? await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
+    return await ctx.db.insert("messages", { conversationId, projectId, role: "assistant", content: "Done", status: "completed" });
+  });
+  const begin = (messageId: Id<"messages">) => t.mutation(api.pinnedPages.startComparison, { internalKey, messageId });
+  const comparison = (messageId: Id<"messages">) => t.query(api.pinnedPages.comparison, { internalKey, messageId });
+  const end = (messageId: Id<"messages">, pages: FunctionArgs<typeof api.pinnedPages.finishComparison>["pages"], note?: string) =>
+    t.mutation(api.pinnedPages.finishComparison, { internalKey, messageId, pages, note });
+  const shown = async (messageId: Id<"messages">) => {
+    const { conversationId } = (await t.run((ctx) => ctx.db.get("messages", messageId)))!;
+    return (await base.alice.query(api.conversations.getMessages, { conversationId })).find(({ _id }) => _id === messageId)!;
+  };
+  return { ...base, run, begin, comparison, end, shown };
+};
+
+test("compares nothing without a picture to compare with, or for a run that is not over", async () => {
+  const { t, run, begin, start, pinned, comparison, shown } = await withRun();
+  const messageId = await run();
+  expect(await begin(messageId)).toBeNull();
+  await start("/new");
+  expect(await begin(messageId)).toBeNull();
+  expect(await shown(messageId)).not.toHaveProperty("pinCheck");
+  await pinned("/a");
+  await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "processing" }));
+  expect(await begin(messageId)).toBeNull();
+  await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "completed" }));
+  expect(await begin(messageId)).toBe("alice");
+  expect((await comparison(messageId))?.pins.map(({ path }) => path)).toEqual(["/a"]);
+  await expect(t.query(api.pinnedPages.comparison, { internalKey: "no", messageId })).rejects.toThrow();
+  await expect(t.mutation(api.pinnedPages.startComparison, { internalKey: "no", messageId })).rejects.toThrow();
+  await expect(t.mutation(api.pinnedPages.finishComparison, { internalKey: "no", messageId, pages: [] })).rejects.toThrow();
+});
+
+test("keeps only the newest picture that differed; an older run keeps its words", async () => {
+  const { run, begin, end, shown, pinned, upload, isStored } = await withRun();
+  const { pinId, pictureId: pinnedId } = await pinned("/a");
+  const [first, second] = [await run(), await run()];
+  const [one, two] = [await upload(), await upload()];
+  await begin(first);
+  expect(await end(first, [{ pinId, pinnedId, result: "changed", pictureId: one }])).toBe(true);
+  expect(await shown(first)).toMatchObject({
+    pinCheck: { state: "done", pages: [{ path: "/a", result: "changed" }] },
+    pinPictures: [{ pinId, before: expect.any(String), after: expect.any(String) }],
+  });
+  // Over already.
+  expect(await end(first, [])).toBe(false);
+
+  await begin(second);
+  await end(second, [{ pinId, pinnedId, result: "changed", pictureId: two }]);
+  expect([await isStored(pinnedId), await isStored(one), await isStored(two)]).toEqual([true, false, true]);
+  expect(await shown(first)).toMatchObject({ pinCheck: { pages: [{ result: "changed" }] } });
+  expect(await shown(first)).not.toHaveProperty("pinPictures");
+  expect(await shown(second)).toHaveProperty("pinPictures");
+});
+
+test("the differing picture goes with a new pinned one, the pin and the project", async () => {
+  const { t, alice, projectId, run, begin, end, start, finish, pinned, upload, isStored } = await withRun();
+  const pins = [await pinned("/a"), await pinned("/b"), await pinned("/c")];
+  const differing = [await upload(), await upload(), await upload()];
+  const messageId = await run();
+  await begin(messageId);
+  await end(messageId, pins.map(({ pinId, pictureId }, index) => ({ pinId, pinnedId: pictureId, result: "changed" as const, pictureId: differing[index] })));
+  await start("/a");
+  await finish(pins[0].pinId, { pictureId: await upload() });
+  await alice.mutation(api.pinnedPages.remove, { pinId: pins[1].pinId });
+  expect(await Promise.all(differing.map(isStored))).toEqual([false, false, true]);
+  while (!(await t.run((ctx) => deleteProjectBatch(ctx, projectId))));
+  expect(await isStored(differing[2])).toBe(false);
+});
+
+test("says nothing about a page that was unpinned or pinned anew meanwhile, and keeps no picture of it", async () => {
+  const { alice, run, begin, comparison, end, shown, start, finish, pinned, upload, isStored } = await withRun();
+  const [gone, anew] = [await pinned("/a"), await pinned("/b")];
+  const messageId = await run();
+  await begin(messageId);
+  await alice.mutation(api.pinnedPages.remove, { pinId: gone.pinId });
+  await start("/b");
+  // Nobody waits for it now, so the job ends its sandbox.
+  expect(await comparison(messageId)).toBeNull();
+  await finish(anew.pinId, { pictureId: await upload() });
+  const uploads = [await upload(), await upload()];
+  expect(await end(messageId, [gone, anew].map(({ pinId, pictureId }, index) =>
+    ({ pinId, pinnedId: pictureId, result: "changed" as const, pictureId: uploads[index] })))).toBe(true);
+  expect((await shown(messageId)).pinCheck).toEqual({ state: "done", pages: [] });
+  expect(await Promise.all(uploads.map(isStored))).toEqual([false, false]);
+});
+
+test("knows when the files are no longer the run's", async () => {
+  const { t, projectId, run, begin, comparison, pinned } = await withRun();
+  await pinned("/a");
+  await t.run((ctx) => createCheckpoint(ctx, { projectId, label: "Before" }));
+  vi.advanceTimersByTime(1000);
+  const messageId = await run();
+  await begin(messageId);
+  await t.run((ctx) => createCheckpoint(ctx, { projectId, messageId, label: "This run" }));
+  expect((await comparison(messageId))?.superseded).toBe(false);
+  vi.advanceTimersByTime(1000);
+  await t.run((ctx) => createCheckpoint(ctx, { projectId, label: "Before a restore" }));
+  expect((await comparison(messageId))?.superseded).toBe(true);
 });
