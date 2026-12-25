@@ -842,6 +842,8 @@ export const ProjectIdView = ({
         <div
           role="tablist"
           aria-label="Workspace views"
+          // Toasts keep clear of it, and of the message box on Chat: see ui/sonner.tsx.
+          data-phone-tabs={activeView}
           className={cn(
             "shrink-0 grid border-t bg-background pb-[env(safe-area-inset-bottom)]",
             viewTabs.length === 2 ? "grid-cols-2" : viewTabs.length === 3 ? "grid-cols-3" : "grid-cols-4"

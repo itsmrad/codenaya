@@ -109,6 +109,17 @@ const attachDocuments = async (draftKey: string, files: File[]) => {
   }
 };
 
+/** Tells the toasts of a phone how high the message box is, so they stay above it: see ui/sonner.tsx. */
+const shareHeight = (composer: HTMLDivElement) => {
+  const root = document.documentElement.style;
+  const observer = new ResizeObserver(() => root.setProperty("--chat-composer-height", `${composer.offsetHeight}px`));
+  observer.observe(composer);
+  return () => {
+    observer.disconnect();
+    root.removeProperty("--chat-composer-height");
+  };
+};
+
 /**
  * The chat's message box. It alone reads the draft, so typing re-renders this
  * and not the messages above it.
@@ -145,6 +156,7 @@ export const ChatComposer = (props: ChatComposerProps) => {
 
   return (
     <div
+      ref={shareHeight}
       className="chat-composer px-3 pb-[max(12px,env(safe-area-inset-bottom))]"
       style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}
     >

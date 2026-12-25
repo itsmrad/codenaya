@@ -22,11 +22,10 @@ const cell = "flex h-full items-center border-border";
 export const DASHBOARD_COLUMN = "mx-auto w-full max-w-[1248px] px-4 sm:px-6";
 
 /**
- * The in-app header, in cells like the public navbar. `framed` puts it on a
- * 1200px frame, `plain` on the dashboard's column without any lines;
- * full-width pages leave both off.
+ * The in-app header, in cells like the public navbar. `plain` puts it
+ * on the dashboard's column without any lines; full-width pages leave it off.
  */
-export const AppNavbar = ({ framed = false, plain = false }: { framed?: boolean; plain?: boolean }) => {
+export const AppNavbar = ({ plain = false }: { plain?: boolean }) => {
   // Public pages use MarketingNavbar, but in-app pages such as "Project not
   // found" can be reached signed out, so those visitors get auth links.
   const { isSignedIn } = useAuth();
@@ -38,7 +37,6 @@ export const AppNavbar = ({ framed = false, plain = false }: { framed?: boolean;
         <nav
           className={cn(
             "mx-auto flex h-14 w-full items-stretch",
-            framed && "max-w-[1200px] border-x border-border",
             plain && [DASHBOARD_COLUMN, "[&_.border-border]:border-0 [&>a]:pl-0 [&>div]:-mr-3"],
           )}
         >

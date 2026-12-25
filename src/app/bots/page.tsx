@@ -29,7 +29,7 @@ const BotsContent = async () => {
 
 const BotsPage = () => (
   <div className="flex min-h-screen flex-col overflow-x-clip bg-background">
-    <AppNavbar framed />
+    <AppNavbar plain />
     <Suspense fallback={<AuthLoadingView />}>
       <BotsContent />
     </Suspense>
