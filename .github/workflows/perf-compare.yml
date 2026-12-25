@@ -1,0 +1,110 @@
+name: Compare two versions
+
+on:
+  push:
+    branches: [perf/compare-versions]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-compare
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+  OLD: 48634350c3efb0fc89a1036a6b4116a2e1753c10
+  NEW: cc2e07f3ca634eb6f37b4504f33d1a1ec280c3e8
+  LIGHTHOUSE: 13.9.0
+
+jobs:
+  build:
+    name: Build ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        version: [old, new]
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: tools }
+      - uses: actions/checkout@v5
+        with: { path: "${{ matrix.version }}", ref: "${{ matrix.version == 'old' && env.OLD || env.NEW }}" }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: "${{ matrix.version }}/package-lock.json" }
+      - run: npm ci --no-audit --no-fund
+        working-directory: ${{ matrix.version }}
+      - name: Build the app
+        working-directory: ${{ matrix.version }}
+        run: npm run build
+        env:
+          # As in ci.yml, "Public pages": addresses that can never exist.
+          NEXT_PUBLIC_CONVEX_URL: https://convex.placeholder.invalid
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsucGxhY2Vob2xkZXIuaW52YWxpZCQ=
+      - name: Build the signed-in screens in the browser harness
+        run: |
+          tools/perf/harness.sh ${{ matrix.version }}
+          cd ${{ matrix.version }} && npx next build browser-harness
+        env:
+          NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+      - run: tar -czf ${{ matrix.version }}.tgz --exclude='.next/cache' ${{ matrix.version }}/.next ${{ matrix.version }}/browser-harness/.next
+      - uses: actions/upload-artifact@v4
+        with: { name: "build-${{ matrix.version }}", path: "${{ matrix.version }}.tgz", retention-days: 3 }
+
+  measure:
+    name: ${{ matrix.kind }} ${{ matrix.what }} ${{ matrix.form }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      # Leaves room for the other pull requests' checks.
+      max-parallel: 9
+      matrix:
+        what: [landing, pricing, docs, showcase, sign-in, dashboard, project, code, click-code]
+        form: [phone, laptop]
+        include:
+          - kind: page
+          - { what: dashboard, kind: app }
+          - { what: project, kind: app }
+          - { what: code, kind: app }
+          - { what: click-code, kind: app }
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: tools }
+      - uses: actions/checkout@v5
+        with: { path: old, ref: "${{ env.OLD }}" }
+      - uses: actions/checkout@v5
+        with: { path: new, ref: "${{ env.NEW }}" }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: "*/package-lock.json" }
+      - uses: actions/download-artifact@v4
+        with: { pattern: build-*, merge-multiple: true }
+      - name: Install
+        run: |
+          (cd old && npm ci --no-audit --no-fund) & a=$!
+          (cd new && npm ci --no-audit --no-fund) & b=$!
+          wait $a; wait $b
+          tar -xzf old.tgz; tar -xzf new.tgz
+          lscpu | grep 'Model name'; google-chrome --version
+      - if: matrix.kind == 'page'
+        run: tools/perf/lighthouse.sh /${{ matrix.what }} ${{ matrix.form == 'phone' && 'mobile' || 'desktop' }} 7
+      - if: matrix.kind == 'app'
+        run: |
+          tools/perf/harness.sh old; tools/perf/harness.sh new
+          (cd new && npx playwright install --with-deps chromium)
+          tools/perf/app.sh ${{ matrix.what }} ${{ matrix.form }} 5 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "result-${{ matrix.what }}-${{ matrix.form }}", path: out, retention-days: 30 }
+
+  summary:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { pattern: result-*, path: results }
+      - run: node perf/summary.mjs results | tee -a "$GITHUB_STEP_SUMMARY"
