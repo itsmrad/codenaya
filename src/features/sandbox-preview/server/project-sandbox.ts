@@ -59,16 +59,19 @@ export const MAX_LIVE_SANDBOXES = 3;
 // A fallback whose list fails is left out only while it is cooling down, and a provider
 // that hosts no new sandboxes always is, so during its outage a user can go over the cap
 // by their sandboxes on it (ADR 0015).
-export const atLiveSandboxCap = async (providers: readonly SandboxProvider[], userId: string, health?: FanoutHealth) => {
+// `exceptId` is the sandbox this boot takes over, should it still be running.
+export const atLiveSandboxCap = async (providers: readonly SandboxProvider[], userId: string, health?: FanoutHealth, exceptId?: string) => {
   // Each provider returns at most the cap, so the sum still answers "at the cap" exactly.
-  const running = await listAll(providers, { metadata: { userId }, limit: MAX_LIVE_SANDBOXES }, health && { ...health, skip: "cooling" });
-  return running.length >= MAX_LIVE_SANDBOXES;
+  const limit = MAX_LIVE_SANDBOXES + (exceptId ? 1 : 0);
+  const running = await listAll(providers, { metadata: { userId }, limit }, health && { ...health, skip: "cooling" });
+  return running.filter((sandbox) => toPublicSandboxId(sandbox) !== exceptId).length >= MAX_LIVE_SANDBOXES;
 };
 
 /**
  * Kills `userId`'s running previews of `projectId`, so reopening a project
  * replaces a preview whose tab closed without its DELETE instead of stacking
  * on it or hitting the cap (#492). Returns the killed sandboxes' prefixed ids.
+ * `exceptId` is left running: the one this boot takes over.
  */
 // shortcut: an orphan whose project is never reopened lives until the E2B
 // timeout (SANDBOX_TIMEOUT_MS). Use a renewable lease if that ever matters. Best
@@ -79,8 +82,10 @@ export const killProjectPreviews = async (
   userId: string,
   projectId: string,
   health?: AccountHealth,
+  exceptId?: string,
 ) => {
-  const running = await listAll(providers, { metadata: { userId, projectId }, limit: MAX_LIVE_SANDBOXES }, health && { ...health, skip: "failing" });
+  const listed = await listAll(providers, { metadata: { userId, projectId }, limit: MAX_LIVE_SANDBOXES }, health && { ...health, skip: "failing" });
+  const running = listed.filter((sandbox) => toPublicSandboxId(sandbox) !== exceptId);
   const killed = await killListed(providers, running, health, "preview");
   return running.filter((_, index) => killed[index]).map((sandbox) => toPublicSandboxId(sandbox));
 };
