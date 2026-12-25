@@ -54,6 +54,7 @@ import {
   undeclaredPackages,
   unresolvedImports,
 } from "@/features/sandbox-preview/utils/missing-references";
+import { unstableSelectors } from "@/features/sandbox-preview/utils/store-selectors";
 import { projectChecks } from "@/features/sandbox-preview/utils/project-checks";
 import { activeSetup, needsInstall, type SetupCommands } from "@/features/sandbox-preview/utils/project-setup";
 import { convex } from "@/lib/convex-client";
@@ -357,12 +358,15 @@ const buildIn = async (
   const appNote = app?.reason
     ? `\nNote on opening the app (this does not fail the check; the cause can be a missing environment variable, an outside service or the check itself, so change code only when it is clearly at fault): ${openedAppText(app, dir, secrets)}`
     : "";
-  const scope = builtScope({ installs, types: checksTypes(command, files, paths), opened: app?.opened ?? null, hasEnvVars, tried: app?.tried });
+  const lateNote = app?.links?.late.length
+    ? `\nNot opened, as the time was used up: ${redact(app.links.late.join(", "), secrets)}`
+    : "";
+  const scope = builtScope({ installs, types: checksTypes(command, files, paths), opened: app?.opened ?? null, linked: app?.links?.working, hasEnvVars, tried: app?.tried });
 
   const broken = await brokenImages;
   // One pass over all the URLs (none holds a newline), and the warning's own text left as it is.
   const warning = broken.length > 0 ? brokenImagesWarning(redact(broken.join("\n"), secrets).split("\n")) : "";
-  return `${BUILD_VERIFIED}\n${scopeLines(scope)}` + appNote + (steps.length > 0 ? triedText(app, secrets) : "") + notes + lintNotes + warning;
+  return `${BUILD_VERIFIED}\n${scopeLines(scope)}` + appNote + lateNote + (steps.length > 0 ? triedText(app, secrets) : "") + notes + lintNotes + warning;
 };
 
 /** How long a project's check skips its warm preview after the warm build timed out. */
@@ -647,6 +651,7 @@ export const checkProjectBuild = async ({
     ...undeclaredPackages(files),
     ...unresolvedImports(files, paths),
     ...linksWithoutRoutes(files, paths),
+    ...unstableSelectors(files),
   ];
   if (problems.length > 0) {
     // Only the findings: the prefix must survive a short value that occurs in it.
@@ -827,7 +832,7 @@ export const createCheckBuildTool = ({
   return createTool({
     name: "checkBuild",
     description:
-      "Check that the project builds: looks for missing files, undeclared packages and broken imports, then installs dependencies and runs the TypeScript check and the production build (Vite or Next.js) in a sandbox and, where it can, opens the first page of the built app. " +
+      "Check that the project builds: looks for missing files, undeclared packages and broken imports, then installs dependencies and runs the TypeScript check and the production build (Vite or Next.js) in a sandbox and, where it can, opens the built app's first page and up to 5 pages it links to. " +
       "A Vite app with an eslint.config.js is linted too; only broken Hook rules fail it. " +
       "With tryOut it also uses that page as a visitor would and reports which steps worked. " +
       "Call it once before the final summary when files changed. Returns the errors to fix, or a passing result that lists what was checked and what was not.",

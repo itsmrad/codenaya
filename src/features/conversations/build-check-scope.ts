@@ -13,11 +13,13 @@ export const FILES_ONLY_SCOPE: BuildCheckScope = {
 };
 
 /** The scope of a check whose production build passed. `opened`: how far the first page got, null when it was not seen. */
-export const builtScope = ({ installs, types, opened, hasEnvVars, tried }: {
+export const builtScope = ({ installs, types, opened, linked = 0, hasEnvVars, tried }: {
   /** False for a project without packages. */
   installs: boolean;
   types: boolean;
   opened: "browser" | "answer" | null;
+  /** How many pages linked from the first one were seen to work. */
+  linked?: number;
   /** The project has variables, which the check never gets. */
   hasEnvVars: boolean;
   /** Steps the agent had tried in the app. */
@@ -28,6 +30,7 @@ export const builtScope = ({ installs, types, opened, hasEnvVars, tried }: {
     ...(types ? ["types"] : []),
     "production build",
     ...(opened === "browser" ? ["first page opens"] : opened === "answer" ? ["first page responds"] : []),
+    ...(linked > 0 ? [`${linked} linked ${linked === 1 ? "page opens" : "pages open"}`] : []),
     ...(tried ? [`${tried.worked} of ${tried.total} steps tried in the app worked`] : []),
   ],
   notChecked: [

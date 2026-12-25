@@ -635,6 +635,23 @@ describe("opening the built app", () => {
     );
   });
 
+  it("says how many linked pages open, and names the ones it had no time for", async () => {
+    const links = [{ path: "/shelf", page: works.page }, { path: "/finished" }];
+    const { result } = await checkOpening(opening({ ...works, links }));
+    expect(result.split("\n").slice(0, 2)).toEqual([BUILD_VERIFIED, "Checked: packages install, types, production build, first page opens, 1 linked page opens."]);
+    expect(result).toContain("\nNot opened, as the time was used up: /finished");
+    const broken = await checkOpening(opening({ ...works, links: [{ path: "/shelf", page: { ...works.page, visible: false } }] }));
+    expect(broken.result).toMatch(/^Error: The app does not open correctly\.[^]*\/shelf: It stays blank\./);
+  });
+
+  it("fails before the build on a store selector that never settles", async () => {
+    const files = [...starter(), { path: "src/shelf.tsx", content: 'import { create } from "zustand";\nexport const useShelf = create(() => ({ books: {} }));\nexport const Shelf = ({ id }) => useShelf((state) => state.books[id] ?? []);' }]
+      .map((file) => (file.path === "package.json" ? { ...file, content: file.content.replace('"dependencies": {', '"dependencies": { "zustand": "^5.0.9",') } : file));
+    const { result, commands } = await checkOpening(opening(works), {}, files);
+    expect(result).toMatch(/^Error: Static checks failed:\n- src\/shelf\.tsx, near line 3: the selector in useShelf/);
+    expect(commands).toEqual([]);
+  });
+
   it("reports the steps the agent wanted tried, redacted, without failing the check", async () => {
     const steps = [{ action: "click" as const, target: "Add" }, { action: "look" as const, target: "Milk" }];
     const tried = { ...works, tried: [{}, { problem: "missing", saw: "token abc123def" }] };
