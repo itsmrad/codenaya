@@ -141,8 +141,8 @@ test("the showcase", async ({ app }) => {
   await page.getByLabel("Search showcase").fill("nothing like it");
   await expect(page.getByRole("link", { name: /Garden planner/ })).toHaveCount(0);
   await app.look("showcase-empty");
-  await published(app, "Opening hours for a bakery with three shops and a van", { ownerId: ALICE });
-  await published(app, "Order form", { ownerId: ALICE, category: "e-commerce" });
+  await published(app, "Opening hours for a bakery with three shops and a van", { ownerId: ALICE, ownerName: "Alice Example" });
+  await published(app, "Order form", { ownerId: ALICE, ownerName: "Alice Example", category: "e-commerce" });
   await page.goto("/u/alice-bakes");
   await expect(page.getByRole("heading", { level: 1, name: "Alice Example" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("link", { name: /Order form/ }).first()).toBeVisible();

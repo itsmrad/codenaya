@@ -193,8 +193,11 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   } else {
     expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth), "the model's name is whole").toBeLessThanOrEqual(0);
   }
-  await page.getByRole("button", { name: "Previous request" }).click();
-  await expect(page.getByRole("button", { name: "Scroll to bottom" })).toBeVisible();
+  // A tall screen has to go back by more than one to leave the end.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Previous request" }).click();
+    await expect(page.getByRole("button", { name: "Scroll to bottom" })).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   expect(await page.getByRole("log").evaluate((log) => {
     const text = log.firstElementChild!.getBoundingClientRect().bottom;
     return Math.min(...[...log.querySelectorAll("button")].filter((button) => !button.closest("[data-message-id]")).map((button) => button.getBoundingClientRect().top)) - text;
@@ -207,7 +210,7 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   const field = page.getByRole("textbox", { name: "Find in this chat" });
   await expect(field).toHaveValue("bread");
   await expect(app.box).toHaveValue("");
-  await expect(page.getByText(/ of 20$/)).toBeVisible();
+  await expect(page.getByText(/^\d+ of 20$/)).toBeVisible();
   await page.keyboard.press("Enter");
   await app.look("find");
   await page.keyboard.press("Escape");
