@@ -8,6 +8,8 @@ export default {
   // The root's typecheck covers this folder.
   typescript: { ignoreBuildErrors: true },
   agentRules: false,
+  // Off for users until it was tried with a phone; on here, to look at it.
+  env: { SHOW_EXPO_PHONE: "true" },
   turbopack: {
     root,
     // Each stands for exactly this import; the paths start at this folder.

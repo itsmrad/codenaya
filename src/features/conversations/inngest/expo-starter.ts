@@ -4,6 +4,9 @@
  */
 export const expoEnabled = () => process.env.EXPO_ENABLED === "true";
 
+/** Opening an Expo preview in Expo Go has a switch of its own, until it was tried with a real phone. */
+export const expoPhoneEnabled = () => expoEnabled() && process.env.EXPO_PHONE_ENABLED === "true";
+
 const PLATFORM = String.raw`(?:ios|iphone|ipad|android|mobile)`;
 const PLATFORMS = String.raw`${PLATFORM}(?:\s*(?:,|/|&|\+|and|or)\s*${PLATFORM})*`;
 /** What "a phone app ..." is about when the app itself isn't what to build. */
