@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
-import { profileOf, profileWithHandle } from "./creatorProfiles";
+import { NO_NAME, profileOf, profileWithHandle, publicAuthors } from "./creatorProfiles";
 import { appError } from "./errors";
 import { getOwnedProject } from "./projects";
 import { remixProject } from "./projectCopy";
@@ -68,31 +68,30 @@ const matchesTags = (item: Doc<"showcaseProjects">, tags: ShowcaseTags) =>
   (!tags.techStack?.length || tags.techStack.some((t) => item.techStack.includes(t))) &&
   (!tags.designStyle?.length || tags.designStyle.some((d) => item.designStyle.includes(d)));
 
-/** The author's name when their account has none. */
-const NO_NAME = "Anonymous";
-
-/** The name others see: an author without one, or whose name is an email address, goes by their handle. */
-const publicName = (name: string, handle: string | null) =>
-  name === NO_NAME || name.includes("@") ? handle ?? NO_NAME : name;
-
 /**
- * A published entry as anyone may see it, with its preview image URL. The
+ * Published entries as anyone may see them, with their preview image URLs. The
  * project and owner ids stay private: API routes act on a project id, so a
  * public one would hand every visitor a target (#208). The preview's storage
  * id stays private too: it is a handle on the blob, the URL is all a viewer
  * needs (#211). `ownerHandle` is null unless the owner chose one.
  */
-const toPublicEntry = async (
+const toPublicEntries = async (
   ctx: QueryCtx,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out on purpose
-  { projectId, ownerId, previewImageId, secretScanAcknowledged, filesChangedAt, ...entry }: Doc<"showcaseProjects">
-) => {
-  const previewUrl = previewImageId
-    ? await ctx.storage.getUrl(previewImageId)
-    : null;
-  const ownerHandle = (await profileOf(ctx, ownerId))?.handle ?? null;
-  return { ...entry, ownerName: publicName(entry.ownerName, ownerHandle), previewUrl, ownerHandle };
-};
+  entries: Doc<"showcaseProjects">[],
+  authorOf = publicAuthors(ctx)
+) =>
+  await Promise.all(
+    entries.map(
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out on purpose
+      async ({ projectId, ownerId, previewImageId, secretScanAcknowledged, filesChangedAt, ...entry }) => {
+        const previewUrl = previewImageId
+          ? await ctx.storage.getUrl(previewImageId)
+          : null;
+        const { name: ownerName, handle: ownerHandle } = await authorOf(ownerId, entry.ownerName);
+        return { ...entry, ownerName, previewUrl, ownerHandle };
+      }
+    )
+  );
 
 /** A page of public showcase entries, tag-filtered. */
 const toFeedPage = async (
@@ -100,11 +99,7 @@ const toFeedPage = async (
   results: PaginationResult<Doc<"showcaseProjects">>,
   tags: ShowcaseTags
 ) => {
-  const page = await Promise.all(
-    results.page
-      .filter((item) => matchesTags(item, tags))
-      .map((item) => toPublicEntry(ctx, item))
-  );
+  const page = await toPublicEntries(ctx, results.page.filter((item) => matchesTags(item, tags)));
   return { ...results, page };
 };
 
@@ -166,10 +161,10 @@ export const getTopCreators = query({
     }
     const limit = Number.isFinite(args.limit ?? 5) ? Math.min(5, Math.max(1, Math.floor(args.limit ?? 5))) : 5;
     const top = [...creators].sort(([, a], [, b]) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
-    return await Promise.all(top.map(async ([ownerId, creator]) => {
-      const handle = (await profileOf(ctx, ownerId))?.handle ?? null;
-      return { ...creator, name: publicName(creator.name, handle), handle };
-    }));
+    const authorOf = publicAuthors(ctx);
+    return await Promise.all(top.map(async ([ownerId, creator]) => ({
+      ...creator, ...(await authorOf(ownerId, creator.name)),
+    })));
   },
 });
 
@@ -204,7 +199,7 @@ export const list = query({
       const size = Number.isFinite(requested) ? Math.min(WEEKLY_PAGE_MAX, Math.max(1, Math.floor(requested))) : WEEKLY_PAGE_MAX;
       const end = offset + size;
       return {
-        page: await Promise.all(ranked.slice(offset, end).map((item) => toPublicEntry(ctx, item))),
+        page: await toPublicEntries(ctx, ranked.slice(offset, end)),
         isDone: end >= ranked.length,
         continueCursor: String(Math.min(end, ranked.length)),
       };
@@ -245,7 +240,7 @@ export const getById = query({
       return null;
     }
 
-    return await toPublicEntry(ctx, item);
+    return (await toPublicEntries(ctx, [item]))[0];
   },
 });
 
@@ -280,11 +275,12 @@ export const getProfile = query({
       .take(PROFILE_MAX);
     if (entries.length === 0) return null;
     const [{ ownerName, ownerAvatarUrl }] = entries;
+    const authorOf = publicAuthors(ctx);
     return {
       handle: profile.handle,
-      name: publicName(ownerName, profile.handle),
+      name: (await authorOf(profile.userId, ownerName)).name,
       avatarUrl: ownerAvatarUrl ?? null,
-      entries: await Promise.all(entries.map((entry) => toPublicEntry(ctx, entry))),
+      entries: await toPublicEntries(ctx, entries, authorOf),
     };
   },
 });
@@ -403,7 +399,7 @@ export const getTrending = query({
       .order("desc")
       .take(limit);
 
-    return await Promise.all(results.map((item) => toPublicEntry(ctx, item)));
+    return await toPublicEntries(ctx, results);
   },
 });
 
@@ -439,7 +435,7 @@ export const getFeatured = query({
       results = topVoted.filter((item) => item.previewImageId).slice(0, limit);
     }
 
-    return await Promise.all(results.map((item) => toPublicEntry(ctx, item)));
+    return await toPublicEntries(ctx, results);
   },
 });
 

@@ -16,6 +16,8 @@ const setup = () => {
   const publish = (ownerId: string, title: string, more: Partial<Doc<"showcaseProjects">> = {}) =>
     t.run(async (ctx) => {
       const projectId = await ctx.db.insert("projects", { name: title, ownerId, updatedAt: 1 });
+      const user = await ctx.db.query("users").withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", ownerId)).unique();
+      if (!user) await ctx.db.insert("users", { clerkUserId: ownerId, name: more.ownerName ?? "Alice", updatedAt: 1 });
       const id = await ctx.db.insert("showcaseProjects", {
         projectId, ownerId, ownerName: "Alice", title, description: "", techStack: [], designStyle: [], category: "tool",
         upvotes: 1, downvotes: 0, viewCount: 2, importCount: 3, status: "published", publishedAt: 1, updatedAt: 1, ...more,
@@ -57,6 +59,56 @@ describe("a handle", () => {
     await expect(t.query(api.creatorProfiles.mine)).rejects.toThrow("Unauthorized");
     await t.mutation(internal.users.markDeleted, { clerkUserId: "user_alice" });
     await expect(alice.mutation(api.creatorProfiles.setHandle, { handle: "alice" })).rejects.toThrow("deleted");
+  });
+});
+
+describe("an author's public name", () => {
+  const MAILBOX = "alice.liddell";
+  const account = { clerkUserId: "user_alice", email: EMAIL, updatedAt: 1 };
+
+  test.each([
+    { case: "no account row", stored: "Alice", row: null, shown: null },
+    { case: "an account without a name", stored: "Alice", row: account, shown: null },
+    { case: "a name like the address", stored: "Alice.Liddell", row: { ...account, name: "Alice" }, shown: null },
+    { case: "a name that is an address", stored: EMAIL, row: { ...account, name: EMAIL }, shown: null },
+    { case: "a name like the address that is the account's", stored: MAILBOX, row: { ...account, name: MAILBOX }, shown: MAILBOX },
+    { case: "a normal name", stored: "Alice", row: { ...account, name: "Alice Pleasance" }, shown: "Alice" },
+  ])("$case", async ({ stored, row, shown }) => {
+    const { t, alice, publish } = setup();
+    const now = Date.now();
+    const { id } = await publish("user_alice", "Shop", { ownerName: stored, featured: true });
+    const previewImageId = await t.run((ctx) => ctx.storage.store(new Blob(["png"])));
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { previewImageId });
+      const old = await ctx.db.query("users").first();
+      await ctx.db.delete(old!._id);
+      if (row) await ctx.db.insert("users", row);
+      await ctx.db.insert("showcaseEvents", { showcaseProjectId: id, kind: "upvote", createdAt: now, userId: "voter" });
+    });
+
+    const everywhere = async () => {
+      const paginationOpts = { numItems: 5, cursor: null };
+      const results = await Promise.all([
+        ...(["newest", "upvotes", "imports", "week", "picks"] as const).map((sortBy) =>
+          t.query(api.showcase.list, { sortBy, now, paginationOpts })),
+        t.query(api.showcase.search, { query: "Shop", paginationOpts }),
+        t.query(api.showcase.getById, { id }),
+        t.query(api.showcase.getTrending, {}),
+        t.query(api.showcase.getFeatured, {}),
+      ]);
+      const creators = await t.query(api.showcase.getTopCreators, { now });
+      const profile = await t.query(api.showcase.getProfile, { handle: "wonder" });
+      const seen = JSON.stringify([results, creators, profile]);
+      expect(seen).not.toContain(EMAIL);
+      expect(seen).not.toContain("Pleasance");
+      if (!shown) expect(seen.toLowerCase()).not.toContain(MAILBOX);
+      const names = [...seen.matchAll(/"ownerName":"([^"]*)"/g)].map(([, name]) => name);
+      expect(names).toHaveLength(profile ? 10 : 9);
+      return [...new Set([...names, ...creators.map(({ name }) => name), ...(profile ? [profile.name] : [])])];
+    };
+    expect(await everywhere()).toEqual([shown ?? "Anonymous"]);
+    await alice.mutation(api.creatorProfiles.setHandle, { handle: "wonder" });
+    expect(await everywhere()).toEqual([shown ?? "wonder"]);
   });
 });
 

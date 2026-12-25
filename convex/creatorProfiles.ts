@@ -24,6 +24,41 @@ export const profileWithHandle = (ctx: QueryCtx, handle: string) =>
     .withIndex("by_handle", (q) => q.eq("handle", handle))
     .unique();
 
+/** The author's name when their account has none. */
+export const NO_NAME = "Anonymous";
+
+/**
+ * How a query shows authors to others: every public name goes through here.
+ * Without a name of their own, an author goes by their handle, else
+ * "Anonymous". Older entries may hold a name taken from the email address, so
+ * a stored name needs an account name behind it, and one that reads like the
+ * address only counts when it is the account name.
+ *
+ * Make one per query: it reads each author once.
+ */
+export const publicAuthors = (ctx: QueryCtx) => {
+  const read = async (userId: string) => {
+    const [profile, user] = await Promise.all([
+      profileOf(ctx, userId),
+      ctx.db.query("users").withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", userId)).unique(),
+    ]);
+    return { handle: profile?.handle ?? null, accountName: user?.name, mailbox: user?.email?.split("@")[0].toLowerCase() };
+  };
+  const seen = new Map<string, ReturnType<typeof read>>();
+
+  return async (userId: string, storedName: string) => {
+    const author = seen.get(userId) ?? read(userId);
+    seen.set(userId, author);
+    const { handle, accountName, mailbox } = await author;
+    const own =
+      accountName &&
+      storedName !== NO_NAME &&
+      !storedName.includes("@") &&
+      (storedName === accountName || storedName.toLowerCase() !== mailbox);
+    return { name: own ? storedName : handle ?? NO_NAME, handle };
+  };
+};
+
 /** The signed-in person's own handle, or null. */
 export const mine = query({
   args: {},

@@ -32,6 +32,9 @@ type Seed = Partial<
 async function seed(t: T, entries: Seed[]) {
   return await t.run(async (ctx) => {
     const ids: Id<"showcaseProjects">[] = [];
+    if (!(await ctx.db.query("users").first())) {
+      await ctx.db.insert("users", { clerkUserId: "user_alice", name: "Alice", updatedAt: 0 });
+    }
     for (const entry of entries) {
       const projectId = await ctx.db.insert("projects", {
         name: entry.title,

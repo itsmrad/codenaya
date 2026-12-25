@@ -11,6 +11,8 @@ const SEALED = { kekProvider: "local", kekKeyId: "k", wrappedDek: "w", ciphertex
 const published = (app: App, title: string, more: object = {}) =>
   app.t.run(async (ctx) => {
     const projectId = await ctx.db.insert("projects", { name: title, ownerId: "user_bob", updatedAt: 1 });
+    const bob = await ctx.db.query("users").withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", "user_bob")).unique();
+    if (!bob) await ctx.db.insert("users", { clerkUserId: "user_bob", name: "Bob Builder", updatedAt: 1 });
     return ctx.db.insert("showcaseProjects", {
       projectId, ownerId: "user_bob", ownerName: "Bob Builder", title,
       description: "Shows the opening hours, the bread of the day and a form for orders, in one page that also works offline.",
