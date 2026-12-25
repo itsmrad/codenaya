@@ -31,6 +31,8 @@ type NewMessage = Partial<Omit<Doc<"messages">, "_id" | "_creationTime">>;
 export class App {
   readonly t = convexTest(schema, modules);
   readonly alice = this.t.withIdentity({ subject: ALICE });
+  /** Who the database takes the browser for. A test can let another person go on in the same database. */
+  visitor = this.alice;
   readonly errors: string[] = [];
   /** Requests to `/api/*` as they came in. */
   readonly posts: { path: string; body: unknown }[] = [];
@@ -42,7 +44,7 @@ export class App {
   constructor(readonly page: Page, private readonly name: string) {}
 
   async start(theme: string) {
-    const { page, t, alice } = this;
+    const { page, t } = this;
     await t.run(async (ctx) => {
       await ctx.db.insert("users", { clerkUserId: ALICE, name: "Alice Example", updatedAt: 1 });
       this.projectId = await ctx.db.insert("projects", { name: "Bakery shop", ownerId: ALICE, updatedAt: Date.now() });
@@ -63,7 +65,7 @@ export class App {
     });
     await page.exposeFunction("__convex", async (kind: "query" | "mutation" | "action", name: string, args: Record<string, Value>) => {
       try {
-        const run = alice[kind] as (ref: unknown, args: unknown) => Promise<unknown>;
+        const run = this.visitor[kind] as (ref: unknown, args: unknown) => Promise<unknown>;
         return { value: await run(makeFunctionReference(name), args) };
       } catch (error) {
         const { message, data } = error as Error & { data?: Value };
