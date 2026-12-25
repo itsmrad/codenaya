@@ -250,3 +250,108 @@ export const linksWithoutRoutes = (
     ([target, file]) => `Link to ${target} has no route: add a page or remove the link (in ${file})`,
   );
 };
+
+/** `{ to: "/calendar", label: "Calendar" }`: a menu kept as data, and TanStack's navigate({ to }). */
+const MENU_DATA = /\b(?:to|href)\s*:\s*["'](\/[^"'`]*)["']/g;
+const ROUTER_CALL = /\b(?:router\.(?:push|replace)|redirect|permanentRedirect)\(\s*["']([^"'`]+)["']/g;
+/** Links put together at run time, which may lead to any page. */
+const BUILT_LINK = /[`"']\/(?:\$\{|["']\s*\+)|\.(?:to|href|path)\.(?:slice|replace)\(/;
+/** Pages people come to from elsewhere: a mail, a payment, a sign-in, a typed address. */
+const ENTERED_FROM_OUTSIDE = /^(?:api|auth|admin|log-?in|sign-?(?:in|up)|callback|success|cancel\w*|thank\w*|confirm\w*|verif\w*|reset\w*|unsubscribe|invite|embed|print|offline|maintenance|not-?found|error|403|404|500|privacy\w*|terms\w*|imprint)$/i;
+const NEXT_PAGE = /^(?:src\/)?app\/(?:(.*)\/)?page\.(?:[jt]sx?|mdx?)$/;
+const NEXT_HANDLER = /^(?:src\/)?app\/(?:(.*)\/)?route\.[jt]s$/;
+
+type Source = { path: string; text: string };
+/** The app's pages as patterns (`/blog/:slug`), what else answers an address, and the sources without the routes' own definitions. */
+type AppRoutes = { pages: string[]; others: string[]; texts: Source[] };
+
+const nextRoutes = (sources: Source[], paths: Set<string>): AppRoutes | null => {
+  const all = [...paths];
+  // Rewrites, a base path or a second router can serve what the folders don't show.
+  if (all.some((path) => /^(?:src\/)?(?:pages\/|(?:middleware|proxy)\.[jt]s$)/.test(path))) return null;
+  if (sources.some(({ path, text }) => /^next\.config\./.test(path) && /\b(?:basePath|rewrites|redirects|i18n)\b/.test(text))) return null;
+  const patterns = (file: RegExp) => all.flatMap((path) => {
+    const match = path.match(file);
+    const parts = (match?.[1] ?? "").split("/").filter((part) => part && !/^\([^.)]+\)$/.test(part));
+    // Parallel, intercepted and private folders are no addresses of their own.
+    if (!match || parts.some((part) => /^[@_(]/.test(part))) return [];
+    return [`/${parts.map((part) => (/^\[{1,2}\.\.\./.test(part) ? "*" : part.replace(/^\[(.+)\]$/, ":$1"))).join("/")}`];
+  });
+  return { pages: patterns(NEXT_PAGE), others: patterns(NEXT_HANDLER), texts: sources };
+};
+
+const startRoutes = (sources: Source[]): AppRoutes => {
+  const own = /\bcreateFileRoute\(\s*["']([^"']*)["']\s*\)/g;
+  const pages = sources.flatMap(({ text }) => [...text.matchAll(own)].map(([, path]) => {
+    const parts = path.split("/").filter((part) => part && !/^(?:_|\(.*\)$)/.test(part));
+    return `/${parts.map((part) => (part === "$" ? "*" : part.replace(/_$/, "").replace(/^\$/, ":"))).join("/")}`;
+  }));
+  return { pages, others: [], texts: sources.map(({ path, text }) => ({ path, text: text.replace(own, "") })) };
+};
+
+const reactRouterRoutes = (sources: Source[]): AppRoutes | null => {
+  if (sources.some(({ text }) => OPAQUE_ROUTER.test(text))) return null;
+  const pages: string[] = [];
+  for (const { text } of sources) {
+    for (const tag of text.split(/<Route\b/).slice(1)) {
+      const attr = tag.slice(0, 400).match(/\bpath\s*=\s*(?:"([^"]*)"|'([^']*)'|(\{))/);
+      if (!attr) continue;
+      const path = attr[1] ?? attr[2];
+      if (path === undefined || /[?(]/.test(path)) return null;
+      // The page for a wrong address is no page a link may lead to.
+      if (/^\/?\*$/.test(path) && /^[^>]*?\belement\s*=\s*\{\s*<\w*(?:NotFound|404|Navigate)/.test(tag)) continue;
+      pages.push(path);
+    }
+  }
+  // Under a layout at "/", "calendar" is /calendar; under any other parent we don't know.
+  const rootOnly = pages.every((path) => path === "/" || !path.startsWith("/"));
+  const absolute = rootOnly ? pages.map((path) => `/${segmentsOf(path).join("/")}`) : pages;
+  return { pages: absolute, others: [], texts: sources.map(({ path, text }) => ({ path, text: text.replace(/(<Route\b[^>]*?)\bpath\s*=\s*(?:"[^"]*"|'[^']*')/g, "$1") })) };
+};
+
+/**
+ * Pages people can't get to, as lines for the agent: a link that leads to no
+ * page, and a page no link leads to. For react-router, the Next.js App Router and
+ * TanStack Start. Plain text matching: what can't be told for sure is left out.
+ */
+export const pagesOutOfReach = (files: ProjectFile[], paths: Set<string> = new Set(files.map((file) => file.path))): string[] => {
+  const sources = files
+    .filter(({ path }) => /^(?:src|app|components|lib|next\.config\.)/.test(path) && SOURCE_FILE.test(path) && !/\.d\.ts$|\.gen\.ts$|\.(?:test|spec)\.[jt]sx?$/.test(path))
+    .map(({ path, content }) => ({ path, text: stripComments(content) }));
+  const found = [...paths].some((path) => NEXT_PAGE.test(path)) ? nextRoutes(sources, paths)
+    : sources.some(({ text }) => /\bcreateFileRoute\(/.test(text)) ? startRoutes(sources)
+      : reactRouterRoutes(sources);
+  if (!found || found.pages.length === 0) return [];
+  const { pages, others, texts } = found;
+  const served = [...pages, ...others];
+
+  const broken = new Map<string, string>();
+  for (const { path: file, text } of texts) {
+    for (const match of [LINK_TAG, NAVIGATE_CALL, MENU_DATA, ROUTER_CALL].flatMap((pattern) => [...text.matchAll(pattern)])) {
+      const target = (match[1] ?? match[2] ?? match[3] ?? "").split(/[?#]/)[0];
+      if (!target.startsWith("/") || target.startsWith("//") || /[${}:*]/.test(target)) continue;
+      const segments = segmentsOf(target);
+      if (segments.length === 0 || segments[0] === "api" || segments.some((part) => part.startsWith(".")) || /\.\w+$/.test(segments.at(-1)!)) continue;
+      const asset = `public/${segments.join("/")}`;
+      if ([...paths].some((path) => path === asset || path.startsWith(`${asset}/`))) continue;
+      if (!served.some((route) => routeMatches(route, segments))) broken.set(target, broken.get(target) ?? file);
+    }
+  }
+
+  const everything = texts.map(({ text }) => text).join("\n");
+  const named = new Set([...everything.matchAll(/["'`]([^"'`\s]+)["'`]/g)].map(([, text]) => segmentsOf(text.split(/[?#]/)[0]).join("/").toLowerCase()));
+  const lonely = BUILT_LINK.test(everything) ? [] : [...new Set(pages)].filter((page) => {
+    const segments = segmentsOf(page);
+    const address = segments.join("/").toLowerCase();
+    return page.startsWith("/") && segments.length > 0 && !/[:*]/.test(page) && !segments.some((part) => ENTERED_FROM_OUTSIDE.test(part)) &&
+      // Also "calendar" alone: a relative link, or a page's id in a menu.
+      !named.has(address) && !named.has(segments.at(-1)!.toLowerCase()) &&
+      // The frame around pages that are linked.
+      ![...named].some((name) => name.startsWith(`${address}/`));
+  });
+
+  return [
+    ...[...broken].map(([target, file]) => `The link to ${target} leads to no page: add the page or take the link away (in ${file})`),
+    ...lonely.map((page) => `No link leads to the page ${page}: put it in the menu, or where people look for it`),
+  ];
+};

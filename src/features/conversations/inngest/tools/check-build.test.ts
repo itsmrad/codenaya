@@ -1653,6 +1653,17 @@ describe("checkBuild tool (#465)", () => {
     expect(await check(live)).not.toContain("Design check:");
   });
 
+  it("warns of a page no link leads to, also in an app that was there before, and passes it", async () => {
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    const routes = { path: "src/routes.tsx", content: 'export const pages = <Route path="/calendar" element={<p />} />;' };
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf([...starter(), routes]));
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", userWords: () => null });
+    const run = async (_name: string, fn: () => Promise<string>) => { fakeSandbox({ exitCode: 0 }, { exitCode: 0 }); return fn(); };
+    const result = await tool.handler({}, { step: { run } } as unknown as Parameters<typeof tool.handler>[1]);
+    expect(result).toMatch(/^Build verified\n/);
+    expect(result).toContain("- No link leads to the page /calendar");
+  });
+
   it("skips the warm preview and redacts the output when the project has secrets", async () => {
     mocks.resolveEnv.mockResolvedValue({
       publicEntries: [],

@@ -4,6 +4,7 @@ import { VITE_REACT_STARTER } from "@/features/conversations/inngest/vite-starte
 
 import {
   linksWithoutRoutes,
+  pagesOutOfReach,
   missingReferencedFiles,
   undeclaredPackages,
   unresolvedImports,
@@ -405,5 +406,62 @@ describe("linksWithoutRoutes", () => {
     const files = app(route("/"), `<a href="/downloads" /> <a href="/docs/" />`);
     const paths = new Set([...files.map((file) => file.path), "public/downloads", "public/docs/upload.pdf"]);
     expect(linksWithoutRoutes(files, paths)).toEqual([]);
+  });
+});
+
+describe("pagesOutOfReach", () => {
+  const files = (contents: Record<string, string>) => Object.entries(contents).map(([path, content]) => ({ path, content }));
+  const page = "export default function Page() { return null; }";
+  const noPage = (target: string, file: string) => `The link to ${target} leads to no page: add the page or take the link away (in ${file})`;
+  const noLink = (target: string) => `No link leads to the page ${target}: put it in the menu, or where people look for it`;
+
+  it("passes the starter", () => {
+    expect(pagesOutOfReach(starter())).toEqual([]);
+  });
+
+  it("names a menu item without its page, and a page without a link, in react-router", () => {
+    const app = `<Routes><Route path="/" element={<Home />} /><Route path="/calendar" element={<Calendar />} /><Route path="*" element={<NotFound />} /></Routes>`;
+    expect(pagesOutOfReach(files({
+      "src/App.tsx": app,
+      "src/menu.ts": `export const menu = [{ to: "/", label: "Today" }, { to: "/journal", label: "Journal" }];`,
+    }))).toEqual([noPage("/journal", "src/menu.ts"), noLink("/calendar")]);
+    expect(pagesOutOfReach(files({ "src/App.tsx": app, "src/nav.tsx": `<Link to="/calendar">Calendar</Link>` }))).toEqual([]);
+  });
+
+  it("knows pages under a layout, and the layout of linked pages", () => {
+    const layout = `<Route path="/" element={<Layout />}><Route path="journal" element={<A />} /><Route path="calendar" element={<B />} /></Route>`;
+    expect(pagesOutOfReach(files({ "src/App.tsx": `${layout}<NavLink to="/journal" />` }))).toEqual([noLink("/calendar")]);
+    expect(pagesOutOfReach(files({ "src/App.tsx": `<Route path="/shop" element={<Shop />} /><Route path="/shop/bread" element={<Bread />} /><Link to="/shop/bread" />` }))).toEqual([]);
+  });
+
+  it("reads the pages of a Next.js app from its folders", () => {
+    const app = {
+      "src/app/page.tsx": page, "src/app/(shop)/cart/page.tsx": page, "src/app/orders/[id]/page.tsx": page,
+      "src/app/docs/[[...slug]]/page.tsx": page, "src/app/export/route.ts": "export const GET = () => {};", "src/app/calendar/page.tsx": page,
+    };
+    const nav = `<Link href="/cart" /> <Link href="/orders/1" /> <Link href="/docs/a/b" /> <Link href="/docs" /> <a href="/export" />`;
+    expect(pagesOutOfReach(files({ ...app, "src/components/nav.tsx": `${nav} <button onClick={() => router.push("/help")} />` })))
+      .toEqual([noPage("/help", "src/components/nav.tsx"), noLink("/calendar")]);
+    expect(pagesOutOfReach(files({ ...app, "next.config.ts": "export default { async rewrites() { return []; } }" }))).toEqual([]);
+  });
+
+  it("reads the pages of a TanStack Start app from its routes", () => {
+    const route = (path: string, body = "") => `export const Route = createFileRoute("${path}")({ component: Page });${body}`;
+    expect(pagesOutOfReach(files({
+      "src/routes/index.tsx": route("/", `<Link to="/about" /> <Link to="/posts/$id" params={{ id }} /> <Link to="/team" />`),
+      "src/routes/_site/about.tsx": route("/_site/about", `navigate({ to: "/posts/3" })`),
+      "src/routes/posts.$id.tsx": route("/posts/$id"),
+      "src/routes/calendar.tsx": route("/calendar"),
+    }))).toEqual([noPage("/team", "src/routes/index.tsx"), noLink("/calendar")]);
+  });
+
+  it("says nothing where the text can't tell", () => {
+    const app = (rest: string) => files({ "src/App.tsx": `<Route path="/" element={<Home />} /><Route path="/calendar" element={<Calendar />} />${rest}` });
+    for (const rest of [
+      "<Link to={`/${id}`} />", `<Link to="calendar" />`, `const tabs = ["calendar"];`, `navigate("/calendar?day=1")`,
+      `<Link to="/calendar" /> <a href="#top" /> <a href="https://example.com/x" /> <a href="/menu.pdf" /> <a href="/api/x" />`,
+    ]) expect(pagesOutOfReach(app(rest)), rest).toEqual([]);
+    expect(pagesOutOfReach(files({ "src/App.tsx": `<Route path="/privacy" /><Route path="/auth/callback" /><Route path="/day/:id" />` }))).toEqual([]);
+    expect(pagesOutOfReach(files({ "src/App.tsx": `createBrowserRouter([{ path: "/calendar" }])` }))).toEqual([]);
   });
 });
