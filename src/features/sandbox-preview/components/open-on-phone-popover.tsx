@@ -73,6 +73,21 @@ export const OpenOnPhonePopover = ({
     }
   };
 
+  const code = url && (
+    <>
+      <div className="p-3 bg-white rounded-lg border shadow-xs flex items-center justify-center">
+        <PreviewQrCode url={url} />
+      </div>
+
+      <p className="text-[11px] text-muted-foreground text-center leading-relaxed">
+        {inExpoGo
+          ? "Install Expo Go on your Android phone and scan this code in it. Anyone with this address can open the app while the preview runs."
+          : "Live while this project is open on this computer. Changes appear on your phone as you build."}
+        {expoUrl && !inExpoGo && " On an iPhone, use this web version: Expo Go there opens only projects from your own Expo account."}
+      </p>
+    </>
+  );
+
   return (
     <div className="hidden @md/ide:inline-flex">
       <span
@@ -107,32 +122,24 @@ export const OpenOnPhonePopover = ({
                 </span>
               </div>
 
-              <Tabs
-                value={inExpoGo ? "android" : "web"}
-                onValueChange={(value) => {
-                  setTab(value);
-                  setCopied(false);
-                }}
-                className="w-full items-center gap-3"
-              >
-                {expoUrl && (
+              {expoUrl ? (
+                <Tabs
+                  value={inExpoGo ? "android" : "web"}
+                  onValueChange={(value) => {
+                    setTab(value);
+                    setCopied(false);
+                  }}
+                  className="w-full items-center gap-3"
+                >
                   <TabsList className="w-full" aria-label="How to open it">
                     <TabsTrigger value="web">Web version</TabsTrigger>
                     <TabsTrigger value="android">Android app</TabsTrigger>
                   </TabsList>
-                )}
-                <TabsContent value={inExpoGo ? "android" : "web"} className="flex flex-col items-center gap-3">
-                  <div className="p-3 bg-white rounded-lg border shadow-xs flex items-center justify-center">
-                    <PreviewQrCode url={url} />
-                  </div>
-                  <p className="text-[11px] text-muted-foreground text-center leading-relaxed">
-                    {inExpoGo
-                      ? "Install Expo Go on your Android phone and scan this code in it. Anyone with this address can open the app while the preview runs."
-                      : "Live while this project is open on this computer. Changes appear on your phone as you build."}
-                    {expoUrl && !inExpoGo && " On an iPhone, use this web version: Expo Go there opens only projects from your own Expo account."}
-                  </p>
-                </TabsContent>
-              </Tabs>
+                  <TabsContent value={inExpoGo ? "android" : "web"} className="flex flex-col items-center gap-3">
+                    {code}
+                  </TabsContent>
+                </Tabs>
+              ) : code}
 
               <div className="w-full flex items-center gap-1.5 pt-1">
                 <input
