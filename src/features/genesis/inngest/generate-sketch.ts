@@ -8,7 +8,7 @@ import { InferenceGateMiddleware, createInferenceGate } from "@/features/ai-prov
 import { isPlatformConfigured, platformCatalog, readPlatformApiKey } from "@/features/ai-providers/server/platform-model";
 import { costUsd, textTokens, usageOfResponse } from "@/features/billing/credits";
 import { spendRefusal } from "@/features/billing/model-spend";
-import { DESIGN_KITS, isDesignKit, kitTheme, pickDesignKit } from "@/features/conversations/design-kits";
+import { DESIGN_KITS, isDesignKit, openingPalette, pickDesignKit } from "@/features/conversations/design-kits";
 import type { DesignKit } from "@/features/conversations/design-kits/kit";
 import { TITLE_EVENT, type TitleEvent } from "@/features/conversations/inngest/generate-title";
 import { inngest } from "@/inngest/client";
@@ -47,8 +47,7 @@ const kitLook = (chosen: string | undefined, request: string, projectId: string)
   const name = isDesignKit(chosen) ? chosen : pickDesignKit(request, projectId);
   if (!name) return null;
   const kit: DesignKit = DESIGN_KITS[name];
-  const theme = kitTheme(kit, projectId);
-  const [background, surface, text, , accent] = (kit.modes === "dark first" && theme.dark) || theme.light;
+  const [background, surface, text, , accent] = openingPalette(name, projectId, request);
   return { background, surface, text, accent, font: faceOf(kit.fonts.heading[0]) };
 };
 

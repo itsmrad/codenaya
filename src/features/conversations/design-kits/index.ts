@@ -8,6 +8,7 @@ import { bookingBoard } from "./booking-board";
 import { brightShop } from "./bright-shop";
 import { cleanTable } from "./clean-table";
 import { colourBlocks } from "./colour-blocks";
+import { coloursInWords, wantsSoft, type Colours } from "./colour-words";
 import { drawnSite } from "./drawn-site";
 import { friendlyChat } from "./friendly-chat";
 import { frontPage } from "./front-page";
@@ -16,6 +17,7 @@ import { THEME_SWITCH, type DesignKit, type KitTheme } from "./kit";
 import { livingScene } from "./living-scene";
 import { loudPoster } from "./loud-poster";
 import { nightLime } from "./night-lime";
+import { FIELD_TEXT, paletteFrom } from "./palette";
 import { photoFeed } from "./photo-feed";
 import { photoMarket } from "./photo-market";
 import { photoNames } from "./photo-names";
@@ -115,6 +117,37 @@ export const pickDesignKit = (words: string, seed: string): DesignKitName | null
 /** One of the kit's palettes, so that two bakeries differ in colour too. */
 export const kitTheme = ({ themes }: DesignKit, seed: string) => themes[hash(`${seed}:colours`) % themes.length];
 
+/** The theme in the colours the user named, else one of the kit's own. */
+const themeFor = (kit: DesignKit, seed: string, request: string, colours: Colours | null | undefined): { theme: KitTheme; named: boolean } => {
+  const wish = colours === undefined ? coloursInWords(request) : colours;
+  if (!wish) return { theme: kitTheme(kit, seed), named: false };
+  const theme = paletteFrom(wish.main, wish.strength, wish.second);
+  const count = kit.themes[0].fields.length;
+  return { theme: { ...theme, fields: theme.fields.slice(0, count), dimFields: theme.dimFields?.slice(0, count) }, named: true };
+};
+
+const DARK_LOOK = /\b(?:(?:dark|night) (?:mode|theme|ui|look|design|background|app|website)|black (?:background|theme|page))\b/i;
+const LIGHT_LOOK = /\b(?:light|white|bright) (?:mode|theme|background|look|design|ui|page)\b/i;
+/** The mode their words ask for; null leaves it to the kit. */
+const firstMode = (theme: KitTheme, request: string) =>
+  asks(request, DARK_LOOK) ? "dark" : theme.first ?? (asks(request, LIGHT_LOOK) || wantsSoft(request) ? "light" : null);
+
+/** What a kit says about its own colours, for a theme in the user's: they would undo it. */
+const OWN_COLOURS: [RegExp, string][] = [
+  // Words of the look and the rules.
+  [/, near-black ground/g, ""], [/: near-black ground/g, ": plain ground"], [/a warm near-black page/g, "a plain page"], [/ in near-black or white/g, ""], [/off-white or soft black/g, "one pale tone"],
+  [/ in plain black and white/g, ""], [/\bdeep coloured/g, "coloured"], [/dark sidebar/g, "folding sidebar"], [/one dark band/g, "one coloured band"], [/a dark bar/g, "a coloured bar"], [/a dark floor/g, "a floor"], [/a darker block/g, "a quiet block"],
+  [/Always the dark ground \(wrap it in className="dark"\), the sections below stand on the light one\./g, "It stands on the same ground as the sections below."], [/ For a daytime subject use the light ground in the first screen\./g, ""],
+  [/one loud flat ground/g, "one flat ground"], [/one enormous black word, thick black lines/g, "one enormous word, thick lines"], [/blocks in red, pink and green/g, "blocks in the field colours"], [/always black/g, "always in the text colour"], [/Black bands/g, "Bands in the accent"],
+  [/The largest is ink, the others/g, "The largest is bg-primary, the others"], [/an ink pill/g, "a bg-primary pill"], [/in one strong colour/g, "in one colour"], [/almost no colour/g, "one colour, sparingly"], [/ \(coral\)/g, ""],
+  [/a (?:large )?white (page|business page|sheet|thread)/g, "a plain $1"], [/large white sheet/g, "large plain sheet"], [/\bbright (?=field|accent|colour|round|subject|scene)|(?<=flat )bright /g, ""],
+  // Classes: ink fields take the accent, and a gentle accent is no text colour.
+  [/bg-field-foreground(?=[^"]*text-white)/g, "bg-primary"], [/(?<=bg-primary[^"]*)text-white(?!\/)|text-white\/80/g, "text-primary-foreground"], [/(?<=bg-foreground[^"]*)text-card(?!-)/g, "text-primary-foreground"],
+  [/(?<=bg-foreground[^"]*)text-background/g, "text-primary-foreground"], [/bg-foreground(?![-/])/g, "bg-primary"], [/className="dark /g, 'className="'],
+  [/aria-pressed:text-primary(?!-)(?<!bg-primary-foreground[^"]*)/g, "aria-pressed:text-foreground aria-pressed:underline"], [/(?<!bg-primary-foreground[^"]*)(?<![\w-])text-primary(?!-)/g, "text-foreground"],
+];
+const inTheirColours = (text: string) => OWN_COLOURS.reduce((result, [from, to]) => result.replace(from, to), text);
+
 /** `share` of `over` laid on `under`, both #RRGGBB. */
 const mix = (over: string, under: string, share: number) => {
   const [top, bottom] = [over, under].map((hex) => hex.slice(1).match(/../g)!.map((pair) => parseInt(pair, 16)));
@@ -126,73 +159,100 @@ export const kitTokens = (theme: KitTheme, mode: "light" | "dark"): Record<strin
   const [ground, surface, text, quiet, accent, onAccent] = theme[mode] ?? theme.light;
   const soft = mix(text, ground, 0.07);
   const line = mix(text, ground, 0.14);
-  const sidebar = mode === "light" ? text : surface;
+  const inkSidebar = mode === "light" && !theme.soft;
+  const sidebar = inkSidebar ? text : surface;
+  const fields = (mode === "dark" && theme.dimFields) || theme.fields;
   // A dark accent would vanish on the dark sidebar: the active item takes the first field there.
-  const active = contrastRatio(accent, sidebar) >= 3 ? [accent, onAccent] : [theme.fields[0], "#11110F"];
+  const active = theme.soft || contrastRatio(accent, sidebar) >= 3 ? [accent, onAccent] : [fields[0], FIELD_TEXT];
   return {
     background: ground, foreground: text, card: surface, "card-foreground": text, popover: surface, "popover-foreground": text,
     primary: accent, "primary-foreground": onAccent, secondary: soft, "secondary-foreground": text, muted: soft, "muted-foreground": quiet,
-    accent: soft, "accent-foreground": text, border: line, input: line, ring: accent,
-    sidebar, "sidebar-foreground": mode === "light" ? ground : text,
+    accent: soft, "accent-foreground": text, border: line, input: line, ring: contrastRatio(accent, ground) >= 3 ? accent : quiet,
+    sidebar, "sidebar-foreground": inkSidebar ? ground : text,
     "sidebar-primary": active[0], "sidebar-primary-foreground": active[1],
-    "sidebar-accent": mode === "light" ? mix(ground, text, 0.14) : line, "sidebar-accent-foreground": mode === "light" ? ground : text,
-    ...Object.fromEntries(theme.fields.map((field, index) => [`field-${index + 1}`, field])), "field-foreground": "#11110F",
+    "sidebar-accent": inkSidebar ? mix(ground, text, 0.14) : theme.soft ? soft : line, "sidebar-accent-foreground": inkSidebar ? ground : text,
+    ...Object.fromEntries(fields.map((field, index) => [`field-${index + 1}`, field])), "field-foreground": FIELD_TEXT,
   };
 };
 
 const block = (selector: string, tokens: Record<string, string>) =>
   `${selector} { ${Object.entries(tokens).map(([name, value]) => `--${name}: ${value};`).join(" ")} }`;
 
-const MODES = {
-  one: "No theme switch and no dark mode: this site keeps the :root tokens.",
-  both: 'Light and dark: ThemeSwitch in the header with first="system".',
-  "dark first": 'Light and dark: ThemeSwitch in the header with first="dark".',
-};
+const modeLine = (modes: DesignKit["modes"], first: "light" | "dark" | null) => modes === "one"
+  ? "No theme switch and no dark mode: this site keeps the :root tokens."
+  : `Light and dark: ThemeSwitch in the header with first="${first ?? (modes === "dark first" ? "dark" : "system")}".`;
 
 const fontLine = (use: string, [name, weights]: [string, number[]]) =>
   `${use} ${name} ${weights.join(", ")} (Vite: @fontsource/${name.toLowerCase().replace(/ /g, "-")})`;
 
-/** Goes with the request: a small model follows what it read last, and the kit stands far above. */
-export const designKitNote = (name: DesignKitName | null, seed: string) => {
+/** The palette they see first. */
+const opening = (kit: DesignKit, theme: KitTheme, request: string) => (firstMode(theme, request) === "dark" && theme.dark) || theme.light;
+
+/** The palette a new app opens in, for a picture of it beside the run. */
+export const openingPalette = (name: DesignKitName, seed: string, request: string, colours?: Colours | null) => {
+  const kit: DesignKit = DESIGN_KITS[name];
+  const { theme } = themeFor(kit, seed, request, colours);
+  const first = firstMode(theme, request) ?? (kit.modes === "dark first" ? "dark" : "light");
+  return (first === "dark" && theme.dark) || theme.light;
+};
+
+/** Why the tokens stay: without it a model puts the kit's or the style guide's colours back. */
+const COLOURS_ASKED = ({ soft }: KitTheme) => `
+The tokens below already hold the colours of the user's first message, checked for contrast: use them exactly, also where the style guide would avoid such a colour or a ban below names it. A later message that asks for other colours replaces them.${soft ? " They want it soft: large areas take the pale tokens, primary is a gentle tone and never text, nothing is deep, near-black or glaring." : ""}`;
+
+/**
+ * Goes with the request: a small model follows what it read last, and the kit stands far above.
+ * `request` and `colours` as in `designKitSection`.
+ */
+export const designKitNote = (name: DesignKitName | null, seed: string, request = "", colours?: Colours | null) => {
   if (!name) return "";
   const kit: DesignKit = DESIGN_KITS[name];
-  const theme = kitTheme(kit, seed);
-  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${theme.light[0]}, accent ${theme.light[4]}, fields ${theme.fields.join(" ")}) and its font ${kit.fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text and drawing comes from that list. ${kit.drawings ? "The kit brings the finished drawing: copy its file as it is, places included." : "The kit has no drawings; at each DRAW HERE comment draw those things yourself, outline first, and remove the comment. What you cannot draw well (food, people, animals) becomes a real photo of it or large type on a flat field."} Change the look only where my own words ask for it.`;
+  const { theme, named } = themeFor(kit, seed, request, colours);
+  const [ground, , , , accent] = opening(kit, theme, request);
+  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${ground}, accent ${accent}, fields ${theme.fields.join(" ")}) and its font ${kit.fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text and drawing comes from that list. ${kit.drawings ? "The kit brings the finished drawing: copy its file as it is, places included." : "The kit has no drawings; at each DRAW HERE comment draw those things yourself, outline first, and remove the comment. What you cannot draw well (food, people, animals) becomes a real photo of it or large type on a flat field."} Change the look only where my own words ask for it.${named ? ` These are the colours I asked for${theme.soft ? ", soft on the eyes: every large area stays pale, nothing deep or near-black" : ""}.` : ""}`;
 };
 
 const HOW_TO_DRAW = ` Every DRAW HERE comment is a place you fill with this app's own things; none may stay empty.
    How to draw: first the outline, one closed dark shape that people name without colour or label (a loaf: long, domed, flat below); then at most 3 details, all inside that outline. Never a blob with a stroke on it.
    Food, people and animals are hard to draw. Use a real photo of that very thing in the same place and size, if you have one that works: from the user, a page you read, or createImage. A random stock photo is none. Without one, set its name in large type on a flat field. `;
 
-/** The prompt section with one kit, "" for none. `request` picks the kit's drawing: pass the project's first one, so that later messages keep it. */
-export const designKitSection = (name: DesignKitName | null, seed: string, request = "") => {
+/**
+ * The prompt section with one kit, "" for none. `request` picks the kit's drawing: pass the project's first one, so that
+ * later messages keep it. `colours` are the ones the user means, null when somebody read the request and found none;
+ * left out, they are read from the request's words.
+ */
+export const designKitSection = (name: DesignKitName | null, seed: string, request = "", colours?: Colours | null) => {
   if (!name) return "";
   const kit: DesignKit = DESIGN_KITS[name];
   const { fonts } = kit;
   const drawing = kit.drawings?.find(({ feast }) => !feast || asks(request, feast));
-  const theme = kitTheme(kit, seed);
-  const dark = theme.dark ? `${block(".dark", kitTokens(theme, "dark"))}\n` : "";
+  const { theme, named } = themeFor(kit, seed, request, colours);
+  const first = firstMode(theme, request);
+  const own = named ? inTheirColours : (text: string) => text;
+  // A site with one look opens in it; the dark tokens some of these have are for one part of the page.
+  const root = kit.modes === "one" && first === "dark" && theme.dark ? "dark" : "light";
+  const dark = theme.dark && !(named && kit.modes === "one") ? `${block(".dark", kitTokens(theme, "dark"))}\n` : "";
   const names = [...theme.fields.map((_, index) => `field-${index + 1}`), "field-foreground"];
   return `
 
 <design_kit name="${name}">
-The design direction of this new app is decided: ${kit.look}. Do not name another one. This replaces choosing a recipe, a colour theme, fonts and a signature from the style guide.
-Only the user can change it: where their own words, references or bans, the project's instructions or a Style section in the request set colours, fonts or a look, put theirs in the tokens and keep the structure and care of this code.
+The design direction of this new app is decided: ${own(kit.look)}. Do not name another one. This replaces choosing a recipe, a colour theme, fonts and a signature from the style guide.
+Only the user can change it: where their own words, references or bans, the project's instructions or a Style section in the request set colours, fonts or a look, put theirs in the tokens and keep the structure and care of this code.${named ? COLOURS_ASKED(theme) : ""}
 1. Write the theme file first: the tokens and fonts below exactly as they are, with a comment that names this kit and what you vary.
 2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words.${drawing ? " " : HOW_TO_DRAW}Keep the sizes, spacing, field colours, few boxes and the one corner style: with round buttons, every frame, table and picture is round too. Add the imports; in Next.js a file with state or handlers starts with "use client"${kit.code.includes("<NavLink") ? ", and without react-router NavLink becomes the Link of the project's own router, active by the current path" : ""}. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the name, one icon button and one short button, the h1 stands under it at full width, and a row puts its button under the text.
 3. Build the rest in the same manner.
 
 Theme file, over the starter's tokens of the same name (keep the rest, with --chart-1 to --chart-5 set from the fields):
-${block(":root", { radius: kit.radius, ...kitTokens(theme, "light") })}
+${block(":root", { radius: kit.radius, ...kitTokens(theme, root) })}
 ${dark}In @theme inline add ${names.map((token) => `--color-${token}: var(--${token});`).join(" ")}
 Fields are flat and always carry text-field-foreground, in both modes.
 Fonts: ${fonts.text ? `${fontLine("headings", fonts.heading)} as --font-display; ${fontLine("text", fonts.text)} as --font-sans` : `${fontLine("everything", fonts.heading)} as --font-sans`}.
-${MODES[kit.modes ?? "both"]}
+${modeLine(kit.modes, first)}
 
-${kit.rules.map((rule) => `- ${rule}`).join("\n")}
+${kit.rules.map((rule) => `- ${own(rule)}`).join("\n")}
 
 \`\`\`tsx
-${kit.code}${drawing ? `\n\n${drawing.code}` : ""}${kit.modes === undefined || kit.modes === "dark first" ? `\n\n${THEME_SWITCH}` : ""}
+${own(kit.code)}${drawing ? `\n\n${drawing.code}` : ""}${kit.modes === undefined || kit.modes === "dark first" ? `\n\n${THEME_SWITCH}` : ""}
 \`\`\`
 ${STYLE_BAN}
 </design_kit>`;

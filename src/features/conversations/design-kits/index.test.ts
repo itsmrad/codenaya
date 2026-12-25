@@ -53,7 +53,7 @@ describe.each(KITS)("%s", (name, kit) => {
     const { diagnostics } = ts.transpileModule(kit.code, { fileName: "kit.tsx", reportDiagnostics: true, compilerOptions: { jsx: ts.JsxEmit.ReactJSX } });
     expect(diagnostics?.map(({ messageText }) => messageText)).toEqual([]);
     expect(bannedStyles([{ path: "src/kit.tsx", content: kit.code }], "")).toEqual([]);
-    expect(kit.themes.flatMap((theme) => Object.values(theme).flat()).filter((value) => value.startsWith("#") && isPurple(value))).toEqual([]);
+    expect(kit.themes.flatMap((theme) => [...theme.light, ...(theme.dark ?? []), ...theme.fields]).filter(isPurple)).toEqual([]);
     expect(kit.code).not.toMatch(/text-xs|text-\[1[0-3]px\]|opacity-\d+ disabled|disabled:opacity/);
   });
 

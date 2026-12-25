@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { toHex } from "@/features/projects/theme";
+
 import { DESIGN_KITS } from "../../design-kits";
 import type { DesignKit } from "../../design-kits/kit";
 import { NEXT_APP_STARTER } from "../next-starter";
 import { TANSTACK_START_STARTER } from "../tanstack-start-starter";
 import { VITE_REACT_STARTER } from "../vite-starter";
-import { designFaults, toHex } from "./design-check";
+import { designFaults } from "./design-check";
 
 const file = (path: string, content: string) => ({ path, content });
 const faults = (content: string, words = "clinic app", path = "src/pages/home.tsx") => designFaults([file(path, content)], words);
