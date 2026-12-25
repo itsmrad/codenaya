@@ -35,4 +35,13 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
-      - run: npm run -s check:templates
+      - run: npx playwright install --with-deps chromium
+
+      - run: npm run -s check:templates -- --pictures template-pictures
+
+      # For public/templates, when a template changed.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-pictures
+          path: template-pictures
+          retention-days: 7
