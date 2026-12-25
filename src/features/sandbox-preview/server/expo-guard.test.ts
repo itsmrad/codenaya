@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DEV_COMMAND_ENV, DEV_START_COMMAND } from "./dev-server";
-import { EXPO_GUARD_FAILED, EXPO_GUARD_PATH, EXPO_GUARD_SOURCE, expoRequestUrl, expoSocketAllowed } from "./expo-guard";
+import { EXPO_GUARD_FAILED, EXPO_GUARD_PATH, EXPO_GUARD_SOURCE, EXPO_NOT_INSTALLED, expoRequestUrl, expoSocketAllowed } from "./expo-guard";
 
 describe("expoRequestUrl", () => {
   it.each([
@@ -73,6 +73,39 @@ describe("a start of the dev server", () => {
     const result = start("echo started", join(dir, "missing", "guard.cjs"));
     expect(result).toMatchObject({ status: 1, stdout: "" });
     expect(result.stderr).toContain(EXPO_GUARD_FAILED);
+  });
+
+  const cli = (path: string) => write(path, '#!/usr/bin/env node\n"use strict";\nconsole.log(Object.keys(require.cache).some((file) => file.endsWith("guard.cjs")) ? "guarded" : "open");');
+
+  it.each([
+    "node_modules/@expo/cli/build/src/index.js", "node_modules/@expo/cli/build/bin/cli", "apps/phone/node_modules/@expo/cli/build/src/index.js",
+    "node_modules/expo/node_modules/@expo/cli/build/src/index.js", "node_modules/.pnpm/@expo+cli@58.1.27/node_modules/@expo/cli/build/src/index.js",
+  ])("guards the installed CLI whatever Node options a script sets: %s", (path) => {
+    write("package.json", '{"scripts":{"dev":"NODE_OPTIONS=--no-warnings expo start"},"dependencies":{"expo":"58.1.5"}}');
+    cli(path);
+    for (let restart = 0; restart < 2; restart++) {
+      expect(start(`NODE_OPTIONS=--no-warnings node ${path}`)).toMatchObject({ status: 0, stdout: "guarded" });
+      expect(readFileSync(join(dir, path), "utf8").match(/guard\.cjs"\);/g)).toHaveLength(1);
+    }
+    // Without its guard the CLI does not run at all.
+    rmSync(guard());
+    expect(spawnSync(process.execPath, [join(dir, path)]).status).not.toBe(0);
+  });
+
+  it("does not start an Expo that isn't installed in the project, and says so", () => {
+    write("package.json", '{"scripts":{"dev":"expo start"},"dependencies":{"expo":"58.1.5"}}');
+    expect(start("npm run dev")).toMatchObject({ status: 1, stderr: expect.stringContaining(EXPO_NOT_INSTALLED) });
+    cli("node_modules/@expo/cli/build/src/index.js");
+    expect(start("echo started")).toMatchObject({ status: 0, stdout: "started" });
+    for (const command of ["npx -y expo@latest start --web", "pnpm dlx expo start"]) {
+      expect(start(command)).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining(EXPO_NOT_INSTALLED) });
+    }
+  });
+
+  it("leaves a web project alone that has a phone app beside it", () => {
+    write("package.json", '{\n"scripts": {\n"dev": "vite",\n"phone": "cd phone && npx expo@latest start"\n}\n}');
+    write("phone/package.json", '{"scripts":{"dev":"expo start"},"dependencies":{"expo":"58.1.5"}}');
+    expect(start("echo started")).toMatchObject({ status: 0, stdout: "started" });
   });
 
   it("lets a real server with Expo's CLI answer only what the app loads, and any other server everything", () => {
