@@ -50,6 +50,7 @@ import { TODO_PROMPT, createUpdateTodosTool } from './tools/update-todos';
 import { TODO_TOOL } from '../run-todos';
 import { MAX_PROOF_REQUEST, PROOF_AGENT_NAME, PROOF_SYSTEM_PROMPT, parseProofPoints, proofPointsPromptSection } from './lib/proof-points';
 import { proofNote } from '../proof-points';
+import { MAX_READING_REQUEST, READING_AGENT_NAME, READING_SYSTEM_PROMPT, parseReading, readingNote, readingSection, type Reading } from '../reading';
 import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
@@ -862,7 +863,8 @@ export const processMessage = inngest.createFunction(
     const app = starter ?? framework ?? promptFramework(firstRequest);
     // A new app gets one design to build from, the user's pick or ours. A saved theme or a picture already sets the look,
     // and an app with files of its own is never restyled. The kits are web code, so a phone app gets none.
-    const designKit = policy || planMode || projectTheme || imageUrls.length > 0 || app === "expo" ? null : await step.run("pick-design-kit", async () => {
+    const kitAllowed = !policy && !planMode && !projectTheme && imageUrls.length === 0 && app !== "expo";
+    const pickedKit = !kitAllowed ? null : await step.run("pick-design-kit", async () => {
       try {
         const files = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
         if (files.length > 0 && starterFramework(files) === null) return null;
@@ -873,8 +875,40 @@ export const processMessage = inngest.createFunction(
         return null;
       }
     });
+    /** One call of the small model before the coding agent, charged like the rest of the run: its answer, "" for none. */
+    const askSmallModel = async (name: string, system: string, prompt: string, usageStep: string) => {
+      const agent = createAgent({
+        name,
+        system,
+        model: withRequestSeen(runModel.title(0), (body) => {
+          modelRequest = { body, pricing: runModel.metering.title };
+        }),
+      });
+      const { output, raw } = await gate.run(() => agent.run(prompt, { step }), callOf);
+      await recordUsage(raw, runModel.metering.title, usageStep);
+      const answer = output.find((m) => m.type === "text" && m.role === "assistant");
+      if (answer?.type !== "text") return "";
+      return typeof answer.content === "string" ? answer.content : answer.content.map(({ text }) => text).join("");
+    };
+    // What the person means (feeling, wishes, colour), read once an app is to be started: nothing is built yet, or only the starter.
+    const readPerson = async (): Promise<Reading | null> => {
+      try {
+        const words = [...new Set([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message])].join("\n\n");
+        const read = parseReading(await askSmallModel(READING_AGENT_NAME, READING_SYSTEM_PROMPT, words.slice(0, MAX_READING_REQUEST), "record-reading-usage"));
+        // A saved theme already holds the colours they picked.
+        return read && projectTheme ? { ...read, colours: null } : read;
+      } catch (error) {
+        if (error instanceof AccessUnconfirmedError) throw error;
+        // The run can do without it. A refusal meets the coding agent too, which reports it.
+        console.error("[process-message] reading the request failed", error);
+        return null;
+      }
+    };
+    const reading = !policy && !planMode && (starter !== null || pickedKit !== null) ? await readPerson() : null;
+    // The user's own pick, else the reading's, also when it says that none fits. The words decide only without a reading.
+    const designKit = kitAllowed && reading && !isDesignKit(chosenKit) ? reading.kit : pickedKit;
     // The Expo rules ride only on Expo runs, and reach swarm workers this way too.
-    const guidance = (app === "expo" ? EXPO_NOTE : "") + projectGuidance + designKitSection(designKit, projectId, firstRequest);
+    const guidance = (app === "expo" ? EXPO_NOTE : "") + projectGuidance + designKitSection(designKit, projectId, firstRequest) + readingSection(reading);
 
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
@@ -886,18 +920,9 @@ export const processMessage = inngest.createFunction(
     // What the run has to prove (#348), from the request alone: the agent that does the work doesn't pick them.
     const writeProofPoints = async () => {
       try {
-        const writer = createAgent({
-          name: PROOF_AGENT_NAME,
-          system: PROOF_SYSTEM_PROMPT,
-          model: withRequestSeen(runModel.title(0), (body) => {
-            modelRequest = { body, pricing: runModel.metering.title };
-          }),
-        });
-        const { output, raw } = await gate.run(() => writer.run(request.slice(0, MAX_PROOF_REQUEST), { step }), callOf);
-        await recordUsage(raw, runModel.metering.title, "record-proof-usage");
-        const answer = output.find((m) => m.type === "text" && m.role === "assistant");
-        if (answer?.type !== "text") return [];
-        const points = parseProofPoints(typeof answer.content === "string" ? answer.content : answer.content.map(({ text }) => text).join(""));
+        // The wishes are the request, already read once.
+        const wishes = reading ? reading.wants.map((want) => `- ${want}`).join("\n") : request.slice(0, MAX_PROOF_REQUEST);
+        const points = parseProofPoints(await askSmallModel(PROOF_AGENT_NAME, PROOF_SYSTEM_PROMPT, wishes, "record-proof-usage"));
         return points.length > 0 && await step.run("save-proof-points", () =>
           convex.mutation(api.proofPoints.start, { internalKey, messageId, texts: points })) ? points : [];
       } catch (error) {
@@ -954,7 +979,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId)].filter(Boolean).join("\n\n");
+    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId), readingNote(reading)].filter(Boolean).join("\n\n");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message
