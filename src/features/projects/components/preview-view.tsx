@@ -58,12 +58,13 @@ import {
 import { PreviewFrame, PreviewZoomItems } from "@/features/sandbox-preview/components/preview-zoom";
 import type { PreviewZoom } from "@/features/sandbox-preview/utils/preview-zoom";
 import type { SandboxErrorKind } from "@/features/sandbox-preview/utils/sandbox-error";
-import { buildFlatFileList, hasRootPackageJson, hasStarterPage } from "@/features/sandbox-preview/utils/file-tree";
+import { buildFlatFileList, hasRootPackageJson, hasStarterPage, isUntouchedStarter } from "@/features/sandbox-preview/utils/file-tree";
 import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
 import { NOTHING_TO_PREVIEW, bootPlan } from "@/features/sandbox-preview/utils/boot-plan";
 import { activeSetup } from "@/features/sandbox-preview/utils/project-setup";
+import { untouchedTemplate } from "@/features/templates/template-pictures";
 import { startFailure } from "@/features/sandbox-preview/utils/start-failure";
 import {
   MAX_ERROR_TEXT,
@@ -161,7 +162,8 @@ const AUTO_FIX_WINDOW_MS = 2 * 60_000;
 /**
  * How long a first build's files must stay unchanged before its sandbox boots
  * (#486): the sandbox route's reinstall debounce, so install and the dev
- * server don't start against a burst of writes. The run's end boots it anyway.
+ * server don't start against a burst of writes. The run's end boots it anyway,
+ * and an untouched starter doesn't wait.
  */
 const FIRST_BOOT_QUIET_MS = 2000;
 /** How long the preview has to say it cleared its saved data. */
@@ -208,6 +210,11 @@ export const PreviewView = ({
     () => detectFrameworkFromFiles(files ? buildFlatFileList(files) : []),
     [files],
   );
+  const template = useMemo(
+    // An uploaded picture is not in the flat list, and is a change too.
+    () => untouchedTemplate(files && !files.some((file) => file.storageId) ? buildFlatFileList(files) : []),
+    [files],
+  );
   const sandboxOnly = needsSandbox(framework);
   const activeEngine = sandboxOnly ? "sandbox" : requestedEngine;
   // Opened from a project that used the in-browser engine, without a page load in
@@ -227,7 +234,8 @@ export const PreviewView = ({
   // Both latched, and only once there is something to boot: a project without a
   // package.json reads as a first build on every run, and holding a booted
   // engine again would kill it.
-  const savedStart = activeSetup(useProject(projectId)?.settings)?.devCommand;
+  const project = useProject(projectId);
+  const savedStart = activeSetup(project?.settings)?.devCommand;
   const canBoot = useMemo(
     () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : [], savedStart) !== "none",
     [files, savedStart],
@@ -235,6 +243,10 @@ export const PreviewView = ({
   const [bootReleased, setBootReleased] = useState(false);
   if (!bootReleased && activeRun !== undefined && !firstBuild && canBoot) setBootReleased(true);
   const [sandboxWarmed, setSandboxWarmed] = useState(false);
+  // No burst to wait out while the starter is as it was seeded (#338).
+  if (!sandboxWarmed && firstBuild && hasPackageJson && files && project?.firstBuildPending && isUntouchedStarter(files, project._creationTime)) {
+    setSandboxWarmed(true);
+  }
   useEffect(() => {
     if (sandboxWarmed || !firstBuild || !hasPackageJson) return;
     // Restarted by every files update.
@@ -679,6 +691,7 @@ export const PreviewView = ({
       error={error}
       ended={ended ? (sandbox.endedByTime ? "time" : "other") : null}
       isLoading={isLoading}
+      template={template}
       bootPhase={bootPhase}
       bootHistory={sandbox.bootHistory}
       terminalOutput={terminalOutput}
@@ -1012,6 +1025,7 @@ const PreviewContent = ({
   error,
   ended,
   isLoading,
+  template,
   bootPhase,
   bootHistory,
   terminalOutput,
@@ -1040,6 +1054,8 @@ const PreviewContent = ({
   /** Why the preview that ran here is gone: its time limit, or anything else. */
   ended: "time" | "other" | null;
   isLoading: boolean;
+  /** The starter template this project still is, file for file. */
+  template: string | undefined;
   bootPhase: BootPhase | null;
   bootHistory: BootHistory;
   terminalOutput: string;
@@ -1164,6 +1180,7 @@ const PreviewContent = ({
         history={activeEngine === "sandbox" ? bootHistory : undefined}
         log={terminalOutput}
         firstStepLabel={activeEngine === "webcontainer" ? "Start WebContainer" : undefined}
+        template={template}
       />
     )}
 
