@@ -315,9 +315,14 @@ const optionsOf = (row: (typeof ROWS)[number]) => {
   };
 };
 
-/** Skeletons that hold for the subject whatever the look: a chat is a chat. Website, then app; the first row that matches. */
+/** Skeletons that hold for the subject, or for a look they name, in every world: a chat is a chat. Website, then app; the first row with any that matches. */
 const JOBS: [words: RegExp, site: DesignKitName[], app: DesignKitName[]][] = [
   [/\b(?:large print|(?:big|large|huge) (?:text|letters|print|buttons?)|elderly|seniors|grand(?:ma|pa|mother|father)|confused|medicines?|pills?)\b/i, ["large-print", "sober-site"], ["large-print"]],
+  // Looks they name.
+  [/\b(?:pixel(?:ated| art)?|arcade|8-?bit|retro gam(?:e|ing))\b/i, [], ["arcade"]],
+  [/\b(?:newspaper|broadsheet|editorial)\b/i, ["front-page"], ["front-page"]],
+  [/\b(?:(?:neo-?)?brutalis[tm]|poster|punk|loud)\b/i, ["loud-poster"], ["loud-poster"]],
+  [/\b(?:luxur(?:y|ious)|elegant|high-?end|upscale)\b/i, ["quiet-luxury"], []],
   [/\b(?:kids?|child(?:ren)?|toddlers?|(?:son|daughter),?(?: who)?(?: is)? [2-9]\b|(?:[2-9]|two|three|four|five|six|seven|eight|nine)[- ]years?[- ]olds?)\b/i, ["bright-shop", "drawn-site", "sticker-book"], ["big-buttons", "arcade", "sticker-book"]],
   [/\b(?:cute\w*|kawaii|coquette|stickers?|scrap ?book)\b/i, ["sticker-book", "drawn-site", "bright-shop"], ["sticker-book", "small-drawings", "colour-blocks"]],
   [/\b(?:wedding|invitation|rsvp|birthday party|housewarming)\b/i, ["invitation", "photo-names"], ["invitation"]],
@@ -407,8 +412,8 @@ const dress = (row: (typeof ROWS)[number], seed: string, kit: DesignKitName): St
 /** The skeletons for these words in a world of this tone. */
 const kitsFor = (words: string, tone: Tone): DesignKitName[] => {
   const kind = isSite(words) ? 0 : 1;
-  const job = JOBS.find(([pattern]) => asks(words, pattern))?.[kind + 1] as DesignKitName[] | undefined;
-  return job?.length ? job : TONE_KITS[tone][kind];
+  const job = JOBS.map(([pattern, ...kits]) => ({ pattern, kits: kits[kind] })).find(({ pattern, kits }) => kits.length > 0 && asks(words, pattern));
+  return job?.kits ?? TONE_KITS[tone][kind];
 };
 /** The colours of the words instead of the world's, and its own ones soft where the words want that. */
 const inWords = (world: StyleWorld, words: string): StyleWorld => {

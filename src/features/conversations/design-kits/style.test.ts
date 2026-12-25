@@ -88,6 +88,26 @@ describe("worldNamed", () => {
   });
 });
 
+it.each([
+  ["a site for our street, like an old newspaper", "front-page"],
+  ["boxing club, training times, loud, like a fight poster", "loud-poster"],
+  ["a boxing club website, loud, like a fight poster", "loud-poster"],
+  ["a habit tracker like an old pixel game", "arcade"],
+  ["a website for my bakery, quiet luxury", "quiet-luxury"],
+])("follows a look the words name in every style: %s", (words, kit) => {
+  for (const id of IDS) {
+    for (const world of worldsFor(words, id)) expect(world.kit).toBe(kit);
+    expect(worldNamed("Tea house at dusk", words, id)!.kit).toBe(kit);
+  }
+});
+
+it("does not take a look that is turned down, or one only for sites in an app", () => {
+  for (const id of IDS) {
+    expect(worldsFor("a website for my bakery, not loud", id).map(({ kit }) => kit).every((kit) => kit === "loud-poster")).toBe(false);
+    expect(worldsFor("an elegant team chat", id)[0].kit).toBe("friendly-chat");
+  }
+});
+
 describe("parseStyle", () => {
   const worlds = worldsFor("a website for my cafe", "a");
 
