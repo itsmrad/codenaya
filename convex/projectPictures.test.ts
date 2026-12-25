@@ -22,7 +22,12 @@ const setup = async () => {
   const t = convexTest(schema, modules);
   const newProject = (ownerId = ALICE) =>
     t.run((ctx) => ctx.db.insert("projects", { name: "App", ownerId, updatedAt: 0 }));
-  const upload = (type = "image/jpeg") => t.run((ctx) => ctx.storage.store(new Blob([`${Math.random()}`], { type })));
+  // convex-test leaves contentType unset; the real upload sets it.
+  const upload = (contentType = "image/jpeg") => t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(new Blob([new Uint8Array(16)]));
+    await ctx.db.patch(storageId as unknown as Id<"chatImages">, { contentType } as never);
+    return storageId;
+  });
   const save = (projectId: Id<"projects">, storageId: Id<"_storage">, key = internalKey) =>
     t.mutation(api.projectPictures.saveCover, { internalKey: key, projectId, storageId });
   const blobs = async () => (await t.run((ctx) => ctx.db.system.query("_storage").collect())).map(({ _id }) => _id);
