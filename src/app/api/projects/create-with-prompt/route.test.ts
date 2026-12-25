@@ -30,7 +30,7 @@ import { TANSTACK_START_STARTER } from "@/features/conversations/inngest/tanstac
 import { VITE_REACT_STARTER } from "@/features/conversations/inngest/vite-starter";
 import { getTemplateSeedFiles } from "@/features/templates/seed-files";
 import { readTemplateSource } from "@/features/templates/server/template-source";
-import { STARTER_TEMPLATE_IDS, getStarterTemplate } from "@/features/templates/templates";
+import { EXPO_TEMPLATE, STARTER_TEMPLATE_IDS, getStarterTemplate } from "@/features/templates/templates";
 import { POST } from "./route";
 
 const post = (body: unknown) =>
@@ -126,6 +126,18 @@ describe("POST /api/projects/create-with-prompt", () => {
     expect(mocks.requireModelChoice).not.toHaveBeenCalled();
     expect(mocks.takePromoRun).not.toHaveBeenCalled();
     expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("starts the Expo template from Expo's starter with a run, and refuses it while Expo is off (#345)", async () => {
+    vi.stubEnv("EXPO_ENABLED", undefined);
+    const body = { templateId: EXPO_TEMPLATE.id, prompt: EXPO_TEMPLATE.prompt };
+    expect((await POST(post(body))).status).toBe(400);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+
+    vi.stubEnv("EXPO_ENABLED", "true");
+    expect((await POST(post(body))).status).toBe(200);
+    expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ projectName: "expo-app", source: "template", files: EXPO_STARTER });
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
   });
 
   it("answers 502 when an instant template can't be written", async () => {
