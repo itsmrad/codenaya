@@ -78,15 +78,16 @@ test("an export that fails, is tried again and cancelled", async ({ app }) => {
   await expect(page.getByText("Unable to export", { exact: true })).toHaveCount(0);
   await expect.poll(() => sent("/reset")).toEqual([{ projectId }]);
   await app.refresh();
-  // Retry closes the panel. A phone is then back in the project menu, which has the same button.
+  // Retry closes the panel.
   await expect(create).toHaveCount(0);
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await app.press("Export");
   await page.getByLabel("Repository name").fill("bakery-2");
   await create.click();
   await expect.poll(() => sent("").length).toBe(2);
   expect(sent("")[1]).toMatchObject({ projectId, repoName: "bakery-2" });
   await app.refresh();
   await expect(page.getByText("Exporting to GitHub...")).toBeVisible();
+  await app.look("export-running");
 
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect.poll(() => sent("/cancel")).toEqual([{ projectId }]);

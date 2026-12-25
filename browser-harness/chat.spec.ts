@@ -359,6 +359,7 @@ test("Share, with the row that loads late", async ({ app }) => {
   await app.press("Share");
   await expect(page.getByRole("textbox", { name: "Share link" })).toBeVisible();
   await expect(page.getByText("Your own web address")).toBeVisible();
+  if (app.phone) await expect(page.getByRole("dialog"), "alone, without the menu").toHaveAccessibleName("Share");
   await app.look("share");
 });
 

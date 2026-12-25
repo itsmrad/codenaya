@@ -147,12 +147,11 @@ test.describe("IDE polish", () => {
     await page.keyboard.press("Escape");
     await more.click();
     await sheet.getByRole("button", { name: "Export", exact: true }).click();
-    const zip = page.getByRole("button", { name: "Download ZIP", exact: true });
+    const zip = page.getByRole("dialog", { name: "Export" }).getByRole("button", { name: "Download ZIP", exact: true });
     await expect(zip).toBeVisible();
+    await expect(sheet).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(zip).toBeHidden();
-    await page.keyboard.press("Escape");
-    await expect(sheet).toBeHidden();
     await expect(more).toBeFocused();
   });
 
