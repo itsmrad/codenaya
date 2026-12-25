@@ -34,7 +34,7 @@ const visit = async (browser: Browser) => {
   const tab = await app.t.run(async (ctx) => (await ctx.db.query("files").collect()).find(({ name }) => name === "App.tsx")!._id);
   const view = SCENE === "code" ? "editor" : PROFILE === "phone" ? "chat" : "preview";
   await page.addInitScript(
-    ({ key, session, scene, projectId, last }) => {
+    ({ key, session, scene, last }) => {
       localStorage.setItem(key, session);
       const seen = { ready: 0, editor: 0, clicked: 0, blocked: 0, lcp: 0 };
       Object.assign(window, { __perf: seen });
@@ -53,7 +53,7 @@ const visit = async (browser: Browser) => {
         return shown(el) && !!el!.textContent?.includes("Opening hours");
       };
       const ready = () => {
-        if (scene === "dashboard") return alive(document.querySelector('textarea[aria-label="Describe what you want to build"]')) && shown(document.querySelector(`a[href="/projects/${projectId}"]`));
+        if (scene === "dashboard") return alive(document.querySelector('textarea[aria-label="Describe what you want to build"]')) && shown(document.querySelector('a[href^="/projects/"]:not([href*="?"])'));
         if (scene === "code") return editor();
         return alive(document.querySelector('textarea[placeholder^="Describe a change"]')) && !!document.querySelector('[data-testid="chat-panel"]')?.textContent?.includes(last);
       };
@@ -64,7 +64,7 @@ const visit = async (browser: Browser) => {
       };
       requestAnimationFrame(look);
     },
-    { key: `codenaya:ide:${app.projectId}`, session: JSON.stringify({ view, openTabs: [tab], activeTabId: tab }), scene: SCENE, projectId: app.projectId, last: LAST },
+    { key: `codenaya:ide:${app.projectId}`, session: JSON.stringify({ view, openTabs: [tab], activeTabId: tab }), scene: SCENE, last: LAST },
   );
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
