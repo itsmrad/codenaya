@@ -15,7 +15,7 @@ const client = vi.hoisted(() => ({
   },
 }));
 vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useConvex: () => client }));
-vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
+vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined, useRestoreInfo: () => undefined }));
 vi.mock("../hooks/use-conversations", () => ({ useLiveText: () => undefined }));
 
 let root: Root;

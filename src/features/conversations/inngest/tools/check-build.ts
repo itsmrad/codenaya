@@ -60,6 +60,7 @@ import { errorLabel } from "@/lib/convex-error";
 import { uploadBlob } from "@/lib/upload-blob";
 import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
+import { expoEnabled } from "../expo-starter";
 import { bannedStyles, bannedStylesWarning } from "./banned-styles";
 import { createProofChecks, pointsSchema, proofReport, saveProof } from "./proof-checks";
 import type { DesignKitName } from "../../design-kits";
@@ -116,6 +117,7 @@ const WARM_MIN_TIME_LEFT_MS = STEP_BUDGET_MS + 60_000;
 const GENERATED_PATHS: Partial<Record<Framework, string[]>> = {
   next: [".next", "out", "next-env.d.ts"],
   "tanstack-start": [".output", ".tanstack", ".nitro", ".vinxi"],
+  expo: [".expo"],
 };
 
 const ANSI_ESCAPE = /\u001b\[[\d;]*[A-Za-z]/g;
@@ -539,11 +541,13 @@ const checkInWarmSandbox = async (pool: SandboxPool, preview: WarmPreview, job: 
 /** The framework checkBuild builds a project with, from its paths and package.json; null when it builds none. */
 export const projectFramework = (files: ProjectFile[], paths: Iterable<string>) => {
   const pkg = files.find((file) => file.path === "package.json")?.content;
+  let framework: Framework | null;
   try {
-    return detectFramework(paths, pkg ? JSON.parse(pkg) : null);
+    framework = detectFramework(paths, pkg ? JSON.parse(pkg) : null);
   } catch {
-    return detectFramework(paths); // Invalid package.json: npm install reports it.
+    framework = detectFramework(paths); // Invalid package.json: npm install reports it.
   }
+  return framework === "expo" && !expoEnabled() ? null : framework;
 };
 
 /** A relative path that stays inside the directory it is joined to. */
@@ -697,9 +701,9 @@ export const checkProjectBuild = async ({
     return notBuilt("No build sandbox is configured") + notes;
   }
 
-  // Next and Start builds can OOM-kill the dev server in the preview's 1 GiB sandbox: build them alone.
+  // Next, Start and Expo builds can OOM-kill the dev server in the preview's 1 GiB sandbox: build them alone.
   // Commands of the project's own can be as heavy, and may keep no node_modules at the root to copy.
-  const isHeavy = framework === "next" || framework === "tanstack-start" || setup?.installCommand || setup?.buildCommand;
+  const isHeavy = framework === "next" || framework === "tanstack-start" || framework === "expo" || setup?.installCommand || setup?.buildCommand;
   const warmPreview = isHeavy || steps.length > 0 || points ? undefined : preview;
   if (warmPreview) {
     if (!warmWasSlow(warmPreview.projectId)) {

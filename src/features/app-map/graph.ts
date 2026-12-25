@@ -106,7 +106,7 @@ const foldersThatFit = (root: Folder, limit: number) => {
   }
 };
 
-const byPath = (a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path);
+const byPath = (a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path, "en", { numeric: true });
 
 /** The nodes to show, in order. `opened`: the folders the user opened; their files stay with them in one column. */
 export const visibleNodes = (files: MapFile[], opened: ReadonlySet<string>, limit = NODE_LIMIT): MapNode[] => {

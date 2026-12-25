@@ -771,6 +771,8 @@ export default defineSchema({
     // Lets project-wide reads and cascades use one index range.
     projectId: v.id("projects"),
     content: v.string(),
+    // When the text was last written, by anyone. Unset on rows from before it was recorded.
+    updatedAt: v.optional(v.number()),
   })
     .index("by_file", ["fileId"])
     .index("by_project", ["projectId"]),
@@ -795,9 +797,14 @@ export default defineSchema({
     replacedEndings: v.optional(v.array(v.object({ messageId: v.id("messages"), ending: v.optional(messageEndingValidator) }))),
     // Taken before a bot's run: these have a cap of their own (ADR 0017).
     byBot: v.optional(v.literal(true)),
+    // The project's cover (`projectPictures`) at that moment. They share its blob.
+    picture: v.optional(v.object({ storageId: v.id("_storage"), takenAt: v.number() })),
+    // The second repository the project had then, and its folder (ADR 0022).
+    folderRepo: v.optional(v.object({ path: v.string(), repo: v.string() })),
   })
     .index("by_project", ["projectId"])
-    .index("by_message", ["messageId"]),
+    .index("by_message", ["messageId"])
+    .index("by_picture_storageId", ["picture.storageId"]),
 
   /** One file or folder of a checkpoint. Binary files keep their blob. */
   checkpointFiles: defineTable({

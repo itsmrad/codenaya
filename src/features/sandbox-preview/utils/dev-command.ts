@@ -16,8 +16,14 @@ export const detectFrameworkFromFiles = (
   return detectFramework(files.map((file) => file.path), pkg);
 };
 
+/** The port Expo's dev server gets, its own default. */
+export const EXPO_PORT = 8081;
+const EXPO_DEV_COMMAND = `EXPO_NO_TELEMETRY=1 npx expo start --web --port ${EXPO_PORT}`;
+
 /** E2B needs an external binding; npm requires a separator before script args. */
 export const appendHostFlag = (devCommand: string, framework?: Framework | null): string => {
+  // Expo listens on every interface, and refuses an address as --host. An imported app may have no dev script.
+  if (framework === "expo") return EXPO_DEV_COMMAND;
   if (framework === "next" || /\bnext\s+dev\b/.test(devCommand)) {
     // A stored dev command may still carry the Vite flag after a framework change.
     const command = devCommand.replace(/\s--host(?:=[^\s]+|\s+(?!-)[^\s]+)?(?=\s|$)/g, "").trim();

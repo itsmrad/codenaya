@@ -3,6 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { useChatStore } from "@/features/conversations/store/use-chat-store";
+
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { AppMap } from "./app-map";
 
@@ -15,11 +17,12 @@ vi.mock("@/features/conversations/hooks/use-conversations", () => ({ useActiveRu
 const row = (id: string, name: string, parentId?: string, type = "file") => ({ _id: id, name, parentId, type });
 const running = (...steps: object[]) => ({ steps: steps.map((step, i) => ({ id: `${i}`, kind: "tool", startedAt: 1, ...step })) });
 const onOpenFile = vi.fn();
+const onShowChat = vi.fn();
 let root: Root;
 let host: HTMLElement;
 
 const show = (visible = true) =>
-  act(async () => root.render(createElement(AppMap, { projectId: "p" as Id<"projects">, visible, onOpenFile })));
+  act(async () => root.render(createElement(AppMap, { projectId: "p" as Id<"projects">, visible, onOpenFile, onShowChat })));
 const button = (name: string) => [...host.querySelectorAll("button")].find(({ textContent }) => textContent?.includes(name))!;
 
 beforeEach(() => {
@@ -62,6 +65,22 @@ it("reads the texts when it opens and when a run ends, and never during the run"
   state.run = null;
   await show();
   expect(state.query).toHaveBeenCalledTimes(2);
+});
+
+it("tells where a file came from and goes to that message", async () => {
+  await show();
+  state.query.mockResolvedValue({
+    created: { messageId: "m1", conversationId: "c1", text: "Add an API", shown: true },
+    lastChanged: { messageId: "m2", conversationId: "c2", text: "Make it faster", shown: true },
+    changedSince: true, editsKnown: true, complete: true,
+  });
+  await act(async () => host.querySelector<HTMLElement>('[aria-label="Where api.ts came from"]')!.click());
+  expect(document.body.textContent).toContain("Changed since, by hand or by another action.");
+  const link = [...document.querySelectorAll("button")].find(({ textContent }) => textContent === "Make it faster")!;
+  await act(async () => link.click());
+  expect(onShowChat).toHaveBeenCalled();
+  expect(onOpenFile).not.toHaveBeenCalled();
+  expect(useChatStore.getState()).toMatchObject({ jumpTarget: { conversationId: "c2", messageId: "m2" }, selectedConversations: { p: "c2" } });
 });
 
 it("reads nothing while hidden", async () => {
