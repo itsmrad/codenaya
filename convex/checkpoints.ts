@@ -21,6 +21,7 @@ import { readRun } from "./messageSteps";
 import { deleteFileTree, findSibling, getOwnedFile, MAX_PROJECT_FILES } from "./files";
 import { deleteRows, readBatch, releaseBlobs, releaseStorageIfUnreferenced } from "./projectCascade";
 import { getOwnedProject } from "./projects";
+import { markEntryChanged } from "./showcaseEntry";
 
 /**
  * Checkpoints (#43): the project's files as they were just before an agent
@@ -245,6 +246,7 @@ export async function applyTree(
     .filter(({ file, path }) => types.get(path) !== file.type)
     .map(({ path }) => path);
 
+  let changed = false;
   const kept = new Map<string, Doc<"files">>();
   const paths = new Map(live.map(({ file, path }) => [file._id, path]));
   for (const file of files) {
@@ -255,6 +257,7 @@ export async function applyTree(
     }
     // Reconcile orphaned delete batches too; recreated parents get fresh ids,
     // so queued cleanup of the old subtree cannot touch the restored tree.
+    changed = true;
     await writeFileContent(ctx, file, undefined);
     await ctx.db.delete("files", file._id);
     if (file.storageId) await releaseStorageIfUnreferenced(ctx, file.storageId);
@@ -268,18 +271,21 @@ export async function applyTree(
     const existing = kept.get(row.path);
     if (existing) {
       if (text.get(existing._id) !== row.content) {
+        changed = true;
         await writeFileContent(ctx, existing, row.content);
       }
       if (existing.storageId !== row.storageId) {
         if (await sameBlob(ctx, existing.storageId, row.storageId)) {
           await releaseStorageIfUnreferenced(ctx, row.storageId!);
         } else {
+          changed = true;
           await ctx.db.patch("files", existing._id, { storageId: row.storageId, updatedAt: now });
           if (existing.storageId) await releaseStorageIfUnreferenced(ctx, existing.storageId);
         }
       }
       continue;
     }
+    changed = true;
     const slash = row.path.lastIndexOf("/");
     const fileId = await ctx.db.insert("files", {
       projectId,
@@ -297,6 +303,7 @@ export async function applyTree(
   }
 
   await ctx.db.patch("projects", projectId, { updatedAt: now });
+  if (changed) await markEntryChanged(ctx, projectId);
 }
 
 /** Makes the project's files match the checkpoint in one transaction. */
@@ -497,6 +504,7 @@ export const deleteFileWithUndo = mutation({
     });
     await deleteFileTree(ctx, file);
     await ctx.db.patch("projects", file.projectId, { updatedAt: Date.now() });
+    await markEntryChanged(ctx, file.projectId);
     return undoCheckpointId;
   },
 });
@@ -812,6 +820,7 @@ export const revertFile = mutation({
       }
     }
     await ctx.db.patch("projects", projectId, { updatedAt: now });
+    await markEntryChanged(ctx, projectId);
     return null;
   },
 });

@@ -205,6 +205,7 @@ export const recordRunUsage = mutation({
     // Parts of inputTokens; optional so an older caller still validates.
     cacheReadTokens: v.optional(v.number()),
     cacheWriteTokens: v.optional(v.number()),
+    fullPriceCacheTokens: v.optional(v.number()),
     costUsd: v.number(),
   },
   returns: v.null(),
@@ -232,11 +233,14 @@ export const recordRunUsage = mutation({
 });
 
 type Totals = TokenUsage & { costUsd: number };
+/** Left out at 0, as on every Claude run. */
+const cachedAtFullPrice = (tokens: number) => (tokens > 0 ? { fullPriceCacheTokens: tokens } : {});
 const sumTotals = (a: Totals, b: Totals): Totals => ({
   inputTokens: a.inputTokens + b.inputTokens,
   outputTokens: a.outputTokens + b.outputTokens,
   cacheReadTokens: (a.cacheReadTokens ?? 0) + (b.cacheReadTokens ?? 0),
   cacheWriteTokens: (a.cacheWriteTokens ?? 0) + (b.cacheWriteTokens ?? 0),
+  ...cachedAtFullPrice((a.fullPriceCacheTokens ?? 0) + (b.fullPriceCacheTokens ?? 0)),
   costUsd: a.costUsd + b.costUsd,
 });
 
@@ -279,6 +283,7 @@ async function addRunUsage(
         outputTokens: Math.max(row.outputTokens, totals.outputTokens),
         cacheReadTokens: Math.max(row.cacheReadTokens ?? 0, totals.cacheReadTokens ?? 0),
         cacheWriteTokens: Math.max(row.cacheWriteTokens ?? 0, totals.cacheWriteTokens ?? 0),
+        ...cachedAtFullPrice(Math.max(row.fullPriceCacheTokens ?? 0, totals.fullPriceCacheTokens ?? 0)),
         costUsd: Math.max(row.costUsd, totals.costUsd),
       }
     : totals;

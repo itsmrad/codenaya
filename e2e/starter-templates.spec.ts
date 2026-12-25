@@ -69,7 +69,8 @@ test.describe("starter templates on the dashboard", () => {
 
     await section.getByRole("button", { name: "Use the Landing page template" }).click();
 
-    await expect(page).toHaveURL(/\/projects\/[a-z0-9]+$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/projects\/[a-z0-9]+\?view=preview$/, { timeout: 30_000 });
+    await expect(page.getByRole("tab", { name: "Preview", exact: true })).toHaveAttribute("aria-selected", "true");
     const projectId = new URL(page.url()).pathname.split("/").pop() as Id<"projects">;
     try {
       const explorer = await openExplorer(page);
@@ -103,7 +104,8 @@ test.describe("starter templates on the dashboard", () => {
 
     await page.goto("/");
 
-    await expect(page).toHaveURL(/\/projects\/[a-z0-9]+$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/projects\/[a-z0-9]+\?view=preview$/, { timeout: 30_000 });
+    await expect(page.getByRole("tab", { name: "Preview", exact: true })).toHaveAttribute("aria-selected", "true");
     const projectId = new URL(page.url()).pathname.split("/").pop() as Id<"projects">;
     try {
       const explorer = await openExplorer(page);

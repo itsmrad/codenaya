@@ -9,7 +9,11 @@ The real pages of the app in Chromium, WebKit and Firefox, without a backend, a 
   rows in, opens the page, and what the user does in the browser changes those rows.
 - `/api/*` and other hosts are answered by the test, never by a network.
 
-CI runs it on its own (`.github/workflows/browser-harness.yml`) when a pull request changes this folder, or on
-a push to a branch that starts with `browser-harness/`. The screenshots are the run's artifact.
+`journeys/` holds what a user must always be able to do. CI runs those on every pull request, in Chromium on a wide
+screen and a phone (`.github/workflows/ci.yml`).
+
+CI runs everything, in all browsers, on its own (`.github/workflows/browser-harness.yml`) when a pull request
+changes this folder, or on a push to a branch that starts with `browser-harness/`. The screenshots are the run's
+artifact.
 
 By hand: `npx next build browser-harness`, then `npx playwright test -c browser-harness`.

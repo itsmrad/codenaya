@@ -211,7 +211,7 @@ export const PromptComposer = ({
     if (await onSubmit(message.text, mode, initialFramework, stylable ? designKit : undefined)) {
       setInput("");
       setDesignKit(undefined);
-    } else if (message.files.length) {
+    } else if (message.files?.length) {
       // PromptInput drops the files of a submit that ends well.
       throw new Error("Not started");
     }

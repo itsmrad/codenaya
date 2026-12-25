@@ -15,6 +15,7 @@ const page = vi.hoisted(() => ({ createProject: vi.fn(async () => true), push: v
 vi.mock("sonner", () => ({ toast: { info: page.info, error: page.error, dismiss: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: page.push }) }));
 vi.mock("../hooks/use-projects", () => ({ useProjects: () => [], useArchivedProjects: () => [] }));
+vi.mock("../hooks/use-start-pictures", () => ({ useStartPictures: () => undefined }));
 vi.mock("../hooks/use-dashboard-tab", () => ({ useDashboardTab: () => ["projects", vi.fn()] }));
 vi.mock("../hooks/use-create-project-from-prompt", () => ({
   useCreateProjectFromPrompt: () => ({ createProject: page.createProject, isSubmitting: false }),

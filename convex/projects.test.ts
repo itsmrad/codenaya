@@ -26,6 +26,7 @@ const PROJECT_TABLES = [
   "runText",
   "runReports",
   "openModelCalls",
+  "sketches",
   "runQuestions",
   "projectEnvVars",
   "skills",
@@ -103,6 +104,7 @@ async function seedProject(t: T, ownerId: string, extraFiles = 0) {
       messageId, projectId, source: "platform", inputTokens: 1, cacheReadTokens: 0, inputUsd: 0, outputUsdPerMTok: 1, startedAt: now,
       before: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
     });
+    await ctx.db.insert("sketches", { projectId, ownerId });
     await ctx.db.insert("runQuestions", {
       projectId, conversationId, messageId, ownerId, invocationId: "call_1", question: "Which colour?",
       options: [{ id: "blue", label: "Blue" }], status: "pending", expiresAt: now,
@@ -844,6 +846,23 @@ describe("credit limit for one run", () => {
     expect((await alice.query(api.projects.getById, { id: copy })).runCreditLimit).toBe(50);
 
     await alice.mutation(api.projects.setRunCreditLimit, { id });
+    expect(await saved()).toBeUndefined();
+  });
+});
+
+describe("proving a run's work", () => {
+  test("is off until the owner turns it on, and only the owner can", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId: id } = await seedProject(t, ALICE);
+    const saved = async () => (await alice.query(api.projects.getById, { id })).proof;
+    expect(await saved()).toBeUndefined();
+
+    await alice.mutation(api.projects.setProof, { id, proof: true });
+    await expect(bob.mutation(api.projects.setProof, { id, proof: false })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.mutation(api.projects.setProof, { id, proof: false })).rejects.toThrow(/Unauthorized/);
+    expect(await saved()).toBe(true);
+
+    await alice.mutation(api.projects.setProof, { id, proof: false });
     expect(await saved()).toBeUndefined();
   });
 });

@@ -190,6 +190,20 @@ The same mechanism serves any catalog provider without dynamic registration. Giv
 the entry `preRegisteredClient: { clientIdEnv, clientSecretEnv }` (variable names
 only) and, if its authorization server is cross-site, `trustedAuthorizationServerOrigins`.
 
+## How Codenaya names itself to a provider
+
+With `OAUTH_CLIENT_METADATA=true` (off by default), an authorization server that
+advertises `client_id_metadata_document_supported: true` gets the address of our
+client metadata document as the client ID, and no client is registered with it: `/api/integrations/oauth/client-metadata`, on the host of
+`INTEGRATIONS_REDIRECT_URI`. The document exists in the Vercel production environment
+over https only. Preview deployments, local development and every other server keep
+dynamic client registration.
+
+The document is served whether or not the variable is set, so look at it first, then
+set the variable, redeploy and try one service. If a service refuses it, unset the
+variable and redeploy: new sign-ins register a client again, and connections made with
+the document keep refreshing with it.
+
 ## Client-access prerequisites (Figma, Slack, Square)
 
 These three hosted servers admit only clients the vendor has approved. They are
@@ -334,6 +348,12 @@ All tools remain approval-gated, including tools advertising read-only hints; no
 Google Maps, Perplexity, Brevo, Better Stack, CircleCI, Kagi, Jina AI, You.com, Pulumi, Supermetrics, ReadMe, Reka, Precip and Cleanvoice use API keys. Each catalog entry supplies the documented header and prefix; paste the key alone. Google Maps uses `X-Goog-Api-Key`, Reka uses `X-Reka-API-Key`, Cleanvoice uses `X-API-Key`, and the others use `Authorization: Bearer <key>`. Kit Docs, Mintlify Docs and Pulumi Brand use no authentication and are separate reference servers.
 
 Unauthenticated initialize matched the documented open handshake or authentication challenge for all 17 endpoints on 2026-11-16. No credentials, sign-in or tool calls were used. All tools remain approval-gated, including tools advertising read-only hints; account permissions, plans and usage charges apply. Open initialization does not establish free or unauthenticated tool access.
+
+## Hosted browsers
+
+Browser Use takes an API key as `Authorization: Bearer <key>` at `https://api.browser-use.com/v3/mcp`. Its documentation calls this server legacy (V3) and names no hosted successor. All seven documented tools, and any new one, require approval. Read from the documentation on 2026-12-25; no connection was made.
+
+Browserbase is left out: its documentation only shows the key as part of the server address, and an address is not a place for a secret.
 
 ## Batch B vendor-hosted OAuth providers
 

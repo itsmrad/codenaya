@@ -95,3 +95,4 @@ fal.svg: original initial monogram (not vendor logo), CC0 1.0 Universal: https:/
 replicate.svg: Simple Icons (https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/replicate.svg), CC0 1.0 Universal.
 mapbox.svg: Simple Icons (https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/mapbox.svg), CC0 1.0 Universal.
 mux.svg: original initial monogram (not vendor logo), CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+browser-use.svg: original initial monogram (not vendor logo), CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/

@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type AgentStep, BUILD_VERIFIED, FIRST_STEP_HINT_MS, SLOW_RUN_MS, turnHeartbeat } from "../agent-steps";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { AgentRun, AgentRunLog } from "./agent-run";
+import { ProofPointList } from "./proof-point-list";
 import { RunTodoList } from "./run-todo-list";
 
 // The run diff loads from Convex; the header under test doesn't need it.
@@ -275,5 +277,56 @@ describe("the task checklist (#257)", () => {
     const html = header(steps, { status: "cancelled", todos });
     expect(html).not.toContain("Step 2 of 3");
     expect(renderToStaticMarkup(createElement(RunTodoList, { todos, live: false }))).toMatch(/Not finished: <\/span>(<!-- -->)?Add the form/);
+  });
+});
+
+describe("what a run has to prove (#348)", () => {
+  const proofPoints = [
+    { text: "The form asks for a name", status: "verified" as const },
+    { text: "Sending it shows a thank you", status: "unchecked" as const },
+  ];
+
+  it("stands in the checklist's place, so there is one list", () => {
+    const html = header([], { status: "processing", todos: [{ title: "Add the form", status: "pending" as const }], proofPoints });
+    expect(html).toContain('aria-label="What this run should prove"');
+    expect(html).not.toContain('aria-label="Tasks"');
+    expect(html).toContain("Verified");
+    expect(html).not.toContain("Not checked");
+  });
+
+  it("says after the run what was not checked", () => {
+    expect(renderToStaticMarkup(createElement(ProofPointList, { points: proofPoints, live: false }))).toContain("Not checked");
+  });
+
+  const failed = { text: "Sending it shows a thank you", status: "failed" as const, note: "The text did not come up.", steps: ['Click "<b>Send</b>"'], changed: true as const };
+  const receipt = (extra: object = {}) => header([], { status: "completed", projectId: "p1" as Id<"projects">, proofPoints: [proofPoints[0], failed], proofPictureUrls: [null, "https://pictures.example/1"], ...extra });
+
+  it("keeps the receipt in view after the run, with its steps as text, its picture and who chose the steps", () => {
+    const html = receipt();
+    expect(html).toContain('aria-label="What this run proved"');
+    expect(html).toContain("Click &quot;&lt;b&gt;Send&lt;/b&gt;&quot;");
+    expect(html).toContain("The agent changed these steps after the first try.");
+    expect(html).toContain('src="https://pictures.example/1"');
+    expect(html).toContain("The agent chose the steps.");
+  });
+
+  it("says when a picture goes, and when it is gone", () => {
+    expect(receipt()).toMatch(/This picture goes once (<!-- -->)?10(<!-- -->)? newer runs/);
+    const gone = receipt({ proofPoints: [{ ...failed, pictureGone: true as const }], proofPictureUrls: [null] });
+    expect(gone).toContain("The picture is gone.");
+    expect(gone).not.toContain("<img");
+  });
+
+  it("says of a run stopped halfway that nothing was tried", () => {
+    const html = receipt({ status: "cancelled", proofPoints: [proofPoints[1]], proofPictureUrls: undefined, proofTried: false });
+    expect(html).toContain("Not checked");
+    expect(html).toContain("This run ended before its points were tried in the app.");
+    expect(html).not.toContain("The agent chose the steps.");
+  });
+
+  it("offers to fix only a failed point, and only where the chat can be written in", () => {
+    expect(receipt({ canFixPoints: true }).match(/Fix this one: /g)).toHaveLength(1);
+    expect(receipt({ canFixPoints: true })).toContain('aria-label="Fix this one: Sending it shows a thank you"');
+    expect(receipt()).not.toContain("Fix this one");
   });
 });
