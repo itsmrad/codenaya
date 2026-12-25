@@ -160,9 +160,14 @@ export async function createCheckpoint(
 
   const { files: rows, text } = current ?? (await projectTree(ctx, args.projectId));
   const files = withPaths(rows);
+  const project = await ctx.db.get("projects", args.projectId);
+  // Counted on the project, so the number of a deleted checkpoint is never used again.
+  const version = (project?.lastVersion ?? 0) + 1;
+  await ctx.db.patch("projects", args.projectId, { lastVersion: version });
   const checkpointId = await ctx.db.insert("checkpoints", {
     projectId: args.projectId,
     messageId: args.messageId,
+    version,
     label: args.label.trim().slice(0, MAX_LABEL_LENGTH),
     fileCount: files.filter(({ file }) => file.type === "file").length,
     ...(args.byBot ? { byBot: true as const } : {}),
@@ -186,7 +191,6 @@ export async function createCheckpoint(
     // Every snapshot prunes, so at most one is over its cap, two when the
     // previous snapshot kept a checkpoint past it.
     .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT + 2);
-  const project = await ctx.db.get("projects", args.projectId);
   for (const checkpoint of [
     ...stale.filter(({ byBot }) => !byBot).slice(MAX_CHECKPOINTS_PER_PROJECT),
     ...stale.filter(({ byBot }) => byBot).slice(MAX_BOT_CHECKPOINTS_PER_PROJECT),
@@ -390,12 +394,13 @@ export const list = query({
       .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
       .order("desc")
       .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT);
-    return checkpoints.map(({ _id, _creationTime, messageId, label, fileCount }) => ({
+    return checkpoints.map(({ _id, _creationTime, messageId, label, fileCount, version }) => ({
       _id,
       _creationTime,
       messageId,
       label,
       fileCount,
+      version,
     }));
   },
 });

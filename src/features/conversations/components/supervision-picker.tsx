@@ -16,7 +16,7 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { TOOL_BUTTON } from "./composer-attachments";
+import { TOOL_BUTTON } from "./composer-attach-button";
 
 /** The project's `askBefore`; "never" stands for its absence. */
 type Choice = "never" | "deletes" | "changes";

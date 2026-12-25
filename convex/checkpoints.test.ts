@@ -396,6 +396,22 @@ describe("checkpoints", () => {
     expect(orphans).toEqual([]);
   });
 
+  test("counts up within a project, and never uses the number of a deleted one again", async () => {
+    vi.useFakeTimers();
+    const { t, alice } = setup();
+    const { projectId, conversationId } = await seedProject(t);
+    // From before numbers: it stays without one.
+    await t.run((ctx) => ctx.db.insert("checkpoints", { projectId, label: "old", fileCount: 0 }));
+    await snapshot(t, projectId, await addRun(t, projectId, conversationId), "first");
+    const second = await snapshot(t, projectId, await addRun(t, projectId, conversationId), "second");
+    const versions = async () => (await alice.query(api.checkpoints.list, { projectId })).map(({ version }) => version);
+    expect(await versions()).toEqual([2, 1, undefined]);
+
+    await t.run((ctx) => ctx.db.delete("checkpoints", second));
+    await snapshot(t, projectId, await addRun(t, projectId, conversationId), "third");
+    expect(await versions()).toEqual([3, 1, undefined]);
+  });
+
   test("only the owner can list or restore", async () => {
     const { t, bob } = setup();
     const { projectId, conversationId } = await seedProject(t);
