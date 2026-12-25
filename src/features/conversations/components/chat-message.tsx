@@ -279,6 +279,9 @@ interface AssistantMessageProps {
   onRestore?: () => void;
   /** The checkpoint taken before this run; null once pruned (#225). */
   checkpointId?: Id<"checkpoints"> | null;
+  /** That checkpoint's number in Version history; older ones have none. */
+  version?: number;
+  onOpenHistory?: () => void;
   /** An agent run is in progress, so files can't be reverted. */
   revertDisabled?: boolean;
   /** A plan-mode reply (#120): sends the plan, as is or edited (#527), as the next build message. */
@@ -310,6 +313,8 @@ export const AssistantMessage = ({
   onDiagnose,
   onSuggestion,
   checkpointId,
+  version,
+  onOpenHistory,
   revertDisabled,
 }: AssistantMessageProps) => {
   const message = useLiveReply(saved) ?? saved;
@@ -365,6 +370,17 @@ export const AssistantMessage = ({
     </MessageAction>
   );
   const forkAction = checkpointId && <ForkCheckpointButton checkpointId={checkpointId} iconClassName={MESSAGE_ACTION} />;
+
+  const versionAction = version !== undefined && onOpenHistory && (
+    <MessageAction
+      label={`Version ${version}, from before this run. Open version history`}
+      tooltip="The files from before this run"
+      onClick={onOpenHistory}
+      className={cn(MESSAGE_ACTION, "w-auto px-1.5 text-xs tabular-nums max-md:w-auto max-md:min-w-10")}
+    >
+      v{version}
+    </MessageAction>
+  );
 
   const rerunAction = isLast && onRerun && (
     <MessageAction
@@ -442,6 +458,7 @@ export const AssistantMessage = ({
           {rerunAction}
           {restoreAction}
           {forkAction}
+          {versionAction}
         </MessageActions>
       )}
       {!run && outcome}
@@ -555,6 +572,7 @@ export const AssistantMessage = ({
             {/* The stuck card offers it already. */}
             {!message.stuck && restoreAction}
             {forkAction}
+            {versionAction}
           </MessageActions>
           {/* Only under the latest build reply; a plan has "Build this plan". */}
           {isLast && onSuggestion && message.mode !== "plan" && !message.stuck && message.suggestions?.length ? (

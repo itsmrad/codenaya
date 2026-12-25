@@ -156,6 +156,7 @@ export const CheckpointHistoryDialog = ({
                   {checkpoint.label || "Agent run"}
                 </p>
                 <p className="text-xs text-muted-foreground">
+                  {checkpoint.version !== undefined && `v${checkpoint.version} · `}
                   {formatDistanceToNow(checkpoint._creationTime, { addSuffix: true })}
                   {" · "}
                   {checkpoint.fileCount} {checkpoint.fileCount === 1 ? "file" : "files"}
