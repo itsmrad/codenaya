@@ -5,6 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
+import { expirePausedPreviews } from "./pausedPreviews";
 import { getOwnedProject } from "./projects";
 import schema from "./schema";
 
@@ -61,6 +62,7 @@ export async function bumpEnvGeneration(ctx: MutationCtx, projectId: Id<"project
   for (const handle of await liveHandles(ctx, projectId)) {
     await ctx.db.patch("runtimeHandles", handle._id, { state: "stale" });
   }
+  await expirePausedPreviews(ctx, projectId);
 }
 
 const envVarDoc = v.object({

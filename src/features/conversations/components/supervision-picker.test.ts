@@ -6,10 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { SupervisionPicker } from "./supervision-picker";
 
-const state = vi.hoisted(() => ({ project: undefined as { askBefore?: string } | undefined, set: vi.fn(), error: vi.fn() }));
+const state = vi.hoisted(() => ({ project: undefined as { askBefore?: string; proof?: true } | undefined, set: vi.fn(), prove: vi.fn(), error: vi.fn() }));
 vi.mock("@/features/projects/hooks/use-projects", () => ({
   useProject: () => state.project,
   useSetAskBefore: () => state.set,
+  useSetProof: () => state.prove,
 }));
 vi.mock("sonner", () => ({ toast: { error: state.error } }));
 
@@ -17,7 +18,7 @@ let root: Root;
 let host: HTMLElement;
 const trigger = () => host.querySelector("button")!;
 const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
-const render = async (project?: { askBefore?: string }) => {
+const render = async (project?: { askBefore?: string; proof?: true }) => {
   state.project = project;
   await act(async () => root.render(createElement(SupervisionPicker, { projectId: "p1" as Id<"projects"> })));
 };
@@ -67,4 +68,17 @@ it("says when the choice could not be saved", async () => {
   await open();
   await act(async () => items()[1].click());
   expect(state.error).toHaveBeenCalledOnce();
+});
+
+it("turns proving on and off, and says that it uses more credits", async () => {
+  state.prove.mockReset().mockResolvedValue(null);
+  const box = () => document.querySelector<HTMLElement>("[role=menuitemcheckbox]")!;
+  await render({});
+  await open();
+  expect(box().getAttribute("aria-checked")).toBe("false");
+  expect(box().textContent).toContain("Uses more credits");
+  await act(async () => box().click());
+  expect(state.prove).toHaveBeenCalledWith({ id: "p1", proof: true });
+  await render({ proof: true });
+  expect(trigger().getAttribute("aria-label")).toBe("Unsupervised, proves its work");
 });

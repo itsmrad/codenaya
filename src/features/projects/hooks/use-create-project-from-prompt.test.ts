@@ -122,6 +122,14 @@ describe("createProject failure contract and submission lock", () => {
     expect(mocks.post).toHaveBeenCalledTimes(2);
   });
 
+  it("opens a finished template on its preview, and anything else as before", async () => {
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog", "blog")).toBe(true);
+    expect(mocks.push).toHaveBeenLastCalledWith("/projects/project-1?view=preview");
+    expect(await createProject("A blog")).toBe(true);
+    expect(mocks.push).toHaveBeenLastCalledWith("/projects/project-1");
+  });
+
   it("returns false on setup cancellation and permits retry", async () => {
     mocks.ask.mockResolvedValueOnce(undefined);
     const { createProject } = useCreateProjectFromPrompt();
@@ -142,6 +150,26 @@ describe("createProject failure contract and submission lock", () => {
     expect(await createProject("A blog")).toBe(false);
     expect(mocks.toast.error).toHaveBeenCalledWith(message);
     expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  const answer = (status: number, body: object, headers?: HeadersInit) => new HTTPError(
+    new Response(JSON.stringify(body), { status, headers }),
+    new Request("https://example.test"),
+    {} as never,
+  );
+  it.each([
+    ["too many in a minute", answer(429, { error: "Too many requests. Try again in 42 second(s)." }, { "Retry-After": "42" }), /in 42 seconds/],
+    ["a prompt over the limit", answer(400, { error: "Invalid request", details: { prompt: ["Too big"] } }), /too long.*50,000/],
+    ["a session that ended", answer(401, { error: "Unauthorized" }), /signed out/],
+    // The server may have made it: doing it again makes a second project.
+    ["no answer", new TypeError("Failed to fetch"), /may already be there/],
+    ["a gateway that gave up", answer(504, {}), /may already be there/],
+    ["a server error", answer(500, {}), /^Unable to create project$/],
+  ])("says what to do after %s", async (_, error, words) => {
+    mocks.post.mockReturnValueOnce({ json: async () => { throw error; } });
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog")).toBe(false);
+    expect(mocks.toast.error).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words));
   });
 
   it("counts dispatch failure with an existing project as success", async () => {

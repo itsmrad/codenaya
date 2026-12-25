@@ -52,7 +52,13 @@ describe("usageOfResponse", () => {
       inputTokens: 10_000,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      fullPriceCacheTokens: 8_000,
     });
+  });
+
+  it("charges another model's cached input like any other", () => {
+    const pricing = { mode: "split" as const, inputUsdPerMTok: 1, outputUsdPerMTok: 5 };
+    expect(costUsd(pricing, { inputTokens: 1_000_000, outputTokens: 0, fullPriceCacheTokens: 800_000 })).toBe(1);
   });
 
   it("is zero for a response without usage or with junk in it", () => {

@@ -13,6 +13,20 @@ export const todoValidator = v.object({
   status: v.union(v.literal("pending"), v.literal("in_progress"), v.literal("done")),
 });
 
+/** One thing a run has to prove (#348). Bounded: see proof-points.ts. */
+export const proofPointValidator = v.object({
+  text: v.string(),
+  status: v.union(v.literal("unchecked"), v.literal("verified"), v.literal("failed")),
+  // Why it is not verified, in Codenaya's words.
+  note: v.optional(v.string()),
+  // What was done in the app to check it, one line each, as the agent chose it.
+  steps: v.optional(v.array(v.string())),
+  // The steps are not the ones it was first checked with.
+  changed: v.optional(v.literal(true)),
+  // The app after the last step. Also has a `chatImages` row; gone after a while.
+  pictureId: v.optional(v.id("_storage")),
+});
+
 /**
  * One row of an agent run, recorded for display only (the chat panel's
  * "Worked for Xs" block). `targets` are human-readable paths, URLs or env keys,
@@ -231,6 +245,7 @@ export const openModelCallValidator = v.object({
     outputTokens: v.number(),
     cacheReadTokens: v.number(),
     cacheWriteTokens: v.number(),
+    fullPriceCacheTokens: v.optional(v.number()),
     costUsd: v.number(),
   }),
 });
@@ -659,6 +674,8 @@ export default defineSchema({
     // The most credits one run may use, set by the owner. Absent: all they have left.
     runCreditLimit: v.optional(v.number()),
     thinkingEffort: v.optional(thinkingEffortValidator),
+    // Whether a run lists what it has to prove and checks it (#348). Uses more credits.
+    proof: v.optional(v.literal(true)),
     // Absent means the owner's default connection, then Codenaya's account.
     // May outlive its connection; `sandboxConnections.resolve` reports that.
     sandboxChoice: v.optional(sandboxChoiceValidator),
@@ -819,6 +836,10 @@ export default defineSchema({
     steps: v.optional(v.array(messageStepValidator)),
     // Assistant messages only: the run's task checklist. Bounded: see run-todos.ts.
     todos: v.optional(v.array(todoValidator)),
+    // Assistant messages only: what the run has to prove, in place of `todos` (#348).
+    proofPoints: v.optional(v.array(proofPointValidator)),
+    // When they were last checked: a file written after that check makes it worth nothing.
+    proofCheckedAt: v.optional(v.number()),
     // When the run stopped (completed or cancelled), for "Worked for Xs".
     completedAt: v.optional(v.number()),
     // Assistant messages only: the model the run used.
@@ -1233,9 +1254,12 @@ export default defineSchema({
     storageId: v.id("_storage"),
     projectId: v.id("projects"),
     ownerId: v.string(),
+    // The reply whose points this picture proves. Only the newest of those are kept.
+    proofOf: v.optional(v.id("messages")),
   })
     .index("by_storageId", ["storageId"])
-    .index("by_projectId", ["projectId"]),
+    .index("by_projectId", ["projectId"])
+    .index("by_projectId_and_proofOf", ["projectId", "proofOf"]),
 
   // ─── Showcase ───
   showcaseProjects: defineTable({
@@ -1272,6 +1296,11 @@ export default defineSchema({
     secretScanAcknowledged: v.optional(
       v.object({ at: v.number(), findings: v.union(v.number(), v.null()) }),
     ),
+    /**
+     * When the project's files first changed after the entry was published or
+     * last updated; absent when they didn't. Private to the owner.
+     */
+    filesChangedAt: v.optional(v.number()),
     publishedAt: v.number(),
     updatedAt: v.number(),
   })
@@ -1830,6 +1859,8 @@ export default defineSchema({
     /** Parts of inputTokens served from and written to the prompt cache; absent on older rows. */
     cacheReadTokens: v.optional(v.number()),
     cacheWriteTokens: v.optional(v.number()),
+    /** The part of inputTokens another model's provider read from its cache, charged at the full input price. Absent when 0. */
+    fullPriceCacheTokens: v.optional(v.number()),
     costUsd: v.number(),
     /** The chat title's part of the totals above. The run doesn't know it: its own totals never hold it. */
     title: v.optional(v.object({
@@ -1837,6 +1868,7 @@ export default defineSchema({
       outputTokens: v.number(),
       cacheReadTokens: v.optional(v.number()),
       cacheWriteTokens: v.optional(v.number()),
+      fullPriceCacheTokens: v.optional(v.number()),
       costUsd: v.number(),
     })),
     credits: v.number(),
@@ -1996,6 +2028,23 @@ export default defineSchema({
     .index("by_sandboxId_and_state", ["sandboxId", "state"])
     .index("by_state", ["state"])
     .index("by_state_and_triedAt", ["state", "triedAt"]),
+
+  /** Previews kept paused for their owner's next visit (convex/pausedPreviews.ts). */
+  pausedPreviews: defineTable({
+    ownerId: v.string(),
+    projectId: v.id("projects"),
+    // Public sandbox id (`provider:id`).
+    sandboxId: v.string(),
+    // The boot that last had it; only that one's leave may pause it.
+    bootId: v.string(),
+    state: v.union(v.literal("pausing"), v.literal("paused"), v.literal("awake")),
+    // From here on it is out of use and to be killed.
+    killAt: v.number(),
+  })
+    .index("by_sandboxId", ["sandboxId"])
+    .index("by_ownerId_and_killAt", ["ownerId", "killAt"])
+    .index("by_projectId_and_killAt", ["projectId", "killAt"])
+    .index("by_state_and_killAt", ["state", "killAt"]),
 
   /**
    * Values redacted from MCP tool results, held so the agent can store one as an
