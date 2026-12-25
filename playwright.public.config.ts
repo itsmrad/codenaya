@@ -23,8 +23,10 @@ export default defineConfig({
     /signed in|after sign-in|after signing in|signed-in home|missing project|on the dashboard|settings|showcase detail page/,
     // Need Clerk's own form, which comes from Clerk's servers.
     /branded sign-in page|landing links open|sign-in page$/,
-    // Needs published projects.
-    /shares its last row's bottom edge/,
+    // The header offers "Sign in" outside the landing page once Clerk has answered.
+    /every public route shares the header/,
+    // Need the model list or published projects, which come from Convex.
+    /hero composer controls fit|model picked signed out|shares its last row's bottom edge/,
   ],
   workers: process.env.CI ? 4 : 2,
   retries: 0,
