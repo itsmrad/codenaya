@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, ChevronDown } from "lucide-react";
@@ -14,6 +14,8 @@ import { setModel, useStoredAgentModel } from "@/features/conversations/hooks/us
 import { MenuHeader } from "@/components/menu-chrome";
 import { VendorIcon } from "@/components/vendor-icon";
 import { cn } from "@/lib/utils";
+
+import { useDismiss } from "./use-dismiss";
 
 const ENV_CATALOG = envCatalog(platformProviderId());
 
@@ -41,20 +43,7 @@ export const LandingModelPicker = ({ restrictFree = false }: { restrictFree?: bo
     models.find((model) => model.id === catalog.defaultModelId) ??
     models[0];
 
-  // Close on an outside click or Escape.
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  useDismiss(open, ref, () => setOpen(false));
 
   // Holds the chip's place while the catalog loads, so the row does not jump.
   if (saved === undefined) return <div className="flex-1" />;

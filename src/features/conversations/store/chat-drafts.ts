@@ -10,7 +10,9 @@ import {
   elementLabel,
   selectedElementSchema,
 } from "../selected-elements";
-import { CHAT_DRAFT_KEY_PREFIX, onClearChatDrafts, storedChatDraftKeys } from "./clear-chat-drafts";
+import { PENDING_START_MAX_AGE } from "@/lib/pending-intent";
+
+import { CHAT_DRAFT_KEY_PREFIX, START_DRAFT_KEY, onClearChatDrafts, storedChatDraftKeys } from "./clear-chat-drafts";
 
 /**
  * What the chat composer holds before it is sent, one draft per project and
@@ -46,6 +48,8 @@ export const EMPTY_DRAFT: ChatDraft = { text: "", contexts: [], elements: [], im
 export { CHAT_DRAFT_KEY_PREFIX };
 const KEY_PREFIX = CHAT_DRAFT_KEY_PREFIX;
 export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** Pictures of a first prompt go with the prompt, which a sign-in keeps for an hour. */
+const maxAge = (key: string) => (key === START_DRAFT_KEY ? PENDING_START_MAX_AGE : DRAFT_MAX_AGE_MS);
 
 /** `null`: the project has no conversation yet (or its list is still loading). */
 export const chatDraftKey = (projectId: string, conversationId: string | null) =>
@@ -83,13 +87,13 @@ const storedDraftSchema = z.object({
 
 const joinText = (...parts: string[]) => parts.filter(Boolean).join("\n");
 
-const parseStored = (raw: string | null): ChatDraft => {
+const parseStored = (key: string, raw: string | null): ChatDraft => {
   if (!raw) return EMPTY_DRAFT;
   try {
     const parsed = storedDraftSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return EMPTY_DRAFT;
     const { savedAt, followUp, imageCount, ...draft } = parsed.data;
-    if (savedAt !== undefined && Date.now() - savedAt > DRAFT_MAX_AGE_MS) return EMPTY_DRAFT;
+    if (savedAt !== undefined && Date.now() - savedAt > maxAge(key)) return EMPTY_DRAFT;
     const lost = Array.from({ length: imageCount }, (_, index) => `lost-${index}`);
     return { ...draft, imageIds: [...draft.imageIds, ...lost], text: joinText(draft.text, followUp?.text ?? "") } as ChatDraft;
   } catch {
@@ -119,7 +123,7 @@ export const readChatDraft = (key: string): ChatDraft => {
   if (!draft) {
     try {
       const raw = localStorage.getItem(key);
-      draft = parseStored(raw);
+      draft = parseStored(key, raw);
       if (raw && draft === EMPTY_DRAFT) localStorage.removeItem(key);
     } catch {
       draft = EMPTY_DRAFT;
@@ -131,7 +135,7 @@ export const readChatDraft = (key: string): ChatDraft => {
 
 /** The pictures of every saved draft, also of chats that are not open. */
 export const savedDraftImageIds = () =>
-  new Set(storedChatDraftKeys().flatMap((key) => parseStored(localStorage.getItem(key)).imageIds));
+  new Set(storedChatDraftKeys().flatMap((key) => parseStored(key, localStorage.getItem(key)).imageIds));
 
 // shortcut: written on every change, with no debounce to lose or flush; debounce it if
 // very large code selections ever make typing lag.
