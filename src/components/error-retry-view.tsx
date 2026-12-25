@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { Glyph } from "@/components/glyph/glyph";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -15,21 +16,27 @@ interface ErrorRetryViewProps {
 export const ErrorRetryView = ({ retry, description, className }: ErrorRetryViewProps) => (
   <div
     className={cn(
-      "flex h-screen w-full flex-col items-center justify-center gap-4 bg-background px-4 text-center",
+      "flex h-screen w-full flex-col items-center justify-center gap-6 bg-background px-6 text-center",
       className,
     )}
   >
-    <div className="space-y-2">
-      <h1 className="text-xl font-semibold text-foreground">Something went wrong</h1>
-      <p className="max-w-md text-sm text-muted-foreground">{description}</p>
+    <Glyph name="failed" size={40} />
+    <div className="space-y-3">
+      <h1 className="text-4xl font-semibold tracking-[-0.04em] text-foreground md:text-5xl">
+        Something went wrong
+      </h1>
+      <p className="mx-auto max-w-lg text-balance text-[17px] leading-relaxed text-foreground">{description}</p>
     </div>
-    <div className="flex items-center gap-2">
-      <Button onClick={() => retry()} size="sm">
+    <div className="flex flex-col items-center gap-3">
+      <Button onClick={() => retry()} size="lg" className="h-11 px-7">
         Try again
       </Button>
-      <Button asChild size="sm" variant="outline">
-        <Link href="/">Back to home</Link>
-      </Button>
+      <Link
+        href="/"
+        className="text-[16px] font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      >
+        Back to home
+      </Link>
     </div>
   </div>
 );
