@@ -5,6 +5,9 @@ import { AUTO_MODEL, autoRouteModel } from "../auto-route";
 import { type PublicCatalogModel, pickableModels, promoModelIds } from "../catalog";
 import { envCatalog, platformProviderId, resolveCatalogModel } from "../platform";
 import type { AiProviderId } from "../registry";
+import { DEFAULT_AGENT_MODEL_ID } from "../../conversations/agent-models";
+import { useFreeLimited } from "../../billing/components/plan-limits";
+import { planCatalog } from "../../billing/model-access";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
 
@@ -23,6 +26,8 @@ export interface PlatformModels {
   defaultModelId: string;
   /** Promo models (ADR 0009), which users can no longer pick. */
   promoModelIds: string[];
+  /** Models the user's plan leaves out: a saved pick of one asks for another. */
+  lockedModelIds: string[];
   /** The admin's Auto pool (#322), so the composer offers the model Auto would pick. */
   autoModelIds?: readonly string[];
 }
@@ -37,41 +42,67 @@ const usePlatformCatalog = () => {
   return saved === undefined ? undefined : (saved ?? envCatalog(platformProviderId()));
 };
 
-export const platformModels = (catalog: {
-  models: readonly (PublicCatalogModel & { hidden?: boolean })[];
-  defaultModelId: string;
-  autoModelIds?: readonly string[];
-}): PlatformModels => {
+export const platformModels = (
+  fullCatalog: {
+    models: readonly (PublicCatalogModel & { hidden?: boolean })[];
+    defaultModelId: string;
+    autoModelIds?: readonly string[];
+  },
+  freeLimited = false,
+): PlatformModels => {
+  const catalog = planCatalog(fullCatalog, "free", freeLimited);
   const models = pickableModels(catalog.models);
   const promo = promoModelIds(catalog.models);
+  const lockedModelIds = pickableModels(fullCatalog.models)
+    .filter((model) => !models.includes(model))
+    .map((model) => model.id);
   // Auto (#322) is offered only when the catalog has a model it routes builds to.
   if (!autoRouteModel(models, "build", catalog.autoModelIds)) {
-    return { models, defaultModelId: catalog.defaultModelId, promoModelIds: promo, autoModelIds: catalog.autoModelIds };
+    return { models, defaultModelId: catalog.defaultModelId, promoModelIds: promo, lockedModelIds, autoModelIds: catalog.autoModelIds };
   }
   return {
     models: [AUTO_MODEL, ...models],
     // Resolved before Auto joins the list, so a fallback default is never Auto.
     defaultModelId: resolveCatalogModel({ models, defaultModelId: catalog.defaultModelId }, undefined).id,
     promoModelIds: promo,
+    lockedModelIds,
     autoModelIds: catalog.autoModelIds,
   };
 };
 
 /**
  * The models the user may pick (ADR 0010): everyone's, so a stored promo
- * choice falls back instead of being refused on every send. Undefined while
- * the catalog is loading.
+ * choice falls back instead of being refused on every send. On Free, once
+ * billing is rolled out, only what the plan runs. Undefined while the catalog
+ * is loading.
  */
 export const usePlatformModels = (): PlatformModels | undefined => {
   const catalog = usePlatformCatalog();
-  return catalog && platformModels(catalog);
+  const freeLimited = useFreeLimited();
+  return catalog && platformModels(catalog, freeLimited);
 };
 
 /** `usePlatformModels` for pickers: the env provider's catalog until the catalog loads. */
 export const usePlatformModelsOrCatalog = (): PlatformModels =>
-  platformModels(usePlatformCatalog() ?? envCatalog(platformProviderId()));
+  platformModels(usePlatformCatalog() ?? envCatalog(platformProviderId()), useFreeLimited());
+
+/**
+ * `getPreferences` answers `DEFAULT_AGENT_MODEL_ID` for a user who saved no
+ * default. When the plan leaves that model out, they get the platform default:
+ * never ask about a pick they didn't make.
+ */
+export const isUnsavedLockedDefault = (
+  { defaultKeyId, defaultModelId }: { defaultKeyId: string | null; defaultModelId: string },
+  platform: Pick<PlatformModels, "lockedModelIds"> | undefined,
+) =>
+  !defaultKeyId &&
+  defaultModelId === DEFAULT_AGENT_MODEL_ID &&
+  platform?.lockedModelIds.includes(defaultModelId) === true;
 
 export const useRemoveAiProviderKey = () => useMutation(api.aiProviders.remove);
+
+/** How many pictures the agent may make on a key in one run; 0 is off. */
+export const useSetImagesPerRun = () => useMutation(api.aiProviders.setImagesPerRun);
 
 /** The default model; no `defaultKeyId` means the Codenaya platform key. */
 export const useAiPreferences = () => useQuery(api.aiProviders.getPreferences);

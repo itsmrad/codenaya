@@ -1,7 +1,8 @@
 import type { Infer } from "convex/values";
 
-import type { runSourceValidator } from "../../../convex/schema";
+import type { openModelCallValidator, runSourceValidator } from "../../../convex/schema";
 import type { ModelPricing } from "../ai-providers/catalog";
+import type { EntitlementView } from "./entitlement";
 import { CREDIT_VALUE_USD, type Plan } from "./plans";
 
 /**
@@ -15,6 +16,9 @@ export const CREDIT_MARKUP = 1.5;
 
 /** Who pays for a run. Only "platform" runs cost credits. */
 export type RunSource = Infer<typeof runSourceValidator>;
+
+/** A model call as stored while it runs. */
+export type OpenModelCall = Infer<typeof openModelCallValidator>;
 
 export interface TokenUsage {
   /** All input tokens, cache reads and writes included. */
@@ -89,6 +93,36 @@ export const costUsd = (pricing: ModelPricing, usage: TokenUsage) =>
   pricing.mode === "blended"
     ? ((pricedInputTokens(usage) + usage.outputTokens) * pricing.usdPerMTok) / 1e6
     : (pricedInputTokens(usage) * pricing.inputUsdPerMTok + usage.outputTokens * pricing.outputUsdPerMTok) / 1e6;
+
+/** Low for code and English, so an estimate stays under what the provider counts. */
+export const CHARS_PER_TOKEN = 4;
+
+/** Characters of text in a request body. Images sent inline are left out: they aren't priced by length. */
+const textLength = (value: unknown): number => {
+  if (typeof value === "string") return value.startsWith("data:") ? 0 : value.length;
+  if (Array.isArray(value)) return value.reduce<number>((sum, item) => sum + textLength(item), 0);
+  if (!record(value) || value.type === "base64") return 0;
+  return Object.values(value).reduce<number>((sum, item) => sum + textLength(item), 0);
+};
+
+/** Tokens in the text of a request, or of a part of it. */
+export const textTokens = (value: unknown) => Math.floor(textLength(value) / CHARS_PER_TOKEN);
+
+/**
+ * What a model call will cost before its answer, for a call the owner stops
+ * (`openModelCalls`). `cachedTokens` of it, already in the prompt cache, count
+ * at the read price.
+ */
+export function estimateCall(body: unknown, pricing: ModelPricing, cachedTokens = 0) {
+  const inputTokens = textTokens(body);
+  const cacheReadTokens = Math.min(inputTokens, cachedTokens);
+  return {
+    inputTokens,
+    cacheReadTokens,
+    inputUsd: costUsd(pricing, { inputTokens, outputTokens: 0, cacheReadTokens }),
+    outputUsdPerMTok: pricing.mode === "blended" ? pricing.usdPerMTok : pricing.outputUsdPerMTok,
+  };
+}
 
 /** Credits for a run's total cost, rounded up so a paid run is never free. */
 export const creditsForCost = (usd: number) =>
@@ -184,31 +218,58 @@ export function creditRefusal(
   return null;
 }
 
-/** The send routes' answer, with `code: "insufficient_credits"`. */
-export const CREDIT_REFUSAL_MESSAGES: Record<CreditRefusal, string> = {
-  month_used_up:
-    "You don't have enough of this month's free credits left for this model. Pick a cheaper model, or add your own key in Settings → AI providers for unlimited runs.",
-  day_used_up:
-    "You don't have enough of today's free credits left for this model. They reset at midnight UTC, or pick a cheaper model or add your own key in Settings → AI providers for unlimited runs.",
-};
-
+/** The send routes' code for a `platformCreditRefusal`. */
 export const INSUFFICIENT_CREDITS_CODE = "insufficient_credits";
 
 /** Production always enforces; local development and tests retain their opt-in. */
 export const creditLimitsEnforced = () =>
   process.env.NODE_ENV === "production" || process.env.CREDIT_LIMITS_ENFORCED === "true";
 
+/** Whether a limit someone set in credits is one. */
+export const isCreditCap = (credits: number) => Number.isSafeInteger(credits) && credits > 0;
+export const CREDIT_CAP_ERROR = "Credit limits must be whole numbers above zero";
+
 export const MIN_SWARM_CREDITS = 20;
 export const SWARM_CREDIT_MESSAGE = "You need at least 20 credits to start a new swarm. You can also use your own key in Settings → AI providers.";
 
 export const PLATFORM_UNAVAILABLE_MESSAGE = "Platform AI is unavailable for this account. Check your account status or use your own key.";
 
-/** Uses the server's authoritative availability; never rebuilds balances from usage counters. */
+export const ACCOUNT_DELETED_MESSAGE = "This account has been deleted.";
+
+/**
+ * Why `minimum` credits can't be spent, for the user, or null when they can.
+ * Uses the server's authoritative availability; never rebuilds balances from
+ * usage counters. `cheaperModel`: whether a model they can pick still fits.
+ */
 export function platformCreditRefusal(
-  view: { platformAllowed: boolean; creditsLeft: number; dayLeft: number | null },
+  view: Pick<
+    EntitlementView,
+    "plan" | "platformAllowed" | "creditsLeft" | "dayLeft" | "freeRemaining" | "paidCreditsRemaining" | "debt"
+  >,
   minimum = 1,
+  cheaperModel = true,
 ): string | null {
   if (!view.platformAllowed) return PLATFORM_UNAVAILABLE_MESSAGE;
-  if (view.creditsLeft >= minimum) return null;
-  return CREDIT_REFUSAL_MESSAGES[view.dayLeft !== null && view.dayLeft < minimum ? "day_used_up" : "month_used_up"];
+  const { creditsLeft: left, dayLeft } = view;
+  if (left >= minimum) return null;
+  // Today's cap is the reason only when it holds back credits the user still has.
+  const capped = dayLeft !== null && dayLeft < (view.freeRemaining ?? 0) + view.paidCreditsRemaining - view.debt;
+  if (left > 0) {
+    // Paid credits outlast the month, so a balance that includes them isn't "this month's".
+    const period = capped ? " today" : view.plan === "free" && view.paidCreditsRemaining === 0 ? " this month" : "";
+    return `This model needs about ${minimum} credits to start, and you have ${left} left${period}. ${
+      capped ? "Your daily limit resets at midnight UTC. " : ""
+    }${cheaperModel ? "Pick a cheaper model, or add" : "Add"} your own key in Settings → AI providers.`;
+  }
+  const spent = capped
+    ? "You've reached today's credit limit. It resets at midnight UTC."
+    : view.plan === "free"
+      ? "Your credits are used up. Your monthly credits reset at midnight UTC on the 1st."
+      : "Your credits are used up. You get more when your subscription renews.";
+  return `${spent} To keep going now, add your own key in Settings → AI providers.`;
 }
+
+/** Whether `text` starts with a refusal for too few credits, from above. A hold is none. */
+export const isCreditRefusal = (text: string) =>
+  text.startsWith(SWARM_CREDIT_MESSAGE) ||
+  /^(This model needs about |You've reached today's credit limit\.|Your credits are used up\.)/.test(text);

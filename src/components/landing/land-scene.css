@@ -1,0 +1,103 @@
+/* The drawn land behind the hero (hero.css) and the sign-in pages (auth-scene.css), which place it: all their
+   positions are dots of the drawing, and --k is the width of one dot. Unlayered, so it wins over utility classes.
+   `:not(:where(.dark .light *))`: the nearest theme wins, as in globals.css, so a dark app keeps a light landing page. */
+/* A length, so that it is measured once, on the scene, and not again in a container inside it. */
+@property --k {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 1px;
+}
+.scene {
+  /* The sky's top colour, which goes on above the drawing. The title's words and the small ones on the hill. */
+  --sky: #3d98ec;
+  --words: #0b1220;
+  --say: #ffffff;
+  /* What the box and the card cast on the meadow, in the meadow's own dark green, so that they float over it. */
+  --shade: 3 44 32;
+  --lift: 0 2px 4px rgb(var(--shade) / 0.3), 0 10px 18px -4px rgb(var(--shade) / 0.45), 0 30px 44px -10px rgb(var(--shade) / 0.6);
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: var(--sky);
+}
+.scene[data-hour="dawn"] {
+  --sky: #8abbe6;
+}
+.scene[data-hour="dusk"] {
+  --sky: #5a9dae;
+  --shade: 4 24 24;
+}
+.dark .scene:not(:where(.dark .light *)) {
+  --sky: #081427;
+  --words: #dbe6ff;
+  --say: #dce8ff;
+  --shade: 0 4 10;
+}
+.scene-art {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.scene-art img,
+.scene-art video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+/* The drawing starts in its sky's colour: no edge, even where a video's colours are a shade off. */
+.scene-art::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 3%;
+  background: linear-gradient(var(--sky), transparent);
+}
+.scene-art video {
+  opacity: 0;
+  transition: opacity 0.6s ease-out;
+}
+.scene-art video[data-live] {
+  opacity: 1;
+}
+
+/* Lazy pictures that are not displayed are never fetched, so only the shown hour's drawing loads. */
+.scene-art picture {
+  display: none;
+}
+.scene[data-hour="dawn"] picture[data-hour="dawn"],
+.scene[data-hour="day"] picture[data-hour="day"],
+.scene[data-hour="dusk"] picture[data-hour="dusk"] {
+  display: block;
+}
+.dark .scene:not(:where(.dark .light *)) .scene-art picture {
+  display: none;
+}
+.dark .scene:not(:where(.dark .light *)) .scene-art picture[data-hour="night"] {
+  display: block;
+}
+
+.scene-pause {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgb(8 16 32 / 0.72);
+  color: #ffffff;
+}
+.scene-pause:hover {
+  background: rgb(8 16 32 / 0.9);
+}
+.scene-pause:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+.scene-pause svg {
+  width: 18px;
+  height: 18px;
+}

@@ -27,13 +27,15 @@ polling, resolve from a fresh read of their payment and stop blocking grants.
 4. **Dispute holds.** An opened, challenged, expired or unrecognised dispute
    holds the customer; won, cancelled, lost and accepted release it. Holds are
    per dispute.
-5. **Discount guard.** Settlement quarantines a would-be period or top-up grant
-   (reason `discount`) when the payment carries a discount (`discount_id`, or
-   the first of `discounts`; an unreadable one counts as a discount without
-   failing the read), or when a USD total is below the list price in
-   `plans.ts`. Totals include tax, so an undiscounted USD payment is never below
-   the list price. This is defence in depth: checkout (stage 9) disables
-   discount codes.
+5. **Discount guard.** A Pro payment with a readable discount (`discount_id`, or
+   the first of `discounts`) is granted its normal period and full credits, at
+   any price above zero: only the merchant can create Dodo codes. Settlement
+   still quarantines a would-be grant (reason `discount`) for a discount that
+   cannot be read (which never fails the read), for any discounted top-up
+   (checkout, stage 9, disables codes there), and for a USD total below the list
+   price in `plans.ts` with no discount. Totals include tax, so an undiscounted
+   USD payment is never below the list price. A zero total never grants (reason
+   `amount`).
 6. **Adjustment rows.** Each commit records every refund and dispute of each
    read payment in `billingAdjustments`, one row per provider id. A row's
    counted amount never decreases: a counted refund later shown failed, or
@@ -75,8 +77,8 @@ receipts come with the operator mutations (stage 8c).
 
 ## Residual risks
 
-- Non-USD payments are caught by the discount id alone; there is no price check
-  in other currencies.
+- There is no price check in other currencies: a non-USD payment below the list
+  price without a discount id is granted.
 - The provider does not link a refund to a dispute over the same money. A partial
   refund plus a lost dispute of the same slice are summed and capped only at the
   total: a conservative over-reversal that support can correct.

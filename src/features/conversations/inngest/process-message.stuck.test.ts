@@ -13,8 +13,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
 import { MAX_SAME_SYNTAX_ERROR } from "../agent-steps";
@@ -106,6 +106,8 @@ describe("processMessage loop detection", () => {
 
     expect(outcome.finalType).toBe("function-resolved");
     expect(finalUpdate()).toMatchObject({ content: STUCK_FALLBACK_REPLY, stuck: { reason: "repeated-syntax-error" } });
+    // Its own card says why.
+    expect(finalUpdate()).not.toHaveProperty("ending");
   });
 
   it("hints once when the run hits the error the previous run got stuck on", async () => {

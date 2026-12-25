@@ -3,7 +3,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
 
-export type ShowcaseSort = "newest" | "upvotes" | "imports" | "week";
+export type ShowcaseSort = "newest" | "upvotes" | "imports" | "week" | "picks";
 
 export type ShowcaseFilters = {
   category?: string;
@@ -25,9 +25,11 @@ export const useShowcaseFeed = ({
 }: ShowcaseFilters & { search: string; sortBy: ShowcaseSort; now?: number }) => {
   const query = search.trim();
   const searching = query.length >= 2;
+  // The weekly ranking has no meaning without its time, which arrives after the view opens.
+  const waiting = sortBy === "week" && now === undefined;
   const list = usePaginatedQuery(
     api.showcase.list,
-    searching ? "skip" : { sortBy, ...(sortBy === "week" ? { now } : {}), ...filters },
+    searching || waiting ? "skip" : { sortBy, ...(sortBy === "week" ? { now } : {}), ...filters },
     { initialNumItems: FEED_PAGE_SIZE }
   );
   const results = usePaginatedQuery(
@@ -39,20 +41,29 @@ export const useShowcaseFeed = ({
   return { ...feed, loadMore: () => feed.loadMore(FEED_PAGE_SIZE), searching };
 };
 
-/** Refresh the rolling window even when no new events arrive; only ticks while the weekly view is open. */
+/**
+ * The time the weekly window ends, fixed for as long as the view stays open:
+ * a new time is a new query, which would drop the pages already loaded.
+ */
 export const useShowcaseRankingTime = (enabled: boolean) => {
-  const [now, setNow] = useState(() => Date.now());
+  // Date.now() during render is a Cache Components prerender error; fill it after mount.
+  const [now, setNow] = useState<number>();
   useEffect(() => {
     if (!enabled) return;
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
+    const timer = setTimeout(() => setNow(Date.now()), 0);
+    return () => {
+      clearTimeout(timer);
+      setNow(undefined);
+    };
   }, [enabled]);
   return now;
 };
 
 /** Skipped unless the weekly view is open: each run reads up to 500 events. */
-export const useShowcaseTopCreators = (now: number, enabled: boolean) =>
-  useQuery(api.showcase.getTopCreators, enabled ? { now, limit: 5 } : "skip");
+export const useShowcaseTopCreators = (now: number | undefined, enabled: boolean) =>
+  useQuery(api.showcase.getTopCreators, enabled && now !== undefined ? { now, limit: 5 } : "skip");
+
+export const useHasStaffPicks = () => useQuery(api.showcase.hasStaffPicks);
 
 export const useShowcaseById = (id: Id<"showcaseProjects"> | undefined) => {
   return useQuery(api.showcase.getById, id ? { id } : "skip");

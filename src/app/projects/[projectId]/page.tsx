@@ -3,6 +3,8 @@ import { Suspense } from "react";
 
 import { AuthLoadingView } from "@/features/auth/components/auth-loading-view";
 import { ConvexAuthBoundary } from "@/features/auth/components/convex-auth-boundary";
+import { PlanLimitsProvider } from "@/features/billing/components/plan-limits";
+import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { ProjectIdLayout } from "@/features/projects/components/project-id-layout";
 import { ProjectIdView } from "@/features/projects/components/project-id-view";
 
@@ -22,9 +24,11 @@ const ProjectContent = async ({
 
   return (
     <ConvexAuthBoundary>
-      <ProjectIdLayout projectId={typedProjectId}>
-        <ProjectIdView projectId={typedProjectId} />
-      </ProjectIdLayout>
+      <PlanLimitsProvider restrictFree={billingRolloutEnabled()}>
+        <ProjectIdLayout projectId={typedProjectId}>
+          <ProjectIdView projectId={typedProjectId} />
+        </ProjectIdLayout>
+      </PlanLimitsProvider>
     </ConvexAuthBoundary>
   );
 };

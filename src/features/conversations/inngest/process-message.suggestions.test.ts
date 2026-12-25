@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
@@ -45,7 +45,6 @@ const finalUpdate = () =>
 describe("processMessage follow-up suggestions", () => {
   it("stores the suggestions apart from the reply", async () => {
     await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: text("Todo app") },
       { data: text("- Answered.\n\n<suggestions>\nAdd a footer\nAdd dark mode\n</suggestions>") },
     ]);
 
@@ -57,7 +56,6 @@ describe("processMessage follow-up suggestions", () => {
 
   it("stores none for a reply without the block", async () => {
     await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: text("Todo app") },
       { data: text("- Answered.") },
     ]);
 

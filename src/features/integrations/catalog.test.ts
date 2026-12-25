@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  connectionName,
   filterProviders,
   getProvider,
   resolveProviderMcpUrl,
@@ -40,6 +41,24 @@ it("requests beehiiv read access without allowlisting unverified tools", () => {
   expect(beehiiv.supportsReadOnly).toBe(false);
   expect(beehiiv.scope).toEqual({ queryParams: [], headers: [] });
   expect(beehiiv.readOnlyTools).toEqual([]);
+});
+
+describe("key connections for Supabase, Neon and Linear", () => {
+  it.each(["supabase", "neon", "linear"])("offers %s an API key as a Bearer header, with a hint", (id) => {
+    const provider = getProvider(id)!;
+    expect(provider.authModes).toEqual(["oauth", "api_key"]);
+    expect(provider.apiKey).toMatchObject({ header: "Authorization", valuePrefix: "Bearer " });
+    expect(provider.apiKey?.hint).toBeTruthy();
+  });
+
+  it("lists Supabase's feedback and notebook groups, with their writes always asking", () => {
+    const supabase = getProvider("supabase")!;
+    expect(supabase.scopeOptions?.features?.filter(({ enabledByDefault }) => enabledByDefault).map(({ id }) => id))
+      .toEqual(expect.arrayContaining(["feedback", "notebooks"]));
+    expect(supabase.destructiveTools).toEqual(expect.arrayContaining(
+      ["create_notebook", "run_notebook", "delete_notebook", "submit_feedback", "delete_feedback"],
+    ));
+  });
 });
 
 describe("providers hidden until a payment provider is chosen", () => {
@@ -149,8 +168,8 @@ it("pins the exact public documentation read lists", () => {
   ]);
   for (const provider of publicDocs) {
     expect(provider.authModes).toEqual(["none"]);
-    // Only a server with no write tool may advertise itself as read-only.
-    if (provider.supportsReadOnly) expect(provider.destructiveTools).toEqual([]);
+    // Read-only is advertised exactly when there is a read list and no write tool.
+    expect(provider.supportsReadOnly).toBe((provider.readOnlyTools?.length ?? 0) > 0 && provider.destructiveTools.length === 0);
     expect(provider.trustedHostnames).toEqual([new URL(provider.mcpUrl).hostname]);
     expect(provider.readOnlyTools?.filter((tool) => provider.destructiveTools.includes(tool))).toEqual([]);
   }
@@ -198,5 +217,16 @@ describe("per-auth-mode MCP URLs (#543)", () => {
     expect(resolveProviderMcpUrl(provider, "oauth")).toBe("https://mcp.firecrawl.dev/other-oauth");
     expect(resolveProviderMcpUrl(provider, "api_key")).toBe(provider.mcpUrl);
     expect(resolveProviderMcpUrl(provider)).toBe(provider.mcpUrl);
+  });
+});
+
+describe("connectionName", () => {
+  it.each([
+    ["Supabase", "Supabase"],
+    ["Supabase 2", "Supabase 2"],
+    ["Work", "Supabase (Work)"],
+    ["Supabase 2 old", "Supabase (Supabase 2 old)"],
+  ])("shows the label %s as %s", (label, name) => {
+    expect(connectionName(getProvider("supabase"), label)).toBe(name);
   });
 });

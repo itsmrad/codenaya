@@ -29,6 +29,12 @@ describe("sealProviderKey", () => {
     expect(await openProviderKey(sealed)).toBe(API_KEY);
   });
 
+  it("opens a key only as the table's it was sealed for", async () => {
+    const sealed = await sealProviderKey(API_KEY, "sandboxConnections");
+    expect(await openProviderKey(sealed, "sandboxConnections")).toBe(API_KEY);
+    await expect(openProviderKey(sealed)).rejects.toThrow();
+  });
+
   it("stores no plaintext and previews only the last four characters", async () => {
     const sealed = await sealProviderKey(API_KEY);
     expect(sealed.maskedPreview).toBe("••••wxyz");

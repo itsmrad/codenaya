@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { LegalContact, LegalPage } from "@/components/legal-page";
+import { formatCredits, PLANS } from "@/features/billing/plans";
 
 export const metadata: Metadata = {
   title: "Terms of Service — Codenaya",
   description: "The terms for using the Codenaya browser IDE.",
 };
 
+const { pro } = PLANS;
+
 const TermsPage = () => {
   return (
-    <LegalPage title="Terms of Service" lastUpdated="October 7, 2026">
+    <LegalPage title="Terms of Service" lastUpdated="December 23, 2026">
       <section>
         <p>
           These terms govern your use of Codenaya, a browser IDE with an AI agent, operated by
@@ -55,6 +58,54 @@ const TermsPage = () => {
       </section>
 
       <section>
+        <h2>Payments and subscriptions</h2>
+        <ul>
+          <li>
+            <strong>Price</strong> — {pro.name} costs ${pro.priceUsdPerMonth} per month, plus tax,
+            and includes {formatCredits(pro.monthlyCredits)} credits for each paid month.
+          </li>
+          <li>
+            <strong>Renewal</strong> — {pro.name} renews automatically every month, and you are charged
+            each time, until you cancel.
+          </li>
+          <li>
+            <strong>Cancelling</strong> — you can cancel at any time in{" "}
+            <Link href="/settings/billing">Settings → Billing</Link>. The cancellation takes effect at the
+            end of the period you have paid for, and you keep {pro.name} until then.
+          </li>
+          <li>
+            <strong>Continuing</strong> — if you change your mind before that date, you can continue the
+            same subscription from the same page.
+          </li>
+          <li>
+            <strong>Refunds</strong> — you ask by email and we review each request. Your first{" "}
+            {pro.name} payment can be refunded within the limits in our{" "}
+            <Link href="/refunds">Refund Policy</Link>; renewals are decided case by case.
+          </li>
+        </ul>
+        <p className="mt-3">
+          Payments are handled by Dodo Payments, our merchant of record and an authorized reseller of
+          Codenaya. It sells you the subscription, takes the payment, handles sales tax and appears on
+          your bank or card statement. Its{" "}
+          <a href="https://dodopayments.com/legal/buyer-terms" target="_blank" rel="noopener noreferrer">
+            buyer terms
+          </a>{" "}
+          also apply to your purchase.
+        </p>
+      </section>
+
+      <section>
+        <h2>Our right to act</h2>
+        <p>
+          We may review, limit, suspend or close any account, remove content, withhold or reverse
+          credits, or refuse or cancel a subscription, at our discretion. We may do this when we see
+          unusual activity, suspected fraud, abuse, a payment dispute or a breach of these terms, and
+          also when we have not found a specific problem. We may act without notice where we think it is
+          needed. Nothing here removes rights the law gives you.
+        </p>
+      </section>
+
+      <section>
         <h2>Disclaimer and liability</h2>
         <p>
           The service is provided &ldquo;as is&rdquo;, without warranties of any kind. To the
@@ -66,8 +117,9 @@ const TermsPage = () => {
       <section>
         <h2>Changes and termination</h2>
         <p>
-          We may update these terms or suspend accounts that break them. If we make material
-          changes, we will update the date at the top of this page.
+          We may update these terms, and we may suspend or close accounts as described in &ldquo;Our
+          right to act&rdquo;. If we make material changes, we will update the date at the top of this
+          page.
         </p>
       </section>
 

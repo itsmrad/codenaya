@@ -22,6 +22,11 @@ const PROJECT_TABLES = [
   "files",
   "conversations",
   "messages",
+  "runLive",
+  "runText",
+  "runReports",
+  "openModelCalls",
+  "runQuestions",
   "projectEnvVars",
   "skills",
   "projectSkillSettings",
@@ -85,11 +90,22 @@ async function seedProject(t: T, ownerId: string, extraFiles = 0) {
       title: "Chat",
       updatedAt: now,
     });
-    await ctx.db.insert("messages", {
+    const messageId = await ctx.db.insert("messages", {
       conversationId,
       projectId,
       role: "user",
       content: "hi",
+    });
+    await ctx.db.insert("runLive", { messageId, projectId, steps: [], heartbeatAt: now });
+    await ctx.db.insert("runText", { messageId, projectId, turn: 1, attempt: 0, start: 0, text: "Hi", updatedAt: now });
+    await ctx.db.insert("runReports", { messageId, projectId, startedAt: now });
+    await ctx.db.insert("openModelCalls", {
+      messageId, projectId, source: "platform", inputTokens: 1, cacheReadTokens: 0, inputUsd: 0, outputUsdPerMTok: 1, startedAt: now,
+      before: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
+    });
+    await ctx.db.insert("runQuestions", {
+      projectId, conversationId, messageId, ownerId, invocationId: "call_1", question: "Which colour?",
+      options: [{ id: "blue", label: "Blue" }], status: "pending", expiresAt: now,
     });
     await ctx.db.insert("projectEnvVars", {
       projectId,
@@ -245,6 +261,83 @@ describe("projects", () => {
     expect(await rowsOf(t, "conversations", copyId)).toHaveLength(0);
     expect(await rowsOf(t, "messages", copyId)).toHaveLength(0);
     expect(await rowsOf(t, "showcaseProjects", copyId)).toHaveLength(0);
+  });
+
+  test("archive hides the project from the list and unarchive brings it back", async () => {
+    const { t, alice, bob } = setup();
+    const kept = await seedProject(t, ALICE);
+    const archived = await seedProject(t, ALICE);
+
+    await alice.mutation(api.projects.archive, { id: archived.projectId });
+
+    expect((await alice.query(api.projects.get, {})).map((p) => p._id)).toEqual([kept.projectId]);
+    expect((await alice.query(api.projects.listArchived, {})).map((p) => p._id)).toEqual([
+      archived.projectId,
+    ]);
+    expect(await alice.query(api.projects.getById, { id: archived.projectId })).toMatchObject({
+      name: "Todo app",
+    });
+    await expect(bob.mutation(api.projects.archive, { id: kept.projectId })).rejects.toThrow();
+
+    await alice.mutation(api.projects.unarchive, { id: archived.projectId });
+    expect((await alice.query(api.projects.get, {})).map((p) => p._id).sort()).toEqual(
+      [kept.projectId, archived.projectId].sort(),
+    );
+    expect(await alice.query(api.projects.listArchived, {})).toEqual([]);
+  });
+
+  test("archive refuses while an agent is working, and leaves the project listed", async () => {
+    const { t, alice } = setup();
+    const { projectId } = await seedProject(t, ALICE);
+    await t.run(async (ctx) => {
+      const conversationId = await ctx.db.insert("conversations", {
+        projectId,
+        title: "Chat",
+        updatedAt: 1,
+      });
+      await ctx.db.insert("messages", {
+        conversationId,
+        projectId,
+        role: "assistant",
+        content: "",
+        status: "processing",
+      });
+    });
+
+    await expect(alice.mutation(api.projects.archive, { id: projectId })).rejects.toThrow(
+      /agent is working/,
+    );
+    expect((await alice.query(api.projects.get, {})).map((p) => p._id)).toEqual([projectId]);
+  });
+
+  test("archive refuses while a message or a goal's next round is about to start, not once it is held back", async () => {
+    const { t, alice } = setup();
+    const { projectId } = await seedProject(t, ALICE);
+    const queuedId = await t.run(async (ctx) => {
+      const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
+      return await ctx.db.insert("queuedMessages", { projectId, conversationId, content: "Next", position: 1, version: 1 });
+    });
+
+    await expect(alice.mutation(api.projects.archive, { id: projectId })).rejects.toThrow(/about to start/);
+
+    await t.run((ctx) => ctx.db.patch("queuedMessages", queuedId, { paused: "You stopped the run." }));
+    await alice.mutation(api.projects.archive, { id: projectId });
+    expect(await alice.query(api.projects.get, {})).toEqual([]);
+  });
+
+  test("listArchived still finds an old archived project after many newer ones", async () => {
+    const { t, alice } = setup();
+    const archived = await seedProject(t, ALICE);
+    await alice.mutation(api.projects.archive, { id: archived.projectId });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 500; i++) {
+        await ctx.db.insert("projects", { name: `Later ${i}`, ownerId: ALICE, updatedAt: i + 2 });
+      }
+    });
+
+    expect((await alice.query(api.projects.listArchived, {})).map((p) => p._id)).toEqual([
+      archived.projectId,
+    ]);
   });
 
   test("remove hides the project at once, then deletes every child row and blob", async () => {
@@ -621,15 +714,23 @@ describe("projects.get card status (#318)", () => {
         props: { outcome: "error", firstBuild: false },
       });
       await started(bobs, BOB, 10);
+      // An older finish of the same project: the newest one is its finish time.
+      await ctx.db.insert("activationEvents", {
+        name: "run_finished",
+        userId: ALICE,
+        projectId: broken,
+        at: 15,
+        props: { outcome: "ok", firstBuild: false },
+      });
     });
 
     const cards = Object.fromEntries(
-      (await alice.query(api.projects.get, {})).map((p) => [p.name, [p.published, p.lastRun]]),
+      (await alice.query(api.projects.get, {})).map((p) => [p.name, [p.published, p.lastRun, p.runFinishedAt]]),
     );
     expect(cards).toEqual({
-      live: [true, "running"],
-      broken: [undefined, "failed"],
-      quiet: [undefined, undefined],
+      live: [true, "running", undefined],
+      broken: [undefined, "failed", 20],
+      quiet: [undefined, undefined, undefined],
     });
   });
 });
@@ -692,6 +793,79 @@ describe("project theme (#302)", () => {
   });
 });
 
+describe("supervision", () => {
+  test("only the owner sets what the agent asks about first; leaving it out clears it", async () => {
+    const { t, alice, bob } = setup();
+    const id = await t.run((ctx) => ctx.db.insert("projects", { name: "p", ownerId: ALICE, updatedAt: 0 }));
+    const saved = async () => (await alice.query(api.projects.getById, { id })).askBefore;
+
+    for (const askBefore of ["deletes", "changes"] as const) {
+      await alice.mutation(api.projects.setAskBefore, { id, askBefore });
+      expect(await saved()).toBe(askBefore);
+    }
+    await expect(bob.mutation(api.projects.setAskBefore, { id })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.mutation(api.projects.setAskBefore, { id })).rejects.toThrow(/Unauthorized/);
+    expect(await saved()).toBe("changes");
+
+    await alice.mutation(api.projects.setAskBefore, { id });
+    expect(await saved()).toBeUndefined();
+  });
+
+  test("a duplicate and a fork keep it", async () => {
+    const { t, alice } = setup();
+    const { projectId } = await seedProject(t, ALICE);
+    await alice.mutation(api.projects.setAskBefore, { id: projectId, askBefore: "deletes" });
+    const checkpointId = await t.run((ctx) => createCheckpoint(ctx, { projectId, label: "First version" }));
+
+    const copies = [
+      await alice.mutation(api.projects.duplicate, { id: projectId }),
+      await alice.mutation(api.projects.forkFromCheckpoint, { checkpointId }),
+    ];
+    for (const id of copies) expect((await alice.query(api.projects.getById, { id })).askBefore).toBe("deletes");
+  });
+});
+
+describe("credit limit for one run", () => {
+  test("only the owner sets it, to a whole number above zero; leaving it out clears it", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId: id } = await seedProject(t, ALICE);
+    const saved = async () => (await alice.query(api.projects.getById, { id })).runCreditLimit;
+
+    await alice.mutation(api.projects.setRunCreditLimit, { id, credits: 50 });
+    expect(await saved()).toBe(50);
+    for (const credits of [0, -1, 1.5, NaN, Infinity]) {
+      await expect(alice.mutation(api.projects.setRunCreditLimit, { id, credits })).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+    }
+    await expect(bob.mutation(api.projects.setRunCreditLimit, { id })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.mutation(api.projects.setRunCreditLimit, { id })).rejects.toThrow(/Unauthorized/);
+    expect(await saved()).toBe(50);
+
+    const copy = await alice.mutation(api.projects.duplicate, { id });
+    expect((await alice.query(api.projects.getById, { id: copy })).runCreditLimit).toBe(50);
+
+    await alice.mutation(api.projects.setRunCreditLimit, { id });
+    expect(await saved()).toBeUndefined();
+  });
+});
+
+describe("thinking effort", () => {
+  test("only the owner sets it; leaving it out clears it, and a copy keeps it", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId: id } = await seedProject(t, ALICE);
+    const saved = async () => (await alice.query(api.projects.getById, { id })).thinkingEffort;
+
+    await alice.mutation(api.projects.setThinkingEffort, { id, effort: "deep" });
+    await expect(bob.mutation(api.projects.setThinkingEffort, { id })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.mutation(api.projects.setThinkingEffort, { id })).rejects.toThrow(/Unauthorized/);
+    expect(await saved()).toBe("deep");
+
+    const copy = await alice.mutation(api.projects.duplicate, { id });
+    expect((await alice.query(api.projects.getById, { id: copy })).thinkingEffort).toBe("deep");
+
+    await alice.mutation(api.projects.setThinkingEffort, { id });
+    expect(await saved()).toBeUndefined();
+  });
+});
 
 describe("fork from checkpoint (#229)", () => {
   afterEach(() => vi.useRealTimers());

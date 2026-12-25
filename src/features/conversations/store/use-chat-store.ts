@@ -1,18 +1,12 @@
 import { create } from "zustand";
 
-import type { FollowUp } from "../follow-up";
-import { MAX_SELECTED_ELEMENTS, type SelectedElement } from "../selected-elements";
+import { saveIdeLayout } from "@/features/projects/utils/ide-session";
 
-export interface ChatContext {
-  id: string;
-  fileName: string;
-  content: string;
-  startLine: number;
-  endLine: number;
-}
+import type { Id } from "../../../../convex/_generated/dataModel";
+import type { ComposerMode } from "../components/plan-mode-toggle";
 
 /** How a send ended; see `sendMessage` in conversation-sidebar.tsx. */
-export type SendResult = "sent" | "failed" | "blocked";
+export type SendResult = "sent" | "failed" | "blocked" | "unknown";
 
 /**
  * A message to send once the agent is free, from outside the chat: "Ask agent
@@ -28,19 +22,6 @@ export interface QueuedMessage {
 }
 
 interface ChatStore {
-  input: string;
-  setInput: (input: string) => void;
-  appendInput: (text: string) => void;
-  contexts: ChatContext[];
-  addContext: (context: Omit<ChatContext, "id">) => void;
-  removeContext: (id: string) => void;
-  clearContexts: () => void;
-  /** Preview elements picked for the next message (#227), at most MAX_SELECTED_ELEMENTS. */
-  elements: (SelectedElement & { key: string })[];
-  /** False, adding nothing, when the message already has the most elements. */
-  addElement: (element: SelectedElement) => boolean;
-  removeElement: (key: string) => void;
-  clearElements: () => void;
   queuedMessage: QueuedMessage | null;
   /** Ignored while a message is sending, so a click mid-send doesn't send again. */
   queueMessage: (message: QueuedMessage) => void;
@@ -55,38 +36,18 @@ interface ChatStore {
   unqueueMessage: (message: QueuedMessage) => void;
   /** The chat is sending a message (typed or queued); mirrored from its pending state. */
   sendPending: boolean;
-  /** Per conversation, the one message typed during its run, sent when it ends (#257). */
-  followUps: Record<string, FollowUp>;
-  setFollowUp: (conversationId: string, followUp: FollowUp | null) => void;
-  /** Removes and returns the conversation's follow-up, so it is acted on once. */
-  takeFollowUp: (conversationId: string) => FollowUp | null;
+  /** The chat picked in each project, also saved in this browser for the next visit. Here, not in the panel, which remounts when the window crosses the compact width. */
+  selectedConversations: Partial<Record<string, Id<"conversations">>>;
+  selectConversation: (projectId: string, conversationId: Id<"conversations">) => void;
+  /** The message picked in the search, until its chat has scrolled to it. */
+  jumpTarget: { conversationId: Id<"conversations">; messageId: Id<"messages"> } | null;
+  setJumpTarget: (target: ChatStore["jumpTarget"]) => void;
+  /** Build, Ask / Plan or Swarm, as picked in each project. Here for the same reason. */
+  chosenModes: Partial<Record<string, ComposerMode>>;
+  chooseMode: (projectId: string, mode: ComposerMode) => void;
 }
 
 export const useChatStore = create<ChatStore>()((set, get) => ({
-  input: "",
-  setInput: (input) => set({ input }),
-  appendInput: (text) => set((state) => ({ 
-    input: state.input ? `${state.input}\n${text}` : text 
-  })),
-  contexts: [],
-  addContext: (context) => set((state) => {
-    const id = crypto.randomUUID();
-    return { contexts: [...state.contexts, { ...context, id }] };
-  }),
-  removeContext: (id) => set((state) => ({
-    contexts: state.contexts.filter((c) => c.id !== id)
-  })),
-  clearContexts: () => set({ contexts: [] }),
-  elements: [],
-  addElement: (element) => {
-    if (get().elements.length >= MAX_SELECTED_ELEMENTS) return false;
-    set((state) => ({ elements: [...state.elements, { ...element, key: crypto.randomUUID() }] }));
-    return true;
-  },
-  removeElement: (key) => set((state) => ({
-    elements: state.elements.filter((e) => e.key !== key),
-  })),
-  clearElements: () => set({ elements: [] }),
   queuedMessage: null,
   queueMessage: (message) => {
     if (!get().queuedMessage?.sending) set({ queuedMessage: message });
@@ -108,19 +69,18 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     if (get().queuedMessage === message) set({ queuedMessage: null });
   },
   sendPending: false,
-  followUps: {},
-  setFollowUp: (conversationId, followUp) =>
-    set((state) => {
-      const followUps = { ...state.followUps };
-      if (followUp) followUps[conversationId] = followUp;
-      else delete followUps[conversationId];
-      return { followUps };
-    }),
-  takeFollowUp: (conversationId) => {
-    const followUp = get().followUps[conversationId] ?? null;
-    if (followUp) get().setFollowUp(conversationId, null);
-    return followUp;
+  selectedConversations: {},
+  selectConversation: (projectId, conversationId) => {
+    set(({ selectedConversations }) => ({
+      selectedConversations: { ...selectedConversations, [projectId]: conversationId },
+    }));
+    saveIdeLayout(projectId, { chatId: conversationId });
   },
+  jumpTarget: null,
+  setJumpTarget: (jumpTarget) => set({ jumpTarget }),
+  chosenModes: {},
+  chooseMode: (projectId, mode) =>
+    set(({ chosenModes }) => ({ chosenModes: { ...chosenModes, [projectId]: mode } })),
 }));
 
 /**

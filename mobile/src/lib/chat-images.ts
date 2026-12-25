@@ -3,6 +3,7 @@ import type { ImagePickerAsset } from "expo-image-picker";
 
 import type { Id } from "../../../convex/_generated/dataModel";
 import { api } from "@/lib/api";
+import { chatImageTypeFromBytes } from "@/lib/chat-image-type";
 import { MAX_CHAT_IMAGE_BYTES, isChatImageType } from "@/lib/shared";
 
 /**
@@ -18,15 +19,17 @@ export const useUploadChatImages = (projectId: Id<"projects">) => {
     const limitMb = MAX_CHAT_IMAGE_BYTES / 1024 / 1024;
     const ids: string[] = [];
     for (const asset of assets) {
-      if (!isChatImageType(asset.mimeType) || (asset.fileSize ?? 0) > MAX_CHAT_IMAGE_BYTES) {
-        return { error: `Images must be PNG, JPEG, WebP or GIF, up to ${limitMb} MB` };
-      }
+      const notAllowed = { error: `Images must be PNG, JPEG, WebP or GIF, up to ${limitMb} MB` };
+      if ((asset.fileSize ?? 0) > MAX_CHAT_IMAGE_BYTES) return notAllowed;
+      // Not blob(): React Native's Blob can't hand its bytes back.
+      const bytes = new Uint8Array(await (await fetch(asset.uri)).arrayBuffer());
+      const mimeType = chatImageTypeFromBytes(bytes);
+      if (!isChatImageType(mimeType) || bytes.byteLength > MAX_CHAT_IMAGE_BYTES) return notAllowed;
       const uploadUrl = await generateUploadUrl({ projectId });
-      const blob = await (await fetch(asset.uri)).blob();
       const uploaded = await fetch(uploadUrl, {
         method: "POST",
-        headers: { "Content-Type": asset.mimeType! },
-        body: blob,
+        headers: { "Content-Type": mimeType! },
+        body: bytes,
       });
       if (!uploaded.ok) return { error: "Couldn't upload the image." };
       const { storageId } = (await uploaded.json()) as { storageId: Id<"_storage"> };

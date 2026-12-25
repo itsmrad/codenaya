@@ -1,4 +1,9 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMemo } from "react";
+import { useMutation, useQueries, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+
+import { getAppError } from "@/lib/convex-error";
+
 import { Id } from "../../../../convex/_generated/dataModel";
 import { api } from "../../../../convex/_generated/api";
 
@@ -30,10 +35,23 @@ export const useFiles = (projectId: Id<"projects"> | null) => {
   return useQuery(api.files.getFiles, projectId && ready ? { projectId } : "skip");
 };
 
-/** The files with their text, for the preview. `useFiles` is metadata only (#412). */
+/**
+ * The files with their text, for the preview, or why they can't be read: a
+ * string, for a project with too much text. `useFiles` is metadata only (#412).
+ */
 export const useFilesWithContent = (projectId: Id<"projects"> | null) => {
   const ready = useImportDone(projectId);
-  return useQuery(api.files.getFilesWithUrls, projectId && ready ? { projectId } : "skip");
+  // `useQueries` hands back a failure instead of throwing it into the page's error boundary.
+  const queries = useMemo(
+    (): Parameters<typeof useQueries>[0] =>
+      projectId && ready ? { files: { query: api.files.getFilesWithUrls, args: { projectId } } } : {},
+    [projectId, ready],
+  );
+  const { files } = useQueries(queries) as { files?: FunctionReturnType<typeof api.files.getFilesWithUrls> | Error };
+  if (!(files instanceof Error)) return files;
+  const refused = getAppError(files);
+  if (refused?.code !== "LIMIT_EXCEEDED") throw files;
+  return refused.message;
 };
 
 export const useFile = (fileId: Id<"files"> | null) => {

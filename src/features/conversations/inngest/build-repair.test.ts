@@ -4,6 +4,7 @@
  * and found to stop by its run on every configured provider.
  */
 
+import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentStep } from "@/features/conversations/agent-steps";
@@ -15,6 +16,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 const state = vi.hoisted(() => ({
   providers: [] as SandboxProvider[],
   cooldown: undefined as unknown as ProviderCooldown,
+  project: null as object | null,
 }));
 
 // Not registered on main yet (#911): lets its prefixed ids parse.
@@ -30,7 +32,7 @@ vi.mock("@/features/sandbox-preview/server/provider/registry", async (importOrig
     ...(await importOriginal<typeof import("@/features/sandbox-preview/server/provider/registry")>()),
     getSandboxPool: () => state.providers.length ? {
       providers: state.providers,
-      health: { primary: "e2b", cooldown: state.cooldown },
+      health: { primary: "e2b", fallbacks: ["blaxel" as string as ProviderId], cooldown: state.cooldown },
       create: (opts: Parameters<SandboxProvider["create"]>[0]) =>
         createWithFailover(opts, { providers: state.providers, cooldown: state.cooldown }),
     } : null,
@@ -39,7 +41,7 @@ vi.mock("@/features/sandbox-preview/server/provider/registry", async (importOrig
 
 vi.mock("@/lib/convex-client", () => ({
   convex: {
-    query: vi.fn(async () => [
+    query: vi.fn(async (ref: Parameters<typeof getFunctionName>[0]) => getFunctionName(ref) === "system:getProjectById" ? state.project : [
       { _id: "v1", name: "package.json", type: "file", content: "{}" },
       { _id: "v2", name: "vite.config.ts", type: "file", content: "export default {};\n" },
     ]),
@@ -54,6 +56,7 @@ vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal)
 }));
 
 import { createProviderCooldown } from "@/features/sandbox-preview/server/provider/failover";
+import { convex } from "@/lib/convex-client";
 import { SandboxRateLimitError } from "@/features/sandbox-preview/server/provider/types";
 import type { VerifyAndFixOptions } from "../server/sandbox-repair";
 import { killRepairSandboxes, repairBuild } from "./build-repair";
@@ -62,8 +65,9 @@ import { stopRepairSandboxes } from "./stop-repair-sandboxes";
 
 const BLAXEL = "blaxel" as string as ProviderId;
 
-const fakeSandbox = (provider: ProviderId, id: string) => ({
+const fakeSandbox = (provider: ProviderId, id: string, account?: string) => ({
   provider,
+  account,
   id,
   run: vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" })),
   writeFiles: vi.fn(async () => {}),
@@ -87,6 +91,7 @@ let blaxel: ReturnType<typeof fakeProvider>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.project = null;
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   e2b = fakeProvider("e2b");
@@ -142,10 +147,49 @@ describe("build repair on any provider", () => {
     expect(blaxel.kill.mock.calls).toEqual([["blaxel_b", { requestTimeoutMs: 5_000 }]]);
   });
 
+  it("reaches and stops a sandbox on the account that made it, not on another of the same provider", async () => {
+    const theirs = { ...fakeProvider("e2b"), account: "conn1" };
+    state.providers = [e2b] as unknown as SandboxProvider[];
+    // Failover refuses a connected account, so it joins the pool once "its" sandbox exists.
+    e2b.create.mockImplementation(async () => {
+      state.providers.push(theirs as unknown as SandboxProvider);
+      return fakeSandbox("e2b", "same", "conn1");
+    });
+    e2b.list.mockRejectedValue(new Error("E2B down"));
+
+    await expect(repair()).resolves.toMatchObject({ ok: true });
+
+    expect(theirs.connect).toHaveBeenCalledExactlyOnceWith("same", { timeoutMs: 10 * 60_000 });
+    expect(theirs.kill).toHaveBeenCalledWith("same", { requestTimeoutMs: 5_000 });
+    expect(e2b.connect).not.toHaveBeenCalled();
+    expect(e2b.kill).not.toHaveBeenCalled();
+  });
+
   it("still fails closed when the primary's list fails", async () => {
     e2b.list.mockRejectedValue(new Error("E2B down"));
 
     await expect(killRepairSandboxes("run_7")).rejects.toThrow("E2B down");
+  });
+
+  it("bounds the direct kill on a fallback-created sandbox when the primary's list fails, and cools it", async () => {
+    vi.useFakeTimers();
+    try {
+      e2b.create.mockRejectedValue(new SandboxRateLimitError("quota"));
+      e2b.list.mockRejectedValue(new Error("E2B down"));
+      blaxel.kill.mockImplementation(() => new Promise<boolean>(() => {}));
+
+      let settled = false;
+      const done = repair().then((result) => { settled = true; return result; });
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(done).resolves.toMatchObject({ ok: true });
+      expect(blaxel.kill).toHaveBeenCalledWith("blaxel_new", { requestTimeoutMs: 5_000 });
+      expect(state.cooldown.isCoolingDown(BLAXEL)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops a cancelled run's sandboxes, skipping a failing fallback and cooling it", async () => {
@@ -161,6 +205,42 @@ describe("build repair on any provider", () => {
     expect(e2b.kill.mock.calls).toEqual([["e2b_a"]]);
     expect(blaxel.kill).not.toHaveBeenCalled();
     expect(state.cooldown.isCoolingDown(BLAXEL)).toBe(true);
+  });
+
+  it("leaves a project with its own install or build command alone: the repair would check with ours", async () => {
+    state.project = { settings: { buildCommand: "pnpm build", setBy: "agent" } };
+
+    await expect(repair()).resolves.toBeNull();
+    expect(e2b.create).not.toHaveBeenCalled();
+  });
+
+  it("also kills a stopped run's swarm sandboxes and deletes its snapshot, and lists nothing for a run without one", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
+    const deleteSnapshot = vi.fn(async () => true);
+    Object.assign(e2b, { deleteSnapshot });
+    const stop = (eventName: string) => drive({}, [], "", {
+      function_id: "codenaya-process-message", run_id: "run_7", event: { name: "message/sent", data: { messageId: "m7" } },
+    }, { fn: stopRepairSandboxes, eventName });
+
+    for (const eventName of ["inngest/function.cancelled", "inngest/function.failed"]) {
+      e2b.list.mockReset().mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ ...listed("worker"), metadata: { purpose: "swarm-worker" } }, { ...listed("preview"), metadata: { purpose: "preview" } }]);
+      e2b.kill.mockClear();
+      deleteSnapshot.mockClear();
+      vi.mocked(convex.query).mockClear().mockResolvedValueOnce("snap_7" as never);
+      expect((await stop(eventName)).finalType).toBe("function-resolved");
+      expect(convex.query).toHaveBeenCalledWith(expect.anything(), { internalKey: "ik", messageId: "m7" });
+      expect(e2b.list).toHaveBeenLastCalledWith({ metadata: { messageId: "m7" }, limit: 100 });
+      expect(e2b.kill.mock.calls).toEqual([["worker"]]);
+      expect(deleteSnapshot).toHaveBeenCalledExactlyOnceWith("snap_7");
+    }
+
+    e2b.list.mockReset().mockResolvedValue([]);
+    deleteSnapshot.mockClear();
+    vi.mocked(convex.query).mockResolvedValueOnce(null as never);
+    await stop("inngest/function.cancelled");
+    expect(e2b.list).toHaveBeenCalledTimes(1); // The repair sandboxes only.
+    expect(deleteSnapshot).not.toHaveBeenCalled();
   });
 
   it("does nothing without a configured provider", async () => {

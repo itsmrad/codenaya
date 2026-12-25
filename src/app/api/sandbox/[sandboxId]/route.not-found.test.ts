@@ -17,10 +17,10 @@ import { DELETE, PATCH, POST } from "./route";
 /** The real registry and E2B adapter, with E2B answering from `connect`. */
 const url = "http://localhost/api/sandbox/sbx_gone";
 const at = { params: Promise.resolve({ sandboxId: "sbx_gone" }) };
-const calls = () => [
-  DELETE(new Request(url, { method: "DELETE" }), at),
-  POST(new Request(url, { method: "POST", body: '{"action":"recover-esbuild"}' }), at),
-  PATCH(new Request(url, { method: "PATCH", body: JSON.stringify({ files: [{ path: "src/App.tsx", content: "x" }] }) }), at),
+const calls = (params = at) => [
+  DELETE(new Request(url, { method: "DELETE" }), params),
+  POST(new Request(url, { method: "POST", body: '{"action":"recover-esbuild"}' }), params),
+  PATCH(new Request(url, { method: "PATCH", body: JSON.stringify({ files: [{ path: "src/App.tsx", content: "x" }] }) }), params),
 ];
 
 beforeEach(() => {
@@ -38,7 +38,7 @@ describe("a sandbox E2B no longer has (PR3c)", () => {
 
     for (const response of await Promise.all(calls())) {
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({ error: "Sandbox not found" });
+      expect(await response.json()).toEqual({ error: "Sandbox not found", code: "sandbox_gone" });
     }
     expect(mocks.connect).toHaveBeenCalledTimes(3);
   });
@@ -53,5 +53,15 @@ describe("a sandbox E2B no longer has (PR3c)", () => {
     expect(await deleted.json()).toEqual({ success: false, error: "bad key" });
     expect(recovered.status).toBe(502);
     expect(patched.status).toBe(500);
+  });
+});
+
+describe("a sandbox id that names a connected account, while those are off", () => {
+  it("gets the unknown-id 404 on every method, without asking E2B for it", async () => {
+    for (const response of await Promise.all(calls({ params: Promise.resolve({ sandboxId: "e2b~conn1:sbx_1" }) }))) {
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "Sandbox not found", code: "sandbox_gone" });
+    }
+    expect(mocks.connect).not.toHaveBeenCalled();
   });
 });

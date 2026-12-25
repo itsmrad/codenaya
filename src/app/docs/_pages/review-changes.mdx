@@ -1,0 +1,78 @@
+import { APPROVAL_TIMEOUT_MS } from "@/features/integrations/server/mcp/approval";
+
+Unless you [choose otherwise](/docs/modes#decide-how-much-it-asks), the agent changes your files without asking, because every run can be undone. It always asks before a risky action in a connected service.
+
+## Look at the changes of a run
+
+Press **Review changes** under a reply. You see every file the run touched, with old and new lines.
+
+- To take back one file, press **Revert this file**.
+- To take back everything, press **Restore to before this run**.
+
+You can revert when no run is going. Pictures and very large files are listed without a comparison.
+
+## Get a short tour of a run
+
+Press **Explain changes** under a reply. A model reads what the run changed and writes a short tour: what changed, why, and what to try out, with links to the files.
+
+Before it starts, the window says that this uses credits. If the run used your own AI key, the tour does too and costs no credits. The tour is saved with the run, so you pay for it once.
+
+## Ask for a second opinion
+
+Press **Second opinion** under a reply. A different model reads the changes without having written them, and lists real problems. If the project has saved instructions or an `AGENTS.md` or `CLAUDE.md` file, it checks against those too.
+
+- **Fix this** sends the problem to the chat as a request.
+- **Not important** puts it aside. You can bring it back.
+
+It reads only what is new since the last review in this project. It never starts by itself, and the window says before it starts that this uses credits. When your plan or your key has only one model, that one reads the changes. A review can miss problems, so still try the app yourself.
+
+## Comment on lines
+
+1. Select lines in the changes, or in a file in the **Code** tab.
+2. Press **Comment**, or <Keys combo="mod+j" /> in the code editor, and say what should be different.
+3. Do this in as many files as you like. The comments wait in a list below the code.
+4. Press **Send to chat**. All of them go to the agent as one message, each with its file, its lines and the code.
+
+Comments that you did not send stay in this browser until you sign out. If the lines are different by now, the comment says so.
+
+## What the result says
+
+| Mark | Meaning |
+| --- | --- |
+| **Verified** | The agent checked its work and found no errors. |
+| **Unverified** | Files changed, but no check confirmed them. Look at the preview yourself. |
+| **Unresolved errors** | A check failed at the end. Ask the agent to fix it. |
+| **No changes** | No file was changed. |
+
+**Verified** means that the code holds together. It does not mean that the app does what you had in mind. Always click through it.
+
+## What the agent checks
+
+Before it says that it is done, the agent installs your packages, checks the types, makes the production build and, when it can, opens the first page of the built app. It does not open the app while your preview is running in the same sandbox, or when your project has its own build command. If the page answers with a server error, it repairs that. Where the check has a browser, it does the same for a page that throws an error or stays blank. If the repairs it may make are used up, the reply says so.
+
+New Vite apps also come with ESLint (`npm run lint`), and the same check runs it. A broken Rule of Hooks counts as an error for the agent to fix. Other findings, such as an image without a text description, are only notes.
+
+Under the reply, **Checked** and **Not checked** say how far the check got this time. It does not cover every form, button and page, so try the rest yourself.
+
+### The agent tries your app
+
+When the agent has built something people use, such as a form, it can try it before it says that it is done. It clicks, types made-up values, presses Enter, chooses from a list and looks for a text, starting on the first page. **Checked** then says how many steps worked, and the reply says what it tried. Under the reply is a picture of the app after each try. Click it to see it in full.
+
+One try has at most 8 steps and about 20 seconds, and one run has at most 3 tries. It uses a separate copy of the built app, not your open preview. It needs a browser in that sandbox, and stops when the app goes to another site. The copy can still send data to services that are written into your code.
+
+The check does not get your environment variables. If your project has any, a page that breaks without them is not counted as an error. In that case **Not checked** says that nobody has seen the app open.
+
+## Approve an action in a connected service
+
+If you use [integrations](/docs/integrations), the agent can work in services such as a database. Before an action there that can change or delete data, it stops and asks in the chat. The card shows the service, the action and the exact input.
+
+- **Approve this run** allows this one action.
+- **Deny** refuses it. The agent is told and goes on without it.
+
+You have {APPROVAL_TIMEOUT_MS / 60_000} minutes. After that the request expires and nothing is run. If you stop the agent, or its run ends another way, a request that is still waiting closes at once.
+
+<Warning>
+These actions touch your real data. Restoring a checkpoint does not undo them.
+</Warning>
+
+If you are on another page, **Needs you** in the header lists what is waiting, from all of your projects. The project's card on the dashboard shows the same mark.

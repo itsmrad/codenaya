@@ -248,6 +248,8 @@ describe("envVarsPromptSection", () => {
 
   it("says when none are set, and lists nothing when the names are unknown", () => {
     expect(envVarsPromptSection([])).toContain("None are set in this project yet.");
+    expect(envVarsPromptSection([])).not.toContain("requestEnvVar");
+    expect(envVarsPromptSection([], true)).toContain("requestEnvVar");
     expect(envVarsPromptSection(undefined)).not.toMatch(/Set in this project|None are set/);
   });
 });

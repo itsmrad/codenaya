@@ -1,12 +1,13 @@
-import { useId, type ReactNode } from "react";
-import { ImageOffIcon, PlusIcon } from "lucide-react";
+import dynamic from "next/dynamic";
+import { type ReactNode, useId } from "react";
+import { ImageOffIcon, Loader2Icon, PaperclipIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
 
 import {
-  PromptInputAttachment,
-  PromptInputAttachments,
   PromptInputButton,
   usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
+
+import { FileTypeIcon } from "@/components/file-type-icon";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -15,63 +16,192 @@ import {
 } from "@/components/ui/tooltip";
 
 import type { AgentModelChoice } from "../agent-models";
+import { MAX_CHAT_IMAGES } from "../chat-images";
+import { elementLabel } from "../selected-elements";
+import { type ChatDraft, updateChatDraft } from "../store/chat-drafts";
 import type { VisionSwitch } from "../vision-switch";
 
+// Its own chunk, for the first load budget.
+const MarkUpButton = dynamic(() => import("./picture-markup").then((mod) => mod.MarkUpButton), { ssr: false });
+
 /**
- * Image attachments in the chat composer. Picking, pasting and dropping files,
- * and the type, size and count limits, are PromptInput's; these render inside
- * it and read its attachments.
+ * What goes with the message, shown above its text: images, code selections and
+ * preview elements, each removable by mouse, touch or keyboard. Picking, pasting
+ * and dropping images, and their type, size and count limits, are PromptInput's;
+ * these render inside it and read its attachments.
  */
 
-export const ComposerAttachButton = ({ disabled }: { disabled?: boolean }) => {
+/** An icon button in the composer: 32 px with a mouse, 44 px high where a finger is likely. Narrower when Send would not fit. */
+export const TOOL_BUTTON =
+  "size-8 min-w-7 shrink rounded-sm text-muted-foreground hover:text-foreground max-md:h-11 max-md:w-10 pointer-coarse:h-11 pointer-coarse:w-10";
+
+export const ComposerAttachButton = () => {
   const { openFileDialog } = usePromptInputAttachments();
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <PromptInputButton
-          disabled={disabled}
-          aria-label="Attach images"
-          className="size-8 rounded-lg"
+          aria-label="Attach files"
+          className={TOOL_BUTTON}
           onClick={openFileDialog}
         >
-          <PlusIcon className="size-4" />
+          <PaperclipIcon className="size-4" />
         </PromptInputButton>
       </TooltipTrigger>
-      <TooltipContent>Attach images</TooltipContent>
+      <TooltipContent>Attach images or text files</TooltipContent>
     </Tooltip>
   );
 };
 
-/**
- * Thumbnails of the attached images, plus a hint when the model can't read
- * them: a one-click switch to `visionSwitch` (#562), which only changes the
- * picked model and keeps the draft and images for the user to send.
- */
-export const ComposerImages = ({
+const Chip = ({
+  icon,
+  name,
+  detail,
+  title,
+  action,
+  onRemove,
+}: {
+  icon: ReactNode;
+  name: string;
+  detail?: string;
+  title?: string;
+  /** One more button, before Remove. */
+  action?: ReactNode;
+  onRemove: () => void;
+}) => (
+  <li className="flex h-9 min-w-0 max-w-full items-center gap-2 rounded-lg bg-secondary pl-2 text-[13px] text-secondary-foreground max-md:h-11 pointer-coarse:h-11">
+    {icon}
+    <span className="min-w-0 truncate" title={title ?? name}>
+      {name}
+    </span>
+    {detail && <span className="shrink-0 text-xs text-muted-foreground">{detail}</span>}
+    {action}
+    <button
+      type="button"
+      aria-label={`Remove ${name}${detail ? `, ${detail}` : ""}`}
+      onClick={(event) => {
+        // The chip goes away with its button; keep focus in the composer.
+        event.currentTarget.form?.querySelector("textarea")?.focus();
+        onRemove();
+      }}
+      className="grid h-full w-8 shrink-0 place-items-center rounded-r-lg text-muted-foreground outline-hidden transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-md:w-11 pointer-coarse:w-11"
+    >
+      <XIcon className="size-4" aria-hidden />
+    </button>
+  </li>
+);
+
+/** The code selections and preview elements of a draft, and its images. */
+export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: ChatDraft }) => {
+  const { files, remove } = usePromptInputAttachments();
+  const { contexts, elements } = draft;
+  if (!files.length && !contexts.length && !elements.length) return null;
+
+  return (
+    <ul
+      aria-label="Attached to this message"
+      data-testid="composer-attachments"
+      className="flex max-h-40 w-full flex-wrap gap-1.5 overflow-y-auto px-3 pt-3 max-md:max-h-52 pointer-coarse:max-h-52"
+    >
+      {files.map((file) => (
+        <Chip
+          key={file.id}
+          icon={
+            file.prepare ? (
+              <Loader2Icon className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element -- a local blob: URL
+              <img src={file.url} alt={file.filename || "Attached image"} className="-ml-1 size-7 shrink-0 rounded-md object-cover max-md:size-9 pointer-coarse:size-9" />
+            )
+          }
+          name={file.filename || "Image"}
+          detail={file.prepare && "Preparing…"}
+          action={!file.prepare && <MarkUpButton file={file} draftKey={draftKey} />}
+          onRemove={() => remove(file.id)}
+        />
+      ))}
+      {contexts.map(({ id, fileName, startLine, endLine, document }) => (
+        <Chip
+          key={id}
+          icon={<FileTypeIcon fileName={fileName} autoAssign className="size-4 shrink-0" />}
+          name={fileName}
+          detail={document ? `${endLine} ${endLine === 1 ? "line" : "lines"}` : startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`}
+          onRemove={() =>
+            updateChatDraft(draftKey, { contexts: contexts.filter((context) => context.id !== id) })
+          }
+        />
+      ))}
+      {/* The label is page content, so it only ever renders as escaped text (#227). */}
+      {elements.map((element) => (
+        <Chip
+          key={element.key}
+          icon={<SquareMousePointerIcon className="size-4 shrink-0 text-brand" aria-hidden />}
+          name={elementLabel(element)}
+          title={element.domPath}
+          onRemove={() =>
+            updateChatDraft(draftKey, { elements: elements.filter(({ key }) => key !== element.key) })
+          }
+        />
+      ))}
+    </ul>
+  );
+};
+
+/** A line above the text about the images: not kept, too many, or unreadable by the model. */
+export const ComposerImageNotes = ({
+  draftKey,
+  lostImages,
   acceptsImages,
   visionSwitch,
   onSwitchModel,
 }: {
+  draftKey: string;
+  /** Images the saved draft had that this browser didn't keep. */
+  lostImages: number;
   acceptsImages: boolean;
+  /**
+   * A one-click switch to a model that reads images (#562). It only changes the
+   * picked model and keeps the draft and images for the user to send.
+   */
   visionSwitch?: VisionSwitch;
   onSwitchModel: (choice: AgentModelChoice) => void;
 }) => {
   const { files } = usePromptInputAttachments();
   const billingId = useId();
-  if (files.length === 0) return null;
 
   return (
-    <div className="w-full">
-      <PromptInputAttachments className="p-2 pb-0" data-testid="composer-attachments">
-        {(file) => <PromptInputAttachment data={file} />}
-      </PromptInputAttachments>
-      {!acceptsImages && (
+    <>
+      {lostImages > 0 && (
+        <div role="status" className="flex w-full items-center gap-2 pt-2 pl-3.5 pr-1.5 text-[13px] text-muted-foreground">
+          <ImageOffIcon className="size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">
+            {lostImages === 1
+              ? "1 image wasn't kept with this draft. Attach it again to send it."
+              : `${lostImages} images weren't kept with this draft. Attach them again to send them.`}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="max-md:h-11 pointer-coarse:h-11"
+            onClick={() => updateChatDraft(draftKey, { imageIds: files.map(({ id }) => id) })}
+          >
+            OK
+          </Button>
+        </div>
+      )}
+      {/* A message that was not sent came back to a box that had new ones by then. */}
+      {files.length > MAX_CHAT_IMAGES && (
+        <div role="alert" className="w-full px-3.5 pt-2.5 text-[13px] text-destructive">
+          A message can have {MAX_CHAT_IMAGES} images. Remove {files.length - MAX_CHAT_IMAGES} to send.
+        </div>
+      )}
+      {files.length > 0 && !acceptsImages && (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-3 pt-2 text-xs text-destructive"
+          className="flex w-full flex-wrap items-center gap-x-2 gap-y-1.5 px-3.5 pt-2.5 text-[13px] text-destructive"
         >
-          <ImageOffIcon className="size-3.5 shrink-0" />
           {visionSwitch ? (
             <>
               This model can&apos;t read images.
@@ -79,7 +209,7 @@ export const ComposerImages = ({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-6 px-2 text-xs"
+                className="text-foreground max-md:h-11 pointer-coarse:h-11"
                 aria-describedby={billingId}
                 onClick={() => onSwitchModel(visionSwitch.choice)}
               >
@@ -94,13 +224,6 @@ export const ComposerImages = ({
           )}
         </div>
       )}
-    </div>
+    </>
   );
 };
-
-/** Hands the attachment count to a render prop, for controls outside the body. */
-export const WithAttachmentCount = ({
-  children,
-}: {
-  children: (count: number) => ReactNode;
-}) => children(usePromptInputAttachments().files.length);

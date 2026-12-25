@@ -12,13 +12,17 @@ import { type MessageMode, SWARM_MODE } from "../../plan-mode";
 import { FOUNDATION_MAX_STEPS } from "../../constants";
 import { MAX_SWARM_DEPTH, classifySwarmPrompt } from "../../swarm";
 import { SWARM_SOLO_STEP_ID } from "../../swarm-status";
-import { SWARM_ORCHESTRATOR_NOTE, SWARM_SUBORCH_OPTION_NOTE } from "../constants";
+import { MAX_AGENT_STEPS, MAX_SWARM_ORCHESTRATOR_STEPS, SWARM_ORCHESTRATOR_NOTE, SWARM_SUBORCH_OPTION_NOTE } from "../constants";
+import { AccessUnconfirmedError, InferenceRefusedError } from "@/features/ai-providers/server/inference-gate";
+import { isRelayFailure } from "@/features/ai-providers/server/model-relay";
 import { redactSecrets } from "@/features/integrations/server/mcp/redact";
 
 import { createDelegateTasksTool } from "../tools/delegate-tasks";
 import { getProjectFiles, indexProjectFiles, normalizePath } from "../tools/paths";
 import { UNFINISHED_REPLY } from "./conversation-history";
 import { FOUNDATION_REFUSAL, guardFoundation } from "./ownership-guard";
+import type { RunCap } from "./run-cap";
+import { AdmittedMcpUnavailableError } from "./unknown-tools";
 
 /** The orchestrator's forced turn: the same agent with tool_choice set to delegateTasks. */
 export const SWARM_DELEGATE_AGENT_NAME = "codenaya-delegate";
@@ -35,9 +39,10 @@ const wrote = (result: AgentResult) =>
  */
 export const swarmRequest = (earlierTurns: readonly TextMessage[], request: string) => {
   const pending: string[] = [];
-  for (let i = earlierTurns.length - 2; i >= 0 && earlierTurns[i + 1].content === UNFINISHED_REPLY; i -= 2) {
-    const { content } = earlierTurns[i];
-    pending.unshift(typeof content === "string" ? content : content.map((part) => part.text).join(""));
+  const textOf = ({ content }: TextMessage) =>
+    typeof content === "string" ? content : content.map((part) => part.text).join("");
+  for (let i = earlierTurns.length - 2; i >= 0 && textOf(earlierTurns[i + 1]).startsWith(UNFINISHED_REPLY); i -= 2) {
+    pending.unshift(textOf(earlierTurns[i]));
   }
   return [...pending, request].join("\n\n");
 };
@@ -51,10 +56,13 @@ export interface SwarmRun {
   forceDelegation: (results: AgentResult[], callCount: number) => boolean;
   /** The forced turn's agent, made to never fail the run: an error falls back to solo, with its reason. */
   catchDelegation: <T extends StateData>(agent: Agent<T>) => Agent<T>;
+  /** Model calls the run may make: fewer when workers do most of the work, a normal build's when it builds solo. */
+  maxSteps: () => number;
 }
 
 const NO_SWARM: SwarmRun = {
   tools: [], promptNote: "", guard: (tool) => tool, forceDelegation: () => false, catchDelegation: (agent) => agent,
+  maxSteps: () => MAX_AGENT_STEPS,
 };
 
 /**
@@ -68,10 +76,14 @@ const NO_SWARM: SwarmRun = {
  * a write is refused, a turn writes nothing after earlier writes, it would end, or
  * FOUNDATION_MAX_STEPS ran. A solo run records the classifier's reason for the board.
  */
-export const swarmRun = async ({ mode, request, internalKey, messageId, projectId, ownerId, model, step }: {
+export const swarmRun = async ({ mode, request, projectGuidance, supervised, runCap, internalKey, messageId, projectId, ownerId, model, step }: {
   mode?: MessageMode;
   /** `swarmRequest`'s text. */
   request: string;
+  /** The prompt sections with the project's instructions, for the workers' prompt too. */
+  projectGuidance: string;
+  supervised?: boolean;
+  runCap?: RunCap;
   internalKey: string;
   messageId: Id<"messages">;
   projectId: Id<"projects">;
@@ -104,7 +116,7 @@ export const swarmRun = async ({ mode, request, internalKey, messageId, projectI
   };
 
   // Rebuilt on every replay: tool handlers and the router re-run in order.
-  const state = { delegated: false };
+  const state = { delegated: false, workersWrote: false };
   let fellBack = false;
   const open = () => !split.delegate || state.delegated || fellBack;
   return {
@@ -116,12 +128,17 @@ export const swarmRun = async ({ mode, request, internalKey, messageId, projectI
       ownerId: ownerId ?? "",
       model: choice,
       originalPrompt: request,
+      projectGuidance,
+      supervised,
+      runCap,
       maxDepth,
       state,
       ...(split.delegate ? { soloRefusal: split.reason } : {}),
     })],
     promptNote: SWARM_ORCHESTRATOR_NOTE + (maxDepth >= MAX_SWARM_DEPTH ? SWARM_SUBORCH_OPTION_NOTE : ""),
     guard: guardFoundation(open, existing),
+    // Only a split run delegates early; a late, voluntary delegation must keep turns to integrate.
+    maxSteps: () => split.delegate && !fellBack && state.workersWrote ? MAX_SWARM_ORCHESTRATOR_STEPS : MAX_AGENT_STEPS,
     catchDelegation: (agent) => {
       const run = agent.run.bind(agent);
       agent.run = async (...args) => {
@@ -129,12 +146,13 @@ export const swarmRun = async ({ mode, request, internalKey, messageId, projectI
           return await run(...args);
         } catch (error) {
           // Workers already run: a later error in this turn is the run's, not a failed delegation.
-          if (state.delegated) throw error;
+          // A refused run may not go on solo either, and unread access is the function's to retry.
+          if (state.delegated || error instanceof InferenceRefusedError || error instanceof AccessUnconfirmedError || error instanceof AdmittedMcpUnavailableError) throw error;
           // A provider that refuses the forced call (or any error in this turn) must not fail the run.
           fellBack = true;
           const raw = String((error as { message?: unknown } | null)?.message ?? error);
           // Redacted before the cut, so a key is never left half-recognisable.
-          const message = sanitizeAgentText(redactSecrets(raw).text).slice(0, 160);
+          const message = isRelayFailure(error) ? "the model's reply failed" : sanitizeAgentText(redactSecrets(raw).text).slice(0, 160);
           await recordSolo(`delegation failed (${message})`);
           return new AgentResult(agent.name, [], [], new Date());
         }

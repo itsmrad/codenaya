@@ -7,8 +7,10 @@ import { Moon, Sun } from "lucide-react";
 
 import { revealTheme } from "@/lib/reveal-theme";
 
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CodenayaLogo } from "@/components/codenaya-logo";
+import { NeedsYouSlot } from "@/features/integrations/components/needs-you-slot";
 import { SIGN_IN_URL, SIGN_UP_URL } from "@/features/auth/constants";
 
 import { HelpMenu } from "./help-menu";
@@ -16,11 +18,15 @@ import { UserMenu } from "./user-menu";
 
 const cell = "flex h-full items-center border-border";
 
+/** The dashboard's column: 1200 px of content, with the same edges from the header to the last row. */
+export const DASHBOARD_COLUMN = "mx-auto w-full max-w-[1248px] px-4 sm:px-6";
+
 /**
- * The in-app header, in cells like the public navbar. `framed` puts it on the
- * dashboard's 1200px frame; full-width pages leave it off.
+ * The in-app header, in cells like the public navbar. `framed` puts it on a
+ * 1200px frame, `plain` on the dashboard's column without any lines;
+ * full-width pages leave both off.
  */
-export const AppNavbar = ({ framed = false }: { framed?: boolean }) => {
+export const AppNavbar = ({ framed = false, plain = false }: { framed?: boolean; plain?: boolean }) => {
   // Public pages use MarketingNavbar, but in-app pages such as "Project not
   // found" can be reached signed out, so those visitors get auth links.
   const { isSignedIn } = useAuth();
@@ -28,8 +34,14 @@ export const AppNavbar = ({ framed = false }: { framed?: boolean }) => {
 
   return (
     <>
-      <header className="sticky top-0 z-50 shrink-0 border-b border-border bg-background/80 backdrop-blur-xl backdrop-saturate-150">
-        <nav className={`mx-auto flex h-14 w-full items-stretch ${framed ? "max-w-[1200px] border-x border-border" : ""}`}>
+      <header className={cn("sticky top-0 z-50 shrink-0 bg-background/80 backdrop-blur-xl backdrop-saturate-150", !plain && "border-b border-border")}>
+        <nav
+          className={cn(
+            "mx-auto flex h-14 w-full items-stretch",
+            framed && "max-w-[1200px] border-x border-border",
+            plain && [DASHBOARD_COLUMN, "[&_.border-border]:border-0 [&>a]:pl-0 [&>div]:-mr-3"],
+          )}
+        >
           {/* Left — Brand */}
           <Link href="/" className={`${cell} group gap-2.5 border-r px-5`}>
             <CodenayaLogo
@@ -43,6 +55,7 @@ export const AppNavbar = ({ framed = false }: { framed?: boolean }) => {
 
           {/* Right — Theme + Help + User */}
           <div className="ml-auto flex items-stretch">
+            <NeedsYouSlot />
             {/* Icons swap in CSS, so the server render matches before the theme is known. */}
             <button
               type="button"
@@ -69,10 +82,10 @@ export const AppNavbar = ({ framed = false }: { framed?: boolean }) => {
                   href={SIGN_IN_URL}
                   className={`${cell} border-l px-4 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground`}
                 >
-                  Log in
+                  Sign in
                 </Link>
                 <div className={`${cell} border-l px-2`}>
-                  <Button asChild size="sm" className="rounded-md bg-brand text-brand-foreground hover:bg-brand/90">
+                  <Button asChild size="sm" className="rounded-md">
                     <Link href={SIGN_UP_URL}>Sign Up</Link>
                   </Button>
                 </div>

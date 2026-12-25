@@ -6,10 +6,11 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
-import { detectCredential } from "@/features/integrations/credential-guard";
+import { detectCredential, FIRST_PROMPT_KEY_REFUSAL } from "@/features/integrations/credential-guard";
 import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import type { AgentModelChoice } from "@/features/conversations/agent-models";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
+import type { DesignKitName } from "@/features/conversations/design-kits";
 import { askSetupQuestions } from "@/features/conversations/components/setup-questions-dialog";
 import {
   setupQuestionsFor,
@@ -17,17 +18,13 @@ import {
   withSetupDecisions,
 } from "@/features/conversations/setup-questions";
 import type { StarterTemplateId } from "@/features/templates/templates";
-import { INSUFFICIENT_CREDITS_CODE } from "@/features/billing/credits";
-import { MODEL_LIMIT_CODE } from "@/features/billing/model-spend";
-import { isPromoRefusalCode } from "@/features/promotions/github-promo";
+import { isSendRefusal } from "@/features/conversations/send-refusal";
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 
 import type { ProjectFramework } from "../utils/project-framework";
 import { clearPendingPrompt } from "../utils/pending-prompt";
 import { getProjectGeneration, isCurrentProjectGeneration } from "../utils/project-handoff";
 import { useUpdateProjectInstructions } from "./use-projects";
-
-const CREDENTIAL_ERROR =
-  "Remove credentials from the prompt. Create the project first, then add the MCP connection through Integrations.";
 
 /** The create-with-prompt body; build omits the mode, as the chat composer does. */
 export const createWithPromptBody = (
@@ -37,6 +34,7 @@ export const createWithPromptBody = (
   fromLanding?: boolean,
   mode?: ComposerMode,
   framework?: ProjectFramework,
+  designKit?: DesignKitName,
 ) => ({
   prompt,
   model,
@@ -44,6 +42,7 @@ export const createWithPromptBody = (
   fromLanding,
   ...(framework ? { framework } : {}),
   ...(mode && mode !== "build" ? { mode } : {}),
+  ...(designKit ? { designKit } : {}),
 });
 
 /**
@@ -52,7 +51,8 @@ export const createWithPromptBody = (
  * A `templateId` seeds the project with that starter template's files first;
  * `fromLanding` marks a prompt typed on the landing page before sign-up;
  * `mode` starts the first run in Ask / Plan or Swarm mode;
- * `framework` overrides prompt detection when picked in the new-project composer.
+ * `framework` overrides prompt detection when picked in the new-project composer;
+ * `designKit` is the look picked in the style gallery.
  * `createProject` resolves to true once it navigates, so callers can clear
  * their input or close a dialog.
  */
@@ -70,6 +70,7 @@ export const useCreateProjectFromPrompt = () => {
       fromLanding?: boolean,
       mode?: ComposerMode,
       framework?: ProjectFramework,
+      designKit?: DesignKitName,
     ): Promise<boolean> => {
       if (submitting.current) return false;
       // After a user change this call belongs to the previous user: it must not navigate, toast or clear drafts.
@@ -84,7 +85,7 @@ export const useCreateProjectFromPrompt = () => {
       // A landing draft with a credential can never be created as written: drop it so Retry isn't offered.
       if (detectCredential(text).detected) {
         if (fromLanding) clearPendingPrompt();
-        toast.error(CREDENTIAL_ERROR);
+        toast.error(FIRST_PROMPT_KEY_REFUSAL);
         return false;
       }
 
@@ -100,7 +101,8 @@ export const useCreateProjectFromPrompt = () => {
 
         const { projectId } = await ky
           .post("/api/projects/create-with-prompt", {
-            json: createWithPromptBody(withSetupAnswers(text, answers), agentModel, templateId, fromLanding, mode, framework),
+            json: createWithPromptBody(withSetupAnswers(text, answers), agentModel, templateId, fromLanding, mode, framework, designKit),
+            timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<{ projectId: Id<"projects"> }>();
 
@@ -132,18 +134,11 @@ export const useCreateProjectFromPrompt = () => {
           if (body.code === "credential_detected") {
             if (stale()) return false;
             if (fromLanding) clearPendingPrompt();
-            toast.error(body.error ?? CREDENTIAL_ERROR);
+            toast.error(body.error ?? FIRST_PROMPT_KEY_REFUSAL);
             return false;
           }
-          // Platform AI has no key, a promo model can't run, credits ran out,
-          // or Swarm is switched off; nothing was created.
-          const refused =
-            body.code === "ai_not_configured" ||
-            body.code === "swarm_disabled" ||
-            body.code === INSUFFICIENT_CREDITS_CODE ||
-            body.code === MODEL_LIMIT_CODE ||
-            isPromoRefusalCode(body.code);
-          if (refused && body.error) {
+          // Nothing was created.
+          if (isSendRefusal(body.code) && body.error) {
             toastError(body.error);
             return false;
           }

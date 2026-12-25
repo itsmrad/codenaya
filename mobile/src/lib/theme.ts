@@ -19,17 +19,17 @@ export const light = {
 };
 
 export const dark: typeof light = {
-  background: "#09090b",
-  foreground: "#f0ece6",
-  card: "#131316",
-  primary: "#f0ece6",
-  primaryForeground: "#09090b",
-  muted: "#1c1c20",
-  mutedForeground: "#8a8580",
+  background: "#0a0a0a",
+  foreground: "#ededed",
+  card: "#111111",
+  primary: "#ededed",
+  primaryForeground: "#0a0a0a",
+  muted: "#1a1a1a",
+  mutedForeground: "#a1a1a1",
   destructive: "#ef4444",
-  border: "rgba(255, 255, 255, 0.08)",
+  border: "rgba(255, 255, 255, 0.1)",
   brand: "#e8824f",
-  brandForeground: "#09090b",
+  brandForeground: "#0a0a0a",
   brandText: "#e8824f",
   success: "#4ade80",
 };

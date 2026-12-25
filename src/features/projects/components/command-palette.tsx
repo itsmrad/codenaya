@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { useAuth } from "@clerk/nextjs";
 import { Authenticated } from "convex/react";
 import { useTheme } from "next-themes";
@@ -15,10 +16,14 @@ import {
   EyeIcon,
   GitBranchIcon,
   GlobeIcon,
+  GraduationCapIcon,
   HistoryIcon,
   KeyboardIcon,
   KeyRoundIcon,
   LayoutTemplateIcon,
+  ListTodoIcon,
+  ListXIcon,
+  NetworkIcon,
   Loader2Icon,
   type LucideIcon,
   MoonIcon,
@@ -26,7 +31,6 @@ import {
   PlugIcon,
   PlusIcon,
   RocketIcon,
-  SparklesIcon,
   SunIcon,
   UploadIcon,
   UsersIcon,
@@ -54,9 +58,12 @@ import { SETTINGS_NAV } from "@/features/settings/nav";
 
 import { useProjects } from "../hooks/use-projects";
 import { useChatPanelStore } from "../store/use-chat-panel-store";
-import { ImportGithubDialog } from "./import-github-dialog";
-import { NewProjectDialog } from "./new-project-dialog";
 import { Doc } from "../../../../convex/_generated/dataModel";
+
+const CommandPaletteDialogs = dynamic(
+  () => import("./command-palette-dialogs").then((m) => m.CommandPaletteDialogs),
+  { ssr: false },
+);
 
 const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
   "show-code": CodeIcon,
@@ -65,21 +72,27 @@ const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
   "show-preview": EyeIcon,
   "toggle-chat": PanelLeftIcon,
   "new-conversation": PlusIcon,
+  "new-lead-chat": NetworkIcon,
+  "start-from-task": ListTodoIcon,
   "past-conversations": HistoryIcon,
   "version-history": ClockArrowUpIcon,
+  "quiet-chat": ListXIcon,
   publish: RocketIcon,
   "download-zip": DownloadIcon,
   "export-github": UploadIcon,
   integrations: PlugIcon,
-  skills: SparklesIcon,
+  skills: GraduationCapIcon,
   "env-vars": KeyRoundIcon,
 };
 
 /** Actions that act on the chat, so a hidden chat panel is shown first. */
 const CHAT_COMMANDS = new Set<ProjectCommandId>([
   "new-conversation",
+  "new-lead-chat",
+  "start-from-task",
   "past-conversations",
   "version-history",
+  "quiet-chat",
 ]);
 
 const ICON_CLASS = "size-4 text-muted-foreground";
@@ -125,7 +138,7 @@ const ProjectItems = ({ onSelect }: { onSelect: (href: string) => void }) => {
  * the theme, and, in the IDE, run the toolbar's actions. Mounted once in the
  * root layout for signed-in users.
  */
-export const CommandPalette = () => {
+export const CommandPalette = ({ restrictFree }: { restrictFree: boolean }) => {
   const { isSignedIn } = useAuth();
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
@@ -133,6 +146,9 @@ export const CommandPalette = () => {
   const openShortcuts = useShortcutsDialog((state) => state.setOpen);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  // Fetched when the palette first opens, so a dialog picked from it opens at once.
+  const [dialogsWanted, setDialogsWanted] = useState(false);
+  if (open && !dialogsWanted) setDialogsWanted(true);
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -168,10 +184,10 @@ export const CommandPalette = () => {
         title="Command palette"
         description="Search for a project, a page or an action"
         showCloseButton={false}
-        // The prompt box's window look: mono bar, mono group labels, brand selection.
-        className="rounded-lg sm:max-w-xl [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-normal [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.14em] [&_[cmdk-item][data-selected=true]]:bg-brand/[0.07]"
+        // The prompt box's window look: title bar, plain group labels, brand selection.
+        className="rounded-lg sm:max-w-xl [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-normal [&_[cmdk-item][data-selected=true]]:bg-brand/[0.07]"
       >
-        <div className="flex h-10 items-center gap-2 border-b border-border bg-muted/40 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+        <div className="flex h-10 items-center gap-2 border-b border-border bg-muted/40 px-4 text-xs text-muted-foreground">
           <span className="size-1.5 motion-safe:animate-pulse rounded-full bg-brand" />
           Commands
         </div>
@@ -245,17 +261,21 @@ export const CommandPalette = () => {
             </CommandItem>
           </CommandGroup>
         </CommandList>
-        <div className="flex h-10 items-center gap-4 border-t border-border bg-muted/30 px-4 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+        <div className="flex h-10 items-center gap-4 border-t border-border bg-muted/30 px-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5"><Kbd>↑↓</Kbd> Move</span>
           <span className="flex items-center gap-1.5"><Kbd>↵</Kbd> Run</span>
           <span className="ml-auto flex items-center gap-1.5"><Kbd>Esc</Kbd> Close</span>
         </div>
       </CommandDialog>
-      {/* Mounted only while open: the composer subscribes to model queries. */}
-      <Authenticated>
-        {newProjectOpen && <NewProjectDialog open onOpenChange={setNewProjectOpen} />}
-        {importOpen && <ImportGithubDialog open onOpenChange={setImportOpen} />}
-      </Authenticated>
+      {dialogsWanted && (
+        <CommandPaletteDialogs
+          restrictFree={restrictFree}
+          newProjectOpen={newProjectOpen}
+          onNewProjectOpenChange={setNewProjectOpen}
+          importOpen={importOpen}
+          onImportOpenChange={setImportOpen}
+        />
+      )}
     </>
   );
 };

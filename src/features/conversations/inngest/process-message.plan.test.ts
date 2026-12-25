@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
@@ -75,7 +75,7 @@ describe("processMessage in plan mode", () => {
   it("registers no write tools and replies with the plan", async () => {
     const outcome = await drive(
       { modelId: "x-ai/grok-4.7" },
-      [{ data: text("Todo app") }, { data: text(PLAN) }],
+      [{ data: text(PLAN) }],
       "todo app",
       { mode: "plan" },
     );
@@ -86,6 +86,7 @@ describe("processMessage in plan mode", () => {
       ["listFiles", "loadSkill", "readFiles", "searchFiles", "scrapeUrls"].sort(),
     );
     expect(String(body.messages[0].content)).toContain("## Ask / Plan mode");
+    expect(String(body.messages[0].content)).not.toContain("updateTodos");
     expect(mutationNames()).not.toContain("system:createProjectCheckpoint");
     expect(mocks.mutation).toHaveBeenCalledWith(
       expect.anything(),
@@ -95,12 +96,12 @@ describe("processMessage in plan mode", () => {
 
   it("keeps the write tools and checkpoint in build mode", async () => {
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: text("Todo app") },
       { data: text("Built it.") },
     ]);
 
     const body = codingRequest(outcome.inferenceBodies);
-    expect(toolNames(body)).toEqual(expect.arrayContaining(WRITE_TOOLS));
+    expect(toolNames(body)).toEqual(expect.arrayContaining([...WRITE_TOOLS, "updateTodos"]));
+    expect(String(body.messages[0].content)).toContain("call updateTodos");
     // Values are entered by the owner in the Environment Variables panel, never by the agent.
     expect(toolNames(body)).not.toContain("setEnvVar");
     expect(String(body.messages[0].content)).not.toContain("## Ask / Plan mode");

@@ -13,10 +13,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
+import { TODO_PROMPT } from "./tools/update-todos";
 import { PLAN_MODE_PROMPT } from "../plan-mode";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { drive, text } from "./process-message.driver";
@@ -41,7 +42,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getRecentMessages": () => [],
   "system:getProjectById": () => ({ ownerId: "user_1" }),
   "system:getProjectMcpConnections": () => [],
-  "system:getProjectFiles": () => [],
+  "system:getProjectFiles": () => [{ _id: "readme", name: "README.md", type: "file" }],
   "system:getProjectSkills": () => projectSkills(),
 };
 
@@ -97,10 +98,11 @@ describe("processMessage with skills", () => {
       if (getFunctionName(ref) === "system:getProjectMcpConnections") throw new Error("MCP offline");
       return QUERIES[getFunctionName(ref)]?.();
     });
-    const plain = await drive(PLATFORM_MODEL, [{ data: text("Title") }, { data: text("Done.") }]);
-    const forced = await drive(PLATFORM_MODEL, [{ data: text("Title") }, { data: text("Done.") }],
+    const plain = await drive(PLATFORM_MODEL, [{ data: text("Done.") }]);
+    const forced = await drive(PLATFORM_MODEL, [{ data: text("Done.") }],
       "/seo-metadata /nope add a sitemap", { mode: "plan" });
-    const prefix = systemPrompt(codingRequests(plain.inferenceBodies)[0]);
+    // The checklist note ends a normal run's prompt; a plan run has none.
+    const prefix = systemPrompt(codingRequests(plain.inferenceBodies)[0]).replace(TODO_PROMPT, "");
     const prompt = systemPrompt(codingRequests(forced.inferenceBodies)[0]);
     expect(prefix).toContain("## Available skills");
     expect(prefix).toContain("Integrations could not be loaded");
@@ -114,7 +116,6 @@ describe("processMessage with skills", () => {
 
   it("indexes enabled skills and loads a body on demand", async () => {
     const outcome = await drive(PLATFORM_MODEL, [
-      { data: text("SEO") },
       { data: loadSkillCall("seo-metadata") },
       { data: text("Added SEO metadata.") },
     ]);
@@ -149,7 +150,7 @@ describe("processMessage with skills", () => {
   it("preloads skills forced with /name and records them as used", async () => {
     const outcome = await drive(
       PLATFORM_MODEL,
-      [{ data: text("SEO") }, { data: text("Added SEO metadata.") }],
+      [{ data: text("Added SEO metadata.") }],
       "/seo-metadata /stripe /nope add a sitemap",
     );
 
@@ -177,7 +178,6 @@ describe("processMessage with skills", () => {
     projectSkills = () => [skill("stripe", false)];
 
     const outcome = await drive(PLATFORM_MODEL, [
-      { data: text("Title") },
       { data: text("Done.") },
     ]);
 
@@ -192,7 +192,6 @@ describe("processMessage with skills", () => {
     };
 
     const outcome = await drive(PLATFORM_MODEL, [
-      { data: text("Title") },
       { data: text("Done.") },
     ]);
 

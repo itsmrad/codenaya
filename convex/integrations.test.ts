@@ -39,7 +39,7 @@ describe("reconnect credentials in place", () => {
     await alice.mutation(api.system.updateUserConnectionCredential, args);
     const connection = await alice.run((ctx) => ctx.db.get(link.userConnectionId));
     expect(connection).toMatchObject({
-      status: "active", credentialRef: "ref", serverUrl: "https://example.com/mcp-v2", scopes: [], ciphertext: "new-ciphertext",
+      status: "active", label: "GitHub", credentialRef: "ref", serverUrl: "https://example.com/mcp-v2", scopes: [], ciphertext: "new-ciphertext",
     });
     expect(connection?.statusMessage).toBeUndefined();
     expect(connection?.refreshLeaseId).toBeUndefined();
@@ -64,6 +64,54 @@ describe("reconnect credentials in place", () => {
       status: "active", serverUrl: "https://example.com/mcp", scopes: ["read"], ciphertext: "new-ciphertext",
     });
   });
+});
+
+test("a connection saved with a label the user already has for that provider gets the first free number", async () => {
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+  const { alice } = await setup();
+  const connect = async (label: string, userId = ALICE, providerId = "github") => {
+    const { connectionId } = await alice.mutation(api.system.createUserConnection, {
+      internalKey: "test-key", userId, providerId, label, authMode: "oauth", serverUrl: "https://example.com/mcp",
+      credentialRef: "ref", maskedPreview: "****", scopes: [],
+      kekProvider: "local", kekKeyId: "k", wrappedDek: "d", ciphertext: "c", iv: "i", authTag: "a",
+    });
+    return { connectionId, label: (await alice.run((ctx) => ctx.db.get(connectionId)))!.label };
+  };
+
+  const second = await connect("GitHub");
+  expect(second.label).toBe("GitHub 2");
+  expect((await connect("GitHub")).label).toBe("GitHub 3");
+  await alice.run((ctx) => ctx.db.delete(second.connectionId));
+  expect((await connect("GitHub")).label).toBe("GitHub 2");
+  expect((await connect("Work")).label).toBe("Work");
+  // Neither another user's connection nor another provider's counts.
+  expect((await connect("GitHub", "user_bob")).label).toBe("GitHub");
+  expect((await connect("GitHub", ALICE, "neon")).label).toBe("GitHub");
+  // The reconnect form refuses a label over 80 characters.
+  await connect("x".repeat(80));
+  expect((await connect("x".repeat(80))).label).toBe(`${"x".repeat(78)} 2`);
+});
+
+test("a connection keeps its number among those to one provider while an earlier one needs a new sign-in", async () => {
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+  const { alice, id } = await setup();
+  const { projectId, first } = await alice.run(async (ctx) => {
+    const link = (await ctx.db.get((await ctx.db.get(id))!.projectConnectionId))!;
+    const { _id, _creationTime, ...connection } = (await ctx.db.get(link.userConnectionId))!;
+    const userConnectionId = await ctx.db.insert("userConnections", { ...connection, label: "Second" });
+    await ctx.db.insert("projectConnections", {
+      projectId: link.projectId, userConnectionId, ownerId: ALICE, enabled: true, readOnly: true,
+      providerScope: {}, writeApproved: false, createdAt: _creationTime, updatedAt: _creationTime,
+    });
+    return { projectId: link.projectId, first: _id };
+  });
+  const numbered = async () =>
+    (await alice.query(api.system.getProjectMcpConnections, { internalKey: "test-key", projectId }))
+      .map(({ connection, nth }) => [connection.label, nth]);
+
+  expect(await numbered()).toEqual([["GitHub", 1], ["Second", 2]]);
+  await alice.run((ctx) => ctx.db.patch(first, { status: "needs_reauth" }));
+  expect(await numbered()).toEqual([["Second", 2]]);
 });
 
 /** A pending approval of Alice's, with `overrides` applied. */
@@ -178,9 +226,84 @@ describe("integrations.listPendingApprovals", () => {
       projectId: approval.projectId,
     });
     expect(listed.map((row) => row._id)).toEqual([lapsedId, id]);
+    expect(listed.map((row) => row.providerName)).toEqual(["GitHub", "GitHub"]);
     await expect(
       bob.query(api.integrations.listPendingApprovals, { projectId: approval.projectId }),
     ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+  });
+});
+
+test("both lists of approvals name the account by the connection's label, and outlive the connection", async () => {
+  const { alice, id } = await setup();
+  const { projectId, projectConnectionId } = (await alice.run((ctx) => ctx.db.get("mcpApprovals", id)))!;
+  const { userConnectionId } = (await alice.run((ctx) => ctx.db.get("projectConnections", projectConnectionId)))!;
+  const names = async () => [
+    ...(await alice.query(api.integrations.listPendingApprovals, { projectId })),
+    ...(await alice.query(api.integrations.listOwnPendingApprovals, {})),
+  ].map((row) => row.providerName);
+
+  await alice.run((ctx) => ctx.db.patch("userConnections", userConnectionId, { label: "Work" }));
+  expect(await names()).toEqual(["GitHub (Work)", "GitHub (Work)"]);
+  // Another user's label is never shown.
+  await alice.run((ctx) => ctx.db.patch("userConnections", userConnectionId, { userId: "user_bob" }));
+  expect(await names()).toEqual(["GitHub", "GitHub"]);
+  await alice.run((ctx) => ctx.db.delete("userConnections", userConnectionId));
+  expect(await names()).toEqual(["GitHub", "GitHub"]);
+  await alice.run((ctx) => ctx.db.delete("projectConnections", projectConnectionId));
+  expect(await names()).toEqual(["GitHub", "GitHub"]);
+});
+
+describe("integrations.listOwnPendingApprovals", () => {
+  test("lists the caller's waiting questions across projects, with only what is shown", async () => {
+    const { alice, id } = await setup({ argsPreview: '{"title":"Bug"}' });
+    const first = (await alice.run((ctx) => ctx.db.get("mcpApprovals", id)))!;
+    const { projectId, ownerId, projectConnectionId, providerId, toolName, argsPreview, createdAt, expiresAt } = first;
+    const row = { projectId, ownerId, projectConnectionId, providerId, toolName, argsPreview, createdAt, expiresAt, status: "pending" as const };
+    const secondId = await alice.run(async (ctx) => {
+      const shopId = await ctx.db.insert("projects", { name: "Shop", ownerId: ALICE, updatedAt: 1 });
+      await ctx.db.insert("mcpApprovals", { ...row, status: "approved" });
+      return await ctx.db.insert("mcpApprovals", { ...row, projectId: shopId });
+    });
+
+    const listed = await alice.query(api.integrations.listOwnPendingApprovals, {});
+    expect(listed.map((item) => [item._id, item.projectName])).toEqual([[id, "App"], [secondId, "Shop"]]);
+    expect(listed[0]).toEqual({
+      _id: id,
+      projectId,
+      projectName: "App",
+      providerId: "github",
+      providerName: "GitHub",
+      toolName: "create_issue",
+      argsPreview: '{"title":"Bug"}',
+      expiresAt,
+    });
+  });
+
+  test("another user sees none of them and can answer none", async () => {
+    const { alice, bob, id } = await setup();
+
+    await expect(bob.query(api.integrations.listOwnPendingApprovals, {})).resolves.toEqual([]);
+    await expect(
+      bob.mutation(api.integrations.resolveApproval, { id, decision: "approved" }),
+    ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    expect(await alice.run((ctx) => ctx.db.get("mcpApprovals", id))).toMatchObject({ status: "pending" });
+  });
+
+  test("leaves out a project being deleted or handed to someone else", async () => {
+    const { alice, id } = await setup();
+    const { projectId } = (await alice.run((ctx) => ctx.db.get("mcpApprovals", id)))!;
+
+    await alice.run((ctx) => ctx.db.patch("projects", projectId, { ownerId: "user_bob" }));
+    await expect(alice.query(api.integrations.listOwnPendingApprovals, {})).resolves.toEqual([]);
+
+    await alice.run((ctx) => ctx.db.patch("projects", projectId, { ownerId: ALICE, deletingAt: 1 }));
+    await expect(alice.query(api.integrations.listOwnPendingApprovals, {})).resolves.toEqual([]);
+  });
+
+  test("a signed-out caller is refused", async () => {
+    await expect(
+      convexTest(schema, modules).query(api.integrations.listOwnPendingApprovals, {}),
+    ).rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
   });
 });
 

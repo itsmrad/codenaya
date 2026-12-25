@@ -1,0 +1,33 @@
+Get every file of your project as one ZIP, to keep a copy or to work on your own computer.
+
+## Download it
+
+1. Press **Export** in the project bar (in a narrow window, under **More actions**).
+2. Press **Download ZIP**.
+
+Codenaya first looks for keys and other risks in the code. If it finds some, you can press **Ask agent to fix**, or tick the box that you understand the risk and press **Continue anyway**.
+
+## What is inside
+
+All your files and folders, pictures included. These are left out:
+
+- `.env` files and other files that hold secrets
+- `node_modules` and `.git`
+- build output, such as `dist` and `.next`
+
+If you saved instructions for the project, they are in the ZIP as `AGENTS.md`, unless the project already has such a file.
+
+## Run it on your computer
+
+You need [Node.js](https://nodejs.org). In the unpacked folder:
+
+```bash
+npm install
+npm run dev
+```
+
+If the app uses environment variables, make a `.env` file with them first. Their values are not in the ZIP.
+
+## Put it online
+
+A Vite app builds into plain files that any static host can serve. Run `npm run build` and upload the `dist` folder. A Next.js app needs a host that runs Next.js. Codenaya can also [publish the app to your own Vercel account](/docs/share-links#put-the-app-on-its-own-address). For a quick look, use a [share link](/docs/share-links).

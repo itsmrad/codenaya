@@ -1,0 +1,11 @@
+{
+  "shared": 314,
+  "routes": {
+    "/": 560,
+    "/landing": 437,
+    "/docs": 374,
+    "/privacy": 372,
+    "/settings/skills": 408,
+    "/projects/[projectId]": 770
+  }
+}

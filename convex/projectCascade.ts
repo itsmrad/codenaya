@@ -1,3 +1,5 @@
+import { getConvexSize, type Value } from "convex/values";
+
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { appError } from "./errors";
@@ -17,6 +19,31 @@ import { appError } from "./errors";
 
 /** Rows deleted per call. Small enough to stay well inside one transaction. */
 export const CASCADE_BATCH_SIZE = 100;
+
+/** A row can be 1 MiB and a transaction reads 16 MiB, so a batch also stops here. */
+export const CASCADE_BATCH_BYTES = 4 * 1024 * 1024;
+
+/**
+ * The next rows to delete from a range whose rows can carry large text. A fixed
+ * count of those overflows the read limit, and the same rows come first on every
+ * retry, so the delete never finishes. `handle` deals with a row as it is read
+ * and returns the other bytes that took. `more` means rows may remain.
+ */
+export async function readBatch<Row extends Value>(
+  range: AsyncIterable<Row>,
+  handle?: (row: Row) => Promise<number>,
+) {
+  const rows: Row[] = [];
+  let bytes = 0;
+  for await (const row of range) {
+    rows.push(row);
+    bytes += getConvexSize(row) + ((await handle?.(row)) ?? 0);
+    if (rows.length === CASCADE_BATCH_SIZE || bytes >= CASCADE_BATCH_BYTES) {
+      return { rows, more: true };
+    }
+  }
+  return { rows, more: false };
+}
 
 /** Deletes the given rows; returns `true` if there were any. */
 export async function deleteRows<T extends TableNames>(
@@ -40,7 +67,12 @@ export async function deleteStorageIfPresent(
   }
 }
 
-/** Whether any row still points at the blob. */
+/**
+ * Whether any row still points at the blob. A field that holds a storage id must
+ * be looked up here, or `maintenance.pruneUnusedUploads` deletes its blobs
+ * (`schema.test.ts` lists them). `images` on messages and queued messages needs
+ * no lookup: each id also has a `chatImages` row, which goes after them.
+ */
 async function isStorageReferenced(
   ctx: MutationCtx,
   storageId: Id<"_storage">,
@@ -61,6 +93,10 @@ async function isStorageReferenced(
     ctx.db
       .query("showcaseProjects")
       .withIndex("by_previewImageId", (q) => q.eq("previewImageId", storageId))
+      .first(),
+    ctx.db
+      .query("feedbackReports")
+      .withIndex("by_pictureId", (q) => q.eq("pictureId", storageId))
       .first(),
   ]);
   return refs.some((ref) => ref !== null);
@@ -96,6 +132,17 @@ export async function releaseStorageIfUnreferenced(
 ) {
   if (!(await isStorageReferenced(ctx, storageId))) {
     await deleteStorageIfPresent(ctx, storageId);
+  }
+}
+
+/** Unpublishes a project that is being deleted (status "removed", like `showcase.unpublish`): its batches can take a while. */
+export async function hideShowcaseEntries(ctx: MutationCtx, projectId: Id<"projects">) {
+  for (const status of ["published", "unlisted"] as const) {
+    const entry = await ctx.db
+      .query("showcaseProjects")
+      .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId).eq("status", status))
+      .first();
+    if (entry) await ctx.db.patch("showcaseProjects", entry._id, { status: "removed", updatedAt: Date.now() });
   }
 }
 
@@ -165,25 +212,22 @@ export async function deleteProjectBatch(
 ): Promise<boolean> {
   const project = await ctx.db.get("projects", projectId);
   if (project?.publicPreview && project.publicPreview.until > Date.now()) return false;
-  const contents = await ctx.db
+  const { rows: contents } = await readBatch(ctx.db
     .query("fileContents")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
-    .take(CASCADE_BATCH_SIZE);
+    .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "fileContents", contents)) return false;
 
-  const files = await ctx.db
+  const { rows: files } = await readBatch(ctx.db
     .query("files")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
-    .take(CASCADE_BATCH_SIZE);
+    .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "files", files)) {
     await releaseBlobs(ctx, files.map((file) => file.storageId));
     return false;
   }
 
-  const checkpointFiles = await ctx.db
+  const { rows: checkpointFiles } = await readBatch(ctx.db
     .query("checkpointFiles")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
-    .take(CASCADE_BATCH_SIZE);
+    .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "checkpointFiles", checkpointFiles)) {
     await releaseBlobs(ctx, checkpointFiles.map((row) => row.storageId));
     return false;
@@ -195,17 +239,96 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "checkpoints", checkpoints)) return false;
 
-  const agentTasks = await ctx.db
+  const { rows: agentTasks } = await readBatch(ctx.db
     .query("agentTasks")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
-    .take(CASCADE_BATCH_SIZE);
+    .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "agentTasks", agentTasks)) return false;
 
-  const messages = await ctx.db
-    .query("messages")
-    .withIndex("by_project_status", (q) => q.eq("projectId", projectId))
+  const runReports = await ctx.db
+    .query("runReports")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
     .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "runReports", runReports)) return false;
+
+  const botRuns = await ctx.db
+    .query("botRuns")
+    .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "botRuns", botRuns)) return false;
+
+  const pipelineRuns = await ctx.db
+    .query("botPipelineRuns")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "botPipelineRuns", pipelineRuns)) return false;
+
+  const pipelines = await ctx.db
+    .query("botPipelines")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "botPipelines", pipelines)) return false;
+
+  const chatWaits = await ctx.db
+    .query("chatWaits")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "chatWaits", chatWaits)) return false;
+
+  const { rows: botEvents } = await readBatch(ctx.db
+    .query("botEvents")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "botEvents", botEvents)) return false;
+
+  const botHooks = await ctx.db
+    .query("botHooks")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "botHooks", botHooks)) return false;
+
+  const bots = await ctx.db
+    .query("bots")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "bots", bots)) return false;
+
+  const { rows: queued } = await readBatch(ctx.db
+    .query("queuedMessages")
+    .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "queuedMessages", queued)) return false;
+
+  const { rows: messages } = await readBatch(ctx.db
+    .query("messages")
+    .withIndex("by_project_status", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "messages", messages)) return false;
+
+  // After the messages, whose runs read their goal.
+  const goals = await ctx.db
+    .query("chatGoals")
+    .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "chatGoals", goals)) return false;
+
+  // After the messages: a run still going adds a row only while its message exists.
+  const { rows: questions } = await readBatch(ctx.db
+    .query("runQuestions")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "runQuestions", questions)) return false;
+
+  const { rows: liveRuns } = await readBatch(ctx.db
+    .query("runLive")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "runLive", liveRuns)) return false;
+
+  const { rows: liveTexts } = await readBatch(ctx.db
+    .query("runText")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "runText", liveTexts)) return false;
+
+  const openCalls = await ctx.db
+    .query("openModelCalls")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "openModelCalls", openCalls)) return false;
 
   const chatImages = await ctx.db
     .query("chatImages")
@@ -234,6 +357,13 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "projectConnections", links)) return false;
 
+  // The published site itself stays in the owner's own hosting account.
+  const hostedSites = await ctx.db
+    .query("hostedSites")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "hostedSites", hostedSites)) return false;
+
   const approvals = await ctx.db
     .query("mcpApprovals")
     .withIndex("by_project_and_status", (q) => q.eq("projectId", projectId))
@@ -257,6 +387,14 @@ export async function deleteProjectBatch(
     .withIndex("by_project", (q) => q.eq("projectId", projectId))
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "skills", projectSkills)) return false;
+
+  // The owner's Slack account stays connected; its requests are refused until they pick another project.
+  const chatAppLinks = await ctx.db
+    .query("chatAppLinks")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  for (const { _id } of chatAppLinks) await ctx.db.patch("chatAppLinks", _id, { projectId: undefined });
+  if (chatAppLinks.length > 0) return false;
 
   const showcase = await ctx.db
     .query("showcaseProjects")

@@ -55,8 +55,8 @@ describe("createConvexApprovalGate", () => {
 
   it("creates a redacted approval row and returns a single-use claim once approved", async () => {
     mocks.query
-      .mockResolvedValueOnce({ status: "pending", expiresAt: Infinity })
-      .mockResolvedValueOnce({ status: "approved", expiresAt: Infinity });
+      .mockResolvedValueOnce({ status: "pending", expiresAt: Infinity, messageId: "m1" })
+      .mockResolvedValueOnce({ status: "approved", expiresAt: Infinity, messageId: "m1" });
 
     const decision = await ask();
 
@@ -67,7 +67,7 @@ describe("createConvexApprovalGate", () => {
       messageId: "m1",
       projectConnectionId: "pc1",
       toolName: "execute_sql",
-      mcpInvocationId: "inv1",
+      mcpInvocationId: "m1#inv1",
     });
     expect(row.argsPreview).not.toContain("sk_live_123");
     const [[readRef, readArgs]] = mocks.query.mock.calls;
@@ -82,9 +82,18 @@ describe("createConvexApprovalGate", () => {
     });
   });
 
+  it("uses only a record of its own run", async () => {
+    mocks.query.mockResolvedValue({ status: "approved", expiresAt: Infinity, messageId: "m2" });
+
+    const decision = await ask();
+
+    expect(decision.approved).toBe(false);
+    expect(decision.claim).toBeUndefined();
+  });
+
   it("refuses the call when the claim cannot be recorded", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.query.mockResolvedValue({ status: "approved", expiresAt: Infinity });
+    mocks.query.mockResolvedValue({ status: "approved", expiresAt: Infinity, messageId: "m1" });
     const decision = await ask();
     mocks.mutation.mockRejectedValue(new Error("convex down"));
 
@@ -92,7 +101,7 @@ describe("createConvexApprovalGate", () => {
   });
 
   it("returns a do-not-retry refusal when the user declines", async () => {
-    mocks.query.mockResolvedValue({ status: "denied", expiresAt: Infinity });
+    mocks.query.mockResolvedValue({ status: "denied", expiresAt: Infinity, messageId: "m1" });
 
     const decision = await ask();
 
@@ -103,7 +112,7 @@ describe("createConvexApprovalGate", () => {
   });
 
   it("expires the row when nobody answers in time", async () => {
-    mocks.query.mockResolvedValue({ status: "pending", expiresAt: 0 });
+    mocks.query.mockResolvedValue({ status: "pending", expiresAt: 0, messageId: "m1" });
 
     const decision = await ask();
 
@@ -142,7 +151,8 @@ describe("createConvexAuditSink", () => {
       status: "ok",
       argsDigest: "abc123",
       durationMs: 12,
-      mcpInvocationId: "inv1",
+      // The same id as the approval row, so the two can be joined.
+      mcpInvocationId: "m1#inv1",
       // Lets the mutation record the connection's "last used" time.
       projectConnectionId: "pc1",
     });

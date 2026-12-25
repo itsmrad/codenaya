@@ -14,8 +14,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation) } };
 });
 
 import { RUN_IMAGES_REFUSED_MESSAGE } from "@/features/ai-providers/server/resolve-run-model";
@@ -84,6 +84,8 @@ describe("processMessage with images after a catalog change", () => {
 
     expect(outcome.inferenceUrls).toEqual([]);
     expect(replies()).toEqual([RUN_IMAGES_REFUSED_MESSAGE]);
+    // An error, so what waits in the queue is held (ADR 0020).
+    expect(mocks.mutation.mock.calls.find(([, args]) => args.content)?.[1]).toMatchObject({ outcome: "error", ending: "refused" });
   });
 
   // A vision-capable default outside Auto's pool ["seer", "remaining-text"] must not get them either.

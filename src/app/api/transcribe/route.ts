@@ -9,6 +9,7 @@ import {
   INSUFFICIENT_CREDITS_CODE,
   platformCreditRefusal,
 } from "@/features/billing/credits";
+import { readPlatformPermission } from "@/features/billing/server/platform-permission";
 import { convex } from "@/lib/convex-client";
 import { DICTATION_AUDIO_BITS_PER_SECOND, DICTATION_MAX_MS } from "@/lib/dictation-recorder";
 import { isServerDictationLanguage } from "@/lib/dictation";
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
   if (!apiKey) return unavailable();
   if (!ownKey) {
     if (creditLimitsEnforced()) {
-      const availability = await convex.mutation(api.billingEntitlement.getForServer, { internalKey, userId, requireConsistentMode: true });
+      const availability = await readPlatformPermission({ internalKey, userId });
       const refusal = platformCreditRefusal(availability);
       if (refusal) return fail(402, refusal, INSUFFICIENT_CREDITS_CODE);
     }

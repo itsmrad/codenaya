@@ -3,46 +3,62 @@ import { expect, test, type Page } from "@playwright/test";
 import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
 
-test.describe("docs page (signed out)", () => {
-  test("loads with its sections and anchor links scroll to them", async ({ page }) => {
+const toc = (page: Page) => page.getByRole("navigation", { name: "On this page" });
+
+const horizontalOverflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test.describe("docs (signed out)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  test("opens, and moves by the sidebar and by Next", async ({ page }) => {
     const errors = collectConsoleErrors(page);
     // The first visit compiles the page in dev, which can take a while.
     await page.goto("/docs", { timeout: 60_000 });
-
     await expect(page.getByRole("heading", { level: 1, name: "Docs" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Getting started" })).toBeVisible();
-    const integrations = page.getByRole("heading", { name: "Integrations & approvals" });
-    await expect(integrations).toBeAttached();
 
-    await page
-      .getByRole("navigation", { name: "On this page" })
-      .getByRole("link", { name: "Integrations & approvals" })
-      .click();
-    await expect(page).toHaveURL(/\/docs#integrations$/);
-    await expect(integrations).toBeInViewport();
-    await expect(page.locator("#integrations")).toContainText(
-      "To choose which projects can use a connection, open each project’s Integrations dialog and link it there.",
-    );
+    const sidebar = page.getByRole("navigation", { name: "Docs", exact: true });
+    await sidebar.getByRole("link", { name: "Quickstart" }).click();
+    await expect(page).toHaveURL(/\/docs\/quickstart$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Quickstart" })).toBeVisible();
+    await expect(sidebar.getByRole("link", { name: "Quickstart" })).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveTitle(/^Quickstart/);
+
+    const next = page.getByRole("navigation", { name: "Previous and next page" }).getByRole("link", { name: /^Next/ });
+    const href = await next.getAttribute("href");
+    await next.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(page.getByRole("heading", { level: 1, name: "Quickstart" })).toHaveCount(0);
 
     await page.waitForLoadState("networkidle");
     expect(errors).toEqual([]);
   });
 
-  // #251: the table of contents follows the reader, and Cmd/Ctrl+K searches.
-  test("marks the section being read in the table of contents", async ({ page }) => {
-    await page.goto("/docs", { timeout: 60_000 });
-    const toc = page.getByRole("navigation", { name: "On this page" });
-    await expect(toc.getByRole("link", { name: "Getting started" })).toHaveAttribute("aria-current", "location");
-
-    await page.getByRole("heading", { name: "Environment variables" }).scrollIntoViewIfNeeded();
-    await page.evaluate(() => document.getElementById("env-vars")!.scrollIntoView());
-    await expect(toc.getByRole("link", { name: "Environment variables" })).toHaveAttribute("aria-current", "location");
-    await expect(toc.getByRole("link", { name: "Getting started" })).not.toHaveAttribute("aria-current");
-    // The contents stays in view while reading.
-    await expect(toc.getByRole("link", { name: "Environment variables" })).toBeInViewport();
+  test("the integrations page says where a connection is linked to a project", async ({ page }) => {
+    await page.goto("/docs/integrations", { timeout: 60_000 });
+    await expect(page.getByRole("article")).toContainText(
+      "To choose which projects can use a connection, open each project’s Integrations dialog and link it there.",
+    );
   });
 
-  test("searches the sections with Cmd/Ctrl+K", async ({ page }) => {
+  // #251: the contents list follows the reader, and Cmd/Ctrl+K searches.
+  test("marks the section being read, and its links scroll there", async ({ page }) => {
+    await page.goto("/docs/live-preview", { timeout: 60_000 });
+    await expect(toc(page).getByRole("link", { name: "The toolbar" })).toHaveAttribute("aria-current", "location");
+
+    const clear = toc(page).getByRole("link", { name: "Clear saved data" });
+    await clear.click();
+    await expect(page).toHaveURL(/#clear-saved-data$/);
+    await expect(page.getByRole("heading", { name: "Clear saved data" })).toBeInViewport();
+    await expect(clear).toHaveAttribute("aria-current", "location");
+    await expect(toc(page).getByRole("link", { name: "The toolbar" })).not.toHaveAttribute("aria-current");
+    // The contents stays in view while reading.
+    await expect(clear).toBeInViewport();
+  });
+
+  test("searches the text of every page with Cmd/Ctrl+K", async ({ page }) => {
     await page.goto("/docs", { timeout: 60_000 });
     await expect(page.getByRole("button", { name: /Search docs/ })).toBeVisible();
     const isMac = await page.evaluate(() => /Mac|iPod|iPhone|iPad/.test(navigator.userAgent));
@@ -51,32 +67,47 @@ test.describe("docs page (signed out)", () => {
       await expect(page.getByRole("dialog")).toBeVisible({ timeout: 1_000 });
     }).toPass();
 
-    await page.keyboard.type("env");
+    await page.keyboard.type("HttpOnly");
+    await expect(page.getByRole("option").first()).toContainText("Clear saved data");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/docs#env-vars$/);
-    await expect(page.getByRole("heading", { name: "Environment variables" })).toBeInViewport();
+    await expect(page).toHaveURL(/\/docs\/live-preview#clear-saved-data$/);
+    await expect(page.getByRole("heading", { name: "Clear saved data" })).toBeInViewport();
   });
 
-  test("collapses the table of contents to one line on phones", async ({ page }) => {
+  test("an old section link lands on its page", async ({ page }) => {
+    await page.goto("/docs#env-vars", { timeout: 60_000 });
+    await expect(page).toHaveURL(/\/docs\/environment-variables$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Environment variables" })).toBeVisible();
+  });
+
+  test("phones get the sidebar behind a button and the contents folded", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto("/docs", { timeout: 60_000 });
-    const summary = page.locator("nav[aria-label='On this page'] summary");
-    await expect(summary).toContainText("Getting started");
-    expect((await summary.boundingBox())!.height).toBeLessThanOrEqual(40);
-    await expect(page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Skills" })).toBeHidden();
+    await page.goto("/docs/quickstart", { timeout: 60_000 });
+
+    const folded = page.locator("details", { hasText: "On this page" });
+    await expect(folded.getByRole("link", { name: "Change something" })).toBeHidden();
+    const summary = folded.locator("summary");
+    expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await summary.click();
-    await expect(page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Skills" })).toBeVisible();
+    await expect(folded.getByRole("link", { name: "Change something" })).toBeVisible();
+
+    await expect(async () => {
+      await page.getByRole("button", { name: /Docs menu/ }).click();
+      await expect(page.getByRole("dialog", { name: "Docs" })).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    await page.getByRole("dialog", { name: "Docs" }).getByRole("link", { name: "Live preview" }).click();
+    await expect(page).toHaveURL(/\/docs\/live-preview$/);
+    await expect(page.getByRole("dialog", { name: "Docs" })).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: "Live preview" })).toBeVisible();
   });
 
   test("has no horizontal scroll at 375px", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto("/docs", { timeout: 60_000 });
-    await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeAttached();
-
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow, "horizontal overflow in px").toBe(0);
+    for (const path of ["/docs", "/docs/live-preview", "/docs/keyboard-shortcuts", "/docs/troubleshooting"]) {
+      await page.goto(path, { timeout: 60_000 });
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      expect(await horizontalOverflow(page), `horizontal overflow of ${path} in px`).toBe(0);
+    }
   });
 });
 

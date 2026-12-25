@@ -1,8 +1,8 @@
 import { FileSystemTree } from "@webcontainer/api";
 
-import { Doc, Id } from "../../../../convex/_generated/dataModel";
+import { Doc } from "../../../../convex/_generated/dataModel";
 
-type FileDoc = Doc<"files">;
+type FileDoc = Doc<"files"> & { storageUrl?: string | null };
 
 /**
  * Convert flat Convex files to nested FileSystemTree for WebContainer
@@ -52,24 +52,4 @@ export const buildFileTree = (files: FileDoc[]): FileSystemTree => {
   }
 
   return tree;
-};
-
-/**
- * Get full path for a file by traversing parent chain
- */
-export const getFilePath = (
-  file: FileDoc,
-  filesMap: Map<Id<"files">, FileDoc>
-): string => {
-  const parts: string[] = [file.name];
-  let parentId = file.parentId;
-
-  while (parentId) {
-    const parent = filesMap.get(parentId);
-    if (!parent) break;
-    parts.unshift(parent.name);
-    parentId = parent.parentId;
-  }
-
-  return parts.join("/");
 };

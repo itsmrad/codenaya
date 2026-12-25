@@ -38,9 +38,14 @@
  *
  * ## Failure direction
  *
- * Every unexpected outcome denies the call. A gate that fails open would be worse
+ * Every unexpected outcome stops the call. A gate that fails open would be worse
  * than no gate at all: it would create the appearance of review while allowing
  * unreviewed mutations against the user's real infrastructure.
+ *
+ * An answer that cannot be read is not a "no", though. The body also replays long
+ * after the call ran, and a denial there would tell the model that a change it
+ * made never happened. So past the deadline a failed read is retried as a step,
+ * and thrown when that fails too.
  */
 
 import { createHash } from "node:crypto";
@@ -67,6 +72,19 @@ const POLL_INTERVAL_MS = 2_000;
 const MAX_POLL_INTERVAL_MS = 30_000;
 
 const POLL_BACKOFF_FACTOR = 1.6;
+
+const nextPollInterval = (interval: number) =>
+  Math.min(Math.round(interval * POLL_BACKOFF_FACTOR), MAX_POLL_INTERVAL_MS);
+
+/** The most durable sleeps a wait of `waitedMs` can have taken. */
+function pollsWithin(waitedMs: number): number {
+  let polls = 0;
+  for (let slept = 0, interval = POLL_INTERVAL_MS; slept < waitedMs; interval = nextPollInterval(interval)) {
+    slept += interval;
+    polls += 1;
+  }
+  return polls;
+}
 
 /**
  * Cap on the argument preview shown in the confirmation dialog.
@@ -165,6 +183,11 @@ export interface ApprovalDecision {
   reason?: string;
   /** Present when a row was created, for audit correlation. */
   approvalId?: string;
+  /**
+   * Durable sleeps of this wait that this execution did not repeat, because it
+   * found the answer already there. The engine still counts them as steps.
+   */
+  skippedSleeps?: number;
 }
 
 export interface RequestApprovalOptions {
@@ -195,8 +218,8 @@ export interface RequestApprovalOptions {
 /**
  * Ask the user to approve one destructive tool call, and wait for the answer.
  *
- * Resolves rather than throws in every case, so a gate failure surfaces to the
- * model as a refusal it can explain rather than as a crashed run.
+ * A gate failure resolves as a refusal the model can explain. Only an answer that
+ * cannot be read after the deadline throws: see "Failure direction" above.
  */
 export async function requestApproval(
   options: RequestApprovalOptions,
@@ -255,6 +278,19 @@ export async function requestApproval(
   }
 
   let interval = POLL_INTERVAL_MS;
+  let sleeps = 0;
+
+  /**
+   * Adds how many sleeps this execution skipped. The count is memoized with the
+   * first answer and taken from the clock: the execution that sees the answer
+   * first has usually skipped them already.
+   */
+  const answered = async (decision: ApprovalDecision): Promise<ApprovalDecision> => {
+    if (!runner) return decision;
+    const waitedMs = Math.min(now() - (deadline - timeoutMs), timeoutMs);
+    const polls = await runner.run("approval:polls", async () => pollsWithin(waitedMs));
+    return { ...decision, skippedSleeps: polls - sleeps };
+  };
 
   // Read before sleeping. On a replay the answer is usually already recorded, and
   // sleeping first would add an interval of latency to every replay for no reason.
@@ -266,44 +302,49 @@ export async function requestApproval(
       // A transient read failure should not deny outright — the user may already
       // have approved. Keep polling until the deadline.
       console.warn("[mcp/approval] approval read failed, retrying", error);
-      row = undefined as unknown as ApprovalRow | null;
+      if (now() < deadline) {
+        row = undefined as unknown as ApprovalRow | null;
+      } else if (runner) {
+        // Durable, because the caller turns a plain throw into a tool result.
+        row = await runner.run("approval:confirm", () => transport.read(approvalId));
+      } else {
+        throw error;
+      }
     }
 
     if (row !== undefined) {
       if (!row) {
         // Deleted mid-flight: treat as withdrawn rather than assuming consent.
-        return {
+        return answered({
           approved: false,
           approvalId,
           reason: "the approval request was withdrawn",
-        };
+        });
       }
 
       if (row.status === "approved") {
-        return { approved: true, approvalId };
+        return answered({ approved: true, approvalId });
       }
 
       if (row.status === "denied") {
-        return { approved: false, approvalId, reason: "the user declined" };
+        return answered({ approved: false, approvalId, reason: "the user declined" });
       }
 
       if (row.status === "expired") {
-        return {
+        return answered({
           approved: false,
           approvalId,
           reason: "the approval request expired",
-        };
+        });
       }
-    }
 
-    if (now() >= deadline) break;
+      if (now() >= deadline) break;
+    }
 
     if (runner) {
       await runner.sleep(`approval:wait:${attempt}`, interval);
-      interval = Math.min(
-        Math.round(interval * POLL_BACKOFF_FACTOR),
-        MAX_POLL_INTERVAL_MS,
-      );
+      sleeps += 1;
+      interval = nextPollInterval(interval);
     } else {
       await transport.sleep(interval);
     }
@@ -318,11 +359,11 @@ export async function requestApproval(
     console.warn("[mcp/approval] could not mark request expired", error);
   }
 
-  return {
+  return answered({
     approved: false,
     approvalId,
     reason: `no answer within ${Math.round(timeoutMs / 60_000)} minutes`,
-  };
+  });
 }
 
 /**

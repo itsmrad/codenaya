@@ -4,8 +4,8 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import { MAX_CHECKPOINT_FILES, MAX_CHECKPOINTS_PER_PROJECT, MAX_DIFF_CHARS, MAX_DIFF_FILES, lineDelta } from "./checkpoints";
+import type { Doc, Id } from "./_generated/dataModel";
+import { MAX_BOT_CHECKPOINTS_PER_PROJECT, MAX_CHECKPOINT_FILES, MAX_CHECKPOINTS_PER_PROJECT, MAX_DIFF_CHARS, MAX_DIFF_FILES, lineDelta } from "./checkpoints";
 import { withContents } from "./fileContents";
 import { CASCADE_BATCH_SIZE, deleteProjectBatch } from "./projectCascade";
 import schema from "./schema";
@@ -104,6 +104,31 @@ describe("checkpoints", () => {
     vi.useRealTimers();
   });
 
+  test("a 6 MiB project can be restored, and the restore undone, within a transaction's limits", async () => {
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const alice = t.withIdentity({ subject: ALICE });
+    const { projectId, conversationId } = await seedProject(t);
+    const big = "x".repeat(900 * 1024);
+    const fileIds: Id<"files">[] = [];
+    for (let i = 0; i < 7; i++) {
+      fileIds.push(await t.run(async (ctx) => {
+        const fileId = await ctx.db.insert("files", { projectId, name: `big${i}.json`, type: "file", updatedAt: 0 });
+        await ctx.db.insert("fileContents", { fileId, projectId, content: big });
+        return fileId;
+      }));
+    }
+    const checkpointId = await snapshot(t, projectId, await addRun(t, projectId, conversationId));
+    await alice.mutation(api.files.updateFile, { id: fileIds[0]!, content: "changed by the run" });
+    const text = () => t.run(async (ctx) =>
+      (await ctx.db.query("fileContents").withIndex("by_file", (q) => q.eq("fileId", fileIds[0]!)).unique())!.content);
+
+    const undoId = await alice.mutation(api.checkpoints.restore, { checkpointId });
+    expect(await text()).toBe(big);
+
+    await alice.mutation(api.checkpoints.restore, { checkpointId: undoId });
+    expect(await text()).toBe("changed by the run");
+  });
+
   test("stop during a multi-batch folder delete, restore, then Undo keeps the logical pre-stop tree", async () => {
     vi.useFakeTimers();
     const { t, alice } = setup();
@@ -186,6 +211,27 @@ describe("checkpoints", () => {
     expect(undoCheckpointId).not.toBeNull();
     await alice.mutation(api.checkpoints.restore, { checkpointId: undoCheckpointId! });
     expect(await tree(t, projectId)).toEqual(stopped);
+  });
+
+  test("stop and undo restores a run that finished just before the Stop", async () => {
+    const { t } = setup();
+    const { projectId, conversationId, index } = await seedProject(t);
+    const messageId = await addRun(t, projectId, conversationId);
+    await snapshot(t, projectId, messageId);
+    const before = await tree(t, projectId);
+    await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "processing" }));
+    await t.mutation(api.system.updateFile, {
+      internalKey: INTERNAL_KEY, projectId, messageId, fileId: index, content: "changed",
+    });
+    await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Done" });
+    await t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: "cancelled" });
+    expect((await t.run((ctx) => ctx.db.get("messages", messageId)))?.status).toBe("completed");
+
+    const args = { internalKey: INTERNAL_KEY, messageId };
+    await expect(t.mutation(api.checkpoints.restoreStoppedRun, { ...args, ownerId: BOB })).rejects.toThrow();
+    expect(await tree(t, projectId)).not.toEqual(before);
+    expect(await t.mutation(api.checkpoints.restoreStoppedRun, { ...args, ownerId: ALICE })).not.toBeNull();
+    expect(await tree(t, projectId)).toEqual(before);
   });
 
   test("stop and undo refuses a non-owner and does nothing without a checkpoint", async () => {
@@ -298,7 +344,37 @@ describe("checkpoints", () => {
     expect(rowFileIds.size).toBe(0);
   });
 
+  test("bots' runs fill their own places, never the owner's", async () => {
+    const { t, alice } = setup();
+    const { projectId, conversationId } = await seedProject(t);
+    const botChat = await t.run(async (ctx) => {
+      const botId = await ctx.db.insert("bots", {
+        projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy up", model: { modelId: "auto" },
+        toolNames: ["editFile"], skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 100,
+        enabled: true, consecutiveFailures: 0, updatedAt: 1,
+      });
+      return ctx.db.insert("conversations", { projectId, title: "Tidy", updatedAt: 1, botId });
+    });
+    for (let run = 0; run < MAX_CHECKPOINTS_PER_PROJECT; run++) {
+      await snapshot(t, projectId, await addRun(t, projectId, conversationId), `mine ${run}`);
+    }
+    for (let run = 0; run <= MAX_BOT_CHECKPOINTS_PER_PROJECT; run++) {
+      await snapshot(t, projectId, await addRun(t, projectId, botChat), `bot ${run}`);
+    }
+    const labels = async () => (await alice.query(api.checkpoints.list, { projectId })).map(({ label }) => label);
+    const full = await labels();
+    expect(full.filter((label) => label.startsWith("mine"))).toHaveLength(MAX_CHECKPOINTS_PER_PROJECT);
+    expect(full.filter((label) => label.startsWith("bot"))).toHaveLength(MAX_BOT_CHECKPOINTS_PER_PROJECT);
+    expect(full).not.toContain("bot 0");
+
+    await snapshot(t, projectId, await addRun(t, projectId, conversationId), "mine again");
+    const after = await labels();
+    expect(after).not.toContain("mine 0");
+    expect(after.filter((label) => label.startsWith("bot"))).toHaveLength(MAX_BOT_CHECKPOINTS_PER_PROJECT);
+  });
+
   test(`keeps the newest ${MAX_CHECKPOINTS_PER_PROJECT} per project`, async () => {
+    vi.useFakeTimers();
     const { t, alice } = setup();
     const { projectId, conversationId } = await seedProject(t);
     const ids: Id<"checkpoints">[] = [];
@@ -310,6 +386,7 @@ describe("checkpoints", () => {
     expect(list).toHaveLength(MAX_CHECKPOINTS_PER_PROJECT);
     expect(list[0].label).toBe(`run ${MAX_CHECKPOINTS_PER_PROJECT}`);
     expect(await t.run((ctx) => ctx.db.get("checkpoints", ids[0]))).toBeNull();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     const orphans = await t.run((ctx) =>
       ctx.db
         .query("checkpointFiles")
@@ -491,6 +568,25 @@ describe("run changes (#225)", () => {
     expect(await alice.query(api.checkpoints.fileDiff, { checkpointId, path: "notes.md" })).toBeNull();
   });
 
+  test("a running reply's diff reads its live steps, and the ended run diffs and reverts the same", async () => {
+    const { t, alice } = setup();
+    const { projectId, conversationId, index } = await seedProject(t);
+    const messageId = await addRun(t, projectId, conversationId);
+    const checkpointId = await snapshot(t, projectId, messageId);
+    await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "processing" }));
+    await t.mutation(api.system.updateFile, { internalKey: INTERNAL_KEY, projectId, fileId: index, content: "<h1>v2</h1>" });
+    await t.mutation(api.system.upsertMessageSteps, {
+      internalKey: INTERNAL_KEY, messageId, steps: [step("updateFile", ["index.html"])],
+    });
+
+    const changes = [{ path: "index.html", status: "modified" }];
+    expect(await alice.query(api.checkpoints.listChanges, { checkpointId })).toMatchObject(changes);
+    await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Done" });
+    expect(await alice.query(api.checkpoints.listChanges, { checkpointId })).toMatchObject(changes);
+    await alice.mutation(api.checkpoints.revertFile, { checkpointId, path: "index.html" });
+    expect(await tree(t, projectId)).toMatchObject({ "index.html": "<h1>v1</h1>" });
+  });
+
   test("an earlier run diffs against the next run's snapshot, not the live files", async () => {
     const { t, alice } = setup();
     const { projectId, conversationId, index } = await seedProject(t);
@@ -624,6 +720,37 @@ describe("run changes (#225)", () => {
     });
   });
 
+  test.each([
+    ["the snapshot side", true],
+    ["the live side", false],
+  ])("gives no list when the changed files hold too much text: %s", async (_name, deleted) => {
+    vi.useFakeTimers();
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const alice = t.withIdentity({ subject: ALICE });
+    const { projectId, conversationId } = await seedProject(t);
+    const messageId = await addRun(t, projectId, conversationId);
+    const checkpointId = await snapshot(t, projectId, messageId);
+    const big = "x".repeat(900 * 1024);
+    const folder = await t.run((ctx) => ctx.db.insert("files", { projectId, name: "big", type: "folder", updatedAt: 0 }));
+    // Moved in or out by the run; one transaction each, as together they are past the limits.
+    for (let i = 0; i < 20; i++) {
+      await t.run(async (ctx) => {
+        if (deleted) {
+          await ctx.db.insert("checkpointFiles", { projectId, checkpointId, path: `big/f${i}.json`, type: "file", content: big });
+        } else {
+          const fileId = await ctx.db.insert("files", { projectId, parentId: folder, name: `f${i}.json`, type: "file", updatedAt: 0 });
+          await ctx.db.insert("fileContents", { fileId, projectId, content: big });
+        }
+      });
+    }
+    await setSteps(t, messageId, [step("deleteFiles", ["big"])]);
+
+    expect(await alice.query(api.checkpoints.listChanges, { checkpointId })).toBeNull();
+    expect(await alice.query(api.checkpoints.fileDiff, { checkpointId, path: "big/f0.json" })).toMatchObject({
+      status: deleted ? "deleted" : "added", tooLarge: true,
+    });
+  });
+
   test("refuses to revert while an agent run is in progress", async () => {
     vi.useFakeTimers();
     const { t, alice, checkpointId, projectId, conversationId } = await seedRun();
@@ -679,6 +806,74 @@ describe("undo for restore and delete", () => {
 
     await alice.mutation(api.checkpoints.restore, { checkpointId: undoId });
     expect(await tree(t, projectId)).toEqual(edited);
+  });
+
+  describe("the endings of the runs it takes back", () => {
+    const wrote = { id: "w", kind: "tool" as const, tool: "writeFiles", targets: ["a.ts"], status: "done" as const, startedAt: 1, endedAt: 2 };
+    /** Three runs, each with the ending given: the middle one stopped, the last one only answered. */
+    const seedRuns = async () => {
+      const { t, alice, bob } = setup();
+      const { projectId, conversationId } = await seedProject(t);
+      const run = async (fields: Partial<Doc<"messages">>) => {
+        const messageId = await addRun(t, projectId, conversationId);
+        await snapshot(t, projectId, messageId);
+        await t.run((ctx) => ctx.db.patch("messages", messageId, fields));
+        const [{ _id }] = await alice.query(api.checkpoints.list, { projectId });
+        return { messageId, checkpointId: _id };
+      };
+      const limited = await run({ steps: [wrote], ending: "step_limit" });
+      const stopped = await run({ steps: [{ ...wrote, status: "error" }], status: "cancelled" });
+      const answered = await run({ steps: [{ ...wrote, tool: "readFiles" }], ending: "cut_off" });
+      const endings = () => t.run(async (ctx) =>
+        Promise.all([limited, stopped, answered].map(async ({ messageId }) => (await ctx.db.get("messages", messageId))?.ending ?? null)));
+      const restore = (checkpointId: Id<"checkpoints">) => alice.mutation(api.checkpoints.restore, { checkpointId });
+      return { t, bob, limited, stopped, endings, restore };
+    };
+    const BEFORE = ["step_limit", null, "cut_off"];
+    const UNDONE = ["undone", "undone", "cut_off"];
+
+    test("are undone from the restored run on, come back with Undo, and go again with the undo of that", async () => {
+      const { limited, stopped, endings, restore } = await seedRuns();
+      const undo = await restore(stopped.checkpointId);
+      expect(await endings()).toEqual(["step_limit", "undone", "cut_off"]);
+      await restore(undo);
+      expect(await endings()).toEqual(BEFORE);
+
+      const undoAll = await restore(limited.checkpointId);
+      expect(await endings()).toEqual(UNDONE);
+      const redo = await restore(undoAll);
+      expect(await endings()).toEqual(BEFORE);
+      await restore(redo);
+      expect(await endings()).toEqual(UNDONE);
+    });
+
+    test("fit the restored moment, whatever was restored in between", async () => {
+      const { limited, stopped, endings, restore } = await seedRuns();
+      const undoFirst = await restore(stopped.checkpointId);
+      const undoSecond = await restore(limited.checkpointId);
+      expect(await endings()).toEqual(UNDONE);
+      // Just before the second restore only the stopped run was undone.
+      await restore(undoSecond);
+      expect(await endings()).toEqual(["step_limit", "undone", "cut_off"]);
+      await restore(limited.checkpointId);
+      // Before the first one nothing was.
+      await restore(undoFirst);
+      expect(await endings()).toEqual(BEFORE);
+      // And before the stopped run, the first one's work was there.
+      await restore(limited.checkpointId);
+      await restore(stopped.checkpointId);
+      expect(await endings()).toEqual(["step_limit", "undone", "cut_off"]);
+    });
+
+    test("Stop and undo marks its run, and another user's restore marks none", async () => {
+      const { t, bob, limited, stopped, endings, restore } = await seedRuns();
+      await expect(bob.mutation(api.checkpoints.restore, { checkpointId: limited.checkpointId })).rejects.toThrow();
+      expect(await endings()).toEqual(BEFORE);
+      const undo = await t.mutation(api.checkpoints.restoreStoppedRun, { internalKey: INTERNAL_KEY, ownerId: ALICE, messageId: stopped.messageId });
+      expect(await endings()).toEqual(["step_limit", "undone", "cut_off"]);
+      await restore(undo!);
+      expect(await endings()).toEqual(BEFORE);
+    });
   });
 
   test("restoring the oldest checkpoint at the cap keeps it until the restore is done", async () => {

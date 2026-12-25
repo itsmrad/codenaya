@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { CopyIcon, CheckIcon, SmartphoneIcon, ExternalLinkIcon } from "lucide-react";
+import { CopyIcon, CheckIcon, SmartphoneIcon, ExternalLinkIcon, QrCodeIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { PREVIEW_BAR_ICON } from "./preview-device-toggle";
 import { PreviewQrCode } from "./qr-code";
 
 interface OpenOnPhonePopoverProps {
@@ -62,7 +63,7 @@ export const OpenOnPhonePopover = ({
   };
 
   return (
-    <div className="hidden @md:inline-flex">
+    <div className="hidden @md/ide:inline-flex">
       <span
         className="flex"
         title={isRunning ? "Open on phone" : "Available once the preview is running"}
@@ -72,11 +73,11 @@ export const OpenOnPhonePopover = ({
             <Button
               size="icon"
               variant="ghost"
-              className="size-8 rounded-md hover:bg-muted"
+              className={PREVIEW_BAR_ICON}
               disabled={!isRunning}
               aria-label="Open on phone"
             >
-              <SmartphoneIcon className="size-4" />
+              <QrCodeIcon className="size-4" />
             </Button>
           </PopoverTrigger>
           {isRunning && previewUrl && (
@@ -89,8 +90,8 @@ export const OpenOnPhonePopover = ({
                   <SmartphoneIcon className="size-3.5 text-muted-foreground" />
                   Open on phone
                 </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                  <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
+                  <span className="size-1.5 rounded-full bg-success animate-pulse" />
                   Live
                 </span>
               </div>
@@ -119,7 +120,7 @@ export const OpenOnPhonePopover = ({
                   aria-label={copied ? "Copied" : "Copy preview URL"}
                 >
                   {copied ? (
-                    <CheckIcon className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <CheckIcon className="size-3.5 text-success" />
                   ) : (
                     <CopyIcon className="size-3.5" />
                   )}

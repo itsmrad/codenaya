@@ -1,3 +1,5 @@
+import type { ThinkingEffort } from "../ai-providers/thinking-effort";
+
 /**
  * The curated OpenRouter catalog: the models users can pick when the platform
  * runs on OpenRouter (`ai-providers/platform.ts`), and the models of an
@@ -18,6 +20,9 @@ export const AGENT_MODELS = [
   { id: "openai/gpt-5.6-luna", label: "GPT-5.6 Luna", provider: "OpenAI", vision: true },
   { id: "openai/gpt-6.1-sol", label: "GPT-6.1 Sol", provider: "OpenAI", vision: true },
   { id: "openai/gpt-6-luna", label: "GPT-6 Luna", provider: "OpenAI", vision: true },
+  { id: "anthropic/claude-opus-5.6", label: "Claude Opus 5.6", provider: "Anthropic", vision: true },
+  { id: "anthropic/claude-sonnet-5.6", label: "Claude Sonnet 5.6", provider: "Anthropic", vision: true },
+  { id: "anthropic/claude-fable-5.2", label: "Claude Fable 5.2", provider: "Anthropic", vision: true },
   { id: "anthropic/claude-opus-5.5", label: "Claude Opus 5.5", provider: "Anthropic", vision: true },
   { id: "anthropic/claude-sonnet-5.5", label: "Claude Sonnet 5.5", provider: "Anthropic", vision: true },
   { id: "anthropic/claude-fable-5.1", label: "Claude Fable 5.1", provider: "Anthropic", vision: true },
@@ -46,6 +51,8 @@ export const DEFAULT_AGENT_MODEL_ID: AgentModelId = "openai/gpt-5.6-luna";
 export interface AgentModelChoice {
   keyId?: string;
   modelId: string;
+  /** Set by the run itself, from its project: the browser never sends it. */
+  effort?: ThinkingEffort;
 }
 
 const SONNET: AgentModelId = "anthropic/claude-sonnet-5.5";
@@ -64,8 +71,11 @@ const TO_SONNET = { id: SONNET, usdPerMTok: [2, 10] } as const;
 const NEXT_TIER: Record<string, { id: AgentModelId; usdPerMTok: readonly [number, number] } | null> = {
   "anthropic/claude-haiku-5.5": TO_SONNET,
   [SONNET]: { id: "anthropic/claude-opus-5.5", usdPerMTok: [4, 20] },
+  "anthropic/claude-sonnet-5.6": { id: "anthropic/claude-opus-5.6", usdPerMTok: [4, 20] },
   "openai/gpt-6-luna": { id: "openai/gpt-6.1-sol", usdPerMTok: [2, 10] },
   "google/gemini-3.8-flash": { id: "google/gemini-3.1-pro-preview", usdPerMTok: [2, 12] },
+  "anthropic/claude-opus-5.6": null,
+  "anthropic/claude-fable-5.2": null,
   "anthropic/claude-opus-5.5": null,
   "anthropic/claude-fable-5.1": null,
   "openai/gpt-6.1-sol": null,

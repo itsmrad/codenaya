@@ -9,6 +9,7 @@ import {
 } from "@/lib/rate-limit";
 
 import { DEFAULT_CONVERSATION_TITLE } from "@/features/conversations/constants";
+import { type DesignKitName, isDesignKit } from "@/features/conversations/design-kits";
 import { PLAN_MODE, SWARM_MODE } from "@/features/conversations/plan-mode";
 import { swarmOffResponse } from "@/features/conversations/server/swarm-off";
 import {
@@ -23,8 +24,8 @@ import {
   DISPATCH_FAILED_ERROR,
   dispatchProcessMessageOrFail,
 } from "@/lib/message-processor";
-import { detectCredential } from "@/features/integrations/credential-guard";
-import { seedTemplateFiles } from "@/features/templates/server/seed-template";
+import { detectCredential, FIRST_PROMPT_KEY_REFUSAL } from "@/features/integrations/credential-guard";
+import { getTemplateSeedFiles } from "@/features/templates/seed-files";
 import { promptFramework, STARTERS } from "@/features/conversations/inngest/starter-only";
 import { readTemplateSource } from "@/features/templates/server/template-source";
 import {
@@ -44,6 +45,8 @@ const requestSchema = z.object({
   fromLanding: z.boolean().optional(),
   /** Ask / Plan or Swarm mode, as in the messages route; omitted means build. */
   mode: z.enum([PLAN_MODE, SWARM_MODE]).optional(),
+  /** The look picked in the style gallery. A name we don't know counts as none: the run then picks. */
+  designKit: z.custom<DesignKitName>(isDesignKit).optional().catch(undefined),
 });
 
 export async function POST(request: Request) {
@@ -73,15 +76,14 @@ export async function POST(request: Request) {
     return invalid;
   }
 
-  const { prompt, framework, model, templateId, fromLanding, mode } = data;
+  const { prompt, framework, model, templateId, fromLanding, mode, designKit } = data;
   const template = templateId ? getStarterTemplate(templateId) : undefined;
   const starterFramework = framework ?? promptFramework(prompt);
 
   if (detectCredential(prompt).detected) {
     return NextResponse.json(
       {
-        error:
-          "Credentials cannot be sent in a project prompt. Create the project first, then use Integrations.",
+        error: FIRST_PROMPT_KEY_REFUSAL,
         code: "credential_detected",
       },
       { status: 422 },
@@ -92,21 +94,23 @@ export async function POST(request: Request) {
   // so no model choice either. Its source is read before anything is created.
   if (template?.instant) {
     const source = await readTemplateSource(template.id);
-    const { projectId } = await convex.mutation(api.system.createProjectWithConversation, {
-      internalKey,
-      projectName: template.id,
-      conversationTitle: DEFAULT_CONVERSATION_TITLE,
-      ownerId: userId,
-      source: "template",
-    });
-    if (!(await seedTemplateFiles({ internalKey, projectId, template, source }))) {
-      // shortcut: the partly written project stays on the dashboard; delete it here once a system delete exists.
+    try {
+      const { projectId } = await convex.mutation(api.projectCreate.createSeededProject, {
+        internalKey,
+        projectName: template.id,
+        conversationTitle: DEFAULT_CONVERSATION_TITLE,
+        ownerId: userId,
+        source: "template",
+        files: getTemplateSeedFiles(template, source),
+      });
+      return NextResponse.json({ projectId });
+    } catch (error) {
+      console.error("[create-with-prompt] couldn't create the template project", error);
       return NextResponse.json(
         { error: "The template couldn't be created. Try again.", code: "seed_failed" },
         { status: 502 },
       );
     }
-    return NextResponse.json({ projectId });
   }
 
   const swarmOff = await swarmOffResponse(mode);
@@ -143,59 +147,31 @@ export async function POST(request: Request) {
     // Name it after its template, or generate a random name
     const projectName = template?.id ?? generateProjectName();
 
-    // Create project and conversation together
-    const { projectId, conversationId } = await convex.mutation(
-      api.system.createProjectWithConversation,
+    // The project, its files and both messages land together, or nothing does.
+    const { projectId, conversationId, assistantMessageId } = await convex.mutation(
+      api.projectCreate.createSeededProject,
       {
         internalKey,
         projectName,
         conversationTitle: DEFAULT_CONVERSATION_TITLE,
         ownerId: userId,
         source: template ? "template" : fromLanding ? "landing" : "dashboard",
-        // Seeded below, so package.json can't mark the first build (#338).
-        firstBuildPending: true,
         // A random name gives way to the first conversation title (#288).
         ...(template ? {} : { nameSource: "generated" as const }),
-      },
-    );
-
-    // Never throws: a failed seed leaves the agent to restore the requested starter.
-    await seedTemplateFiles({
-      internalKey,
-      projectId,
-      // Prompt-flow templates use Vite files; an explicit Next or Start selection takes precedence.
-      template: starterFramework === "vite" ? template : undefined,
-      starter: STARTERS[starterFramework],
-    });
-
-    // Create user message
-    await convex.mutation(api.system.createMessage, {
-      internalKey,
-      conversationId,
-      projectId,
-      role: "user",
-      content: prompt,
-    });
-
-    // Create assistant message placeholder with processing status
-    const assistantMessageId = await convex.mutation(
-      api.system.createMessage,
-      {
-        internalKey,
-        conversationId,
-        projectId,
-        role: "assistant",
-        content: "",
-        status: "processing",
-        runModel,
-        mode,
+        ...(designKit ? { designKit } : {}),
+        // Prompt-flow templates use Vite files; an explicit Next or Start selection takes precedence.
+        files:
+          template && starterFramework === "vite"
+            ? getTemplateSeedFiles(template)
+            : [...STARTERS[starterFramework]],
+        message: { content: prompt, runModel, mode },
       },
     );
 
     // Trigger configured backend to process the message
     const dispatch = await dispatchProcessMessageOrFail({
       internalKey,
-      messageId: assistantMessageId,
+      messageId: assistantMessageId!,
       conversationId,
       projectId,
       ownerId: userId,

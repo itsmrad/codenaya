@@ -136,7 +136,14 @@ function probeRequest(
   };
 }
 
-/** OpenRouter's free `/key` endpoint answers for keys with a spending limit. */
+/** From the reply of OpenRouter's free `/key` endpoint, which answers for keys with a spending limit. */
+async function spendingLimitUsedUp(response: Response): Promise<boolean> {
+  const body = (await response.json()) as { data?: { limit_remaining?: number | null } };
+  const remaining = body.data?.limit_remaining;
+  return typeof remaining === "number" && remaining <= 0;
+}
+
+/** Whether an OpenRouter key's spending limit is used up. */
 async function openRouterLimitSpent(
   credential: ProviderCredential,
   baseUrl: string,
@@ -149,10 +156,7 @@ async function openRouterLimitSpent(
     headers,
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) return false;
-  const body = (await response.json()) as { data?: { limit_remaining?: number | null } };
-  const remaining = body.data?.limit_remaining;
-  return typeof remaining === "number" && remaining <= 0;
+  return response.ok && (await spendingLimitUsedUp(response));
 }
 
 /**
@@ -193,6 +197,43 @@ export async function isOutOfCredit(
     return response.status === 402 || OUT_OF_CREDIT_PATTERN.test(await response.text());
   } catch {
     return false;
+  }
+}
+
+/** What a provider answers for a key it won't serve: a wrong one, no money, a limit or a permission. */
+export const KEY_REFUSED_STATUSES = [401, 402, 403];
+
+/**
+ * The status the provider refuses `credential` with, or null when it takes the
+ * key or gives no clear answer. Free without a `model`, but then only OpenRouter
+ * can tell: elsewhere a restricted key may be refused `/models` and still work.
+ * With one, a key that looks fine is also tried with a one-token completion.
+ */
+export async function keyRefusalStatus(
+  { model, ...credential }: ProviderCredential & { model?: string },
+  { fetchFn, timeoutMs = 5_000 }: TestConnectionOptions = {},
+): Promise<number | null> {
+  const baseUrl = baseUrlFor(credential);
+  const doFetch = fetchFn ?? providerFetch(baseUrl);
+  try {
+    if (credential.provider === "openrouter") {
+      const { url, headers } = testRequest(credential, baseUrl);
+      const response = await doFetch(url, { method: "GET", headers, signal: AbortSignal.timeout(timeoutMs) });
+      if (KEY_REFUSED_STATUSES.includes(response.status)) return response.status;
+      // What it answers a completion with once the limit is used up.
+      if (response.ok && (await spendingLimitUsedUp(response))) return 403;
+    }
+    if (!model) return null;
+    const probe = probeRequest({ ...credential, model }, baseUrl);
+    const { status } = await doFetch(probe.url, {
+      method: "POST",
+      headers: { ...probe.headers, "Content-Type": "application/json" },
+      body: JSON.stringify(probe.body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return KEY_REFUSED_STATUSES.includes(status) ? status : null;
+  } catch {
+    return null;
   }
 }
 

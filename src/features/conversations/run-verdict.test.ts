@@ -8,9 +8,11 @@ import {
   STATIC_CHECKS_FAILED,
   STATIC_CHECKS_PASSED,
   LOST_RUN_MESSAGE,
+  closeOpenSteps,
+  fixedBuildErrors,
   stepsFromToolResults,
 } from "./agent-steps";
-import { AGENT_FAILURE_MESSAGE } from "./failed-run-reply";
+import { AGENT_FAILURE_MESSAGE, refusedRunReply } from "./failed-run-reply";
 import { runVerdict } from "./run-verdict";
 
 const write = (status: AgentStep["status"] = "done", targets = ["src/App.tsx"]): AgentStep => ({
@@ -26,6 +28,13 @@ describe("runVerdict", () => {
     expect(verdict(write(), check("done", BUILD_VERIFIED))).toBe("verified");
     expect(verdict(check("done", BUILD_VERIFIED), write())).toBe("unverified");
     expect(verdict(write(), check("done", BUILD_VERIFIED), write("running"))).toBe("unverified");
+  });
+
+  it("does not count a step the run left unfinished as an error", () => {
+    const [openWrite, openCheck] = closeOpenSteps([write("running"), check("running")], false, 2);
+    expect(verdict(write(), openWrite)).toBe("unverified");
+    expect(verdict(write(), openCheck)).toBe("unverified");
+    expect(fixedBuildErrors([openCheck, check("done", BUILD_VERIFIED)])).toBe(0);
   });
 
   it("does not treat static checks, skipped checks or unavailable checks as verification", () => {
@@ -44,7 +53,7 @@ describe("runVerdict", () => {
   });
 
   it("prioritizes failed replies over earlier successful writes and checks", () => {
-    for (const content of [AGENT_FAILURE_MESSAGE, LOST_RUN_MESSAGE]) {
+    for (const content of [AGENT_FAILURE_MESSAGE, LOST_RUN_MESSAGE, refusedRunReply("This run was stopped.")]) {
       expect(runVerdict({
         status: "completed", content, steps: [write(), check("done", BUILD_VERIFIED)],
       })).toBe("errors");

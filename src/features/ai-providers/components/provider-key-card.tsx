@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
 import { Trash2Icon } from "lucide-react";
@@ -22,16 +22,26 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { convexErrorMessage } from "@/lib/convex-error";
 
-import { AI_PROVIDERS } from "../registry";
+import { AI_PROVIDERS, IMAGES_PER_RUN_OPTIONS } from "../registry";
 import {
   aiProviderRequestError,
   testAiProviderKey,
   useRemoveAiProviderKey,
+  useSetImagesPerRun,
 } from "../hooks/use-ai-providers";
 import type { AiProviderKeySummary } from "../../../../convex/aiProviders";
 
@@ -43,18 +53,64 @@ const STATUS_BADGES: Record<
   active: {
     label: "Active",
     className:
-      "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+      "border-success/30 bg-success-surface text-success",
   },
   invalid: {
     label: "Invalid",
     className:
-      "border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400",
+      "border-destructive/30 bg-destructive-surface text-destructive",
   },
 };
 
 interface ProviderKeyCardProps {
   providerKey: AiProviderKeySummary;
 }
+
+/** Off until the user picks a number: each picture costs them money at their provider. */
+const PicturesPerRun = ({ providerKey }: ProviderKeyCardProps) => {
+  const setImagesPerRun = useSetImagesPerRun();
+  const [saving, setSaving] = useState(false);
+  const id = useId();
+
+  const handleChange = async (value: string) => {
+    setSaving(true);
+    try {
+      await setImagesPerRun({ keyId: providerKey._id, imagesPerRun: Number(value) });
+    } catch (error) {
+      toast.error(convexErrorMessage(error, "Unable to change the pictures per run"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ItemFooter className="flex-wrap border-t pt-3">
+      <div className="min-w-56 flex-1 space-y-1">
+        <Label htmlFor={id}>Pictures per run</Label>
+        <p id={`${id}-help`} className="text-xs text-muted-foreground">
+          The agent can make pictures for your app with this key.{" "}
+          {AI_PROVIDERS[providerKey.provider].label} bills you for each one.
+        </p>
+      </div>
+      <Select
+        value={String(providerKey.imagesPerRun ?? 0)}
+        onValueChange={(value) => void handleChange(value)}
+        disabled={saving}
+      >
+        <SelectTrigger id={id} size="sm" aria-describedby={`${id}-help`} className="w-20">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper">
+          {IMAGES_PER_RUN_OPTIONS.map((option) => (
+            <SelectItem key={option} value={String(option)}>
+              {option || "Off"}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </ItemFooter>
+  );
+};
 
 export const ProviderKeyCard = ({ providerKey }: ProviderKeyCardProps) => {
   const removeKey = useRemoveAiProviderKey();
@@ -154,6 +210,8 @@ export const ProviderKeyCard = ({ providerKey }: ProviderKeyCardProps) => {
           <Trash2Icon aria-hidden="true" />
         </Button>
       </ItemActions>
+
+      {AI_PROVIDERS[provider].imageModel && <PicturesPerRun providerKey={providerKey} />}
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

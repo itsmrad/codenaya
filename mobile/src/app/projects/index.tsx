@@ -12,6 +12,7 @@ import { Button, Field } from "@/components/form";
 import { monoLabel } from "@/components/grid";
 import { GitHubIcon } from "@/components/github-icon";
 import { ArrowUpDown, Download, Search } from "@/components/icons";
+import { NeedsYouList } from "@/components/needs-you-list";
 import { ProjectCard } from "@/components/project-card";
 import { Sheet } from "@/components/sheet";
 import { api } from "@/lib/api";
@@ -107,6 +108,7 @@ export default function AllProjects() {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
+            <NeedsYouList bleed={false} />
             <View style={[styles.tools, { borderColor: c.border }]}>
               <View style={styles.search}>
                 <Search size={16} color={c.mutedForeground} />

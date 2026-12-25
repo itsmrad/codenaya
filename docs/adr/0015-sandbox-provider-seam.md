@@ -33,7 +33,8 @@ All sandbox access goes through `src/features/sandbox-preview/server/provider/`:
   - `list` returns running sandboxes only, one page, with `metadata` and `endAt`.
   - Every call takes `requestTimeoutMs`, so callers keep bounding each request by
     their remaining budget.
-- `e2b.ts` is the only file that imports the `e2b` SDK. It maps
+- `e2b.ts` is the only file that imports the `e2b` SDK to run sandboxes (building templates in a
+  user's account also needs it, see "Accounts"). It maps
   `AuthenticationError`, `RateLimitError` and `TimeoutError` to the seam's errors
   (message kept, vendor error as `cause`) and turns `CommandExitError` into a result.
 - `helpers.ts` holds what can be written once over `run`: `listProcesses` (read from
@@ -194,9 +195,11 @@ The boot path is wired for more than one provider:
     it lists a sandbox but then fails: a non-primary `kill` gets 5 s and a failure is
     logged and cools the provider (its id is not reported as killed), and a
     non-primary `inspect` error reads as "no preview";
-  - the cap skips it only while it is cooling down, and otherwise fails closed. A boot
-    with a project runs the kill first, which already cools a failing provider, so
-    only a project-less boot can fail on a failure not yet seen;
+  - the cap skips a fallback only while it is cooling down, and otherwise fails closed.
+    A boot with a project runs the kill first, which already cools a failing provider,
+    so only a project-less boot can fail on a failure not yet seen. A provider that is
+    neither the primary nor a fallback cannot host new sandboxes, so the cap always
+    skips it;
   - the primary (`SANDBOX_PROVIDER`, E2B by default) always fails closed, as before.
 
   **Accepted risk: bounded over-cap.** While a non-primary provider's list is failing,
@@ -219,8 +222,7 @@ The boot path is wired for more than one provider:
   providers exist. The `info().metadata.userId` owner check is unchanged.
 - **`/proc` fallback.** `listCommands`' fallback keeps only tree roots and never PID 1.
 
-Not yet: build-repair and swarm create and look up on the default provider only, and
-there is no sticky provider per project.
+Not yet: there is no sticky provider per project.
 
 ## Agent paths: check-build
 
@@ -235,3 +237,131 @@ providers, `fanoutHealth` and `createSandbox`.
   own, so it goes to the provider that made the sandbox.
 - **E2B only.** With one provider and no fallbacks, the calls are what they were: one
   list, one connect or one create, and one kill.
+
+## Agent paths: swarm
+
+Worker sandboxes take the same `SandboxPool`. The foundation runs on the primary
+provider when it implements snapshots, with no failover, and each worker on the
+provider that made the snapshot: the stored snapshot id names it (`blaxel:<id>`;
+E2B's stays bare). Cleanup kills on every configured provider, then deletes the
+snapshot where it lives.
+
+A cancelled or failed swarm run never reaches that cleanup: `stop-repair-sandboxes` does
+it instead. **Do not turn on `SWARM_WORKER_SANDBOXES` yet:** that path has not been
+tried on a real provider.
+
+## Blaxel status
+
+`blaxel` is registered (`PROVIDER_IDS = ["e2b", "blaxel"]`). It counts as configured
+only when both `BL_API_KEY` and `BL_WORKSPACE` are set (`PROVIDER_KEYS` in `config.ts`,
+which the registry checks too). Defaults are unchanged: `SANDBOX_PROVIDER` is `e2b` and
+the fallbacks are empty, so no sandbox is created on Blaxel until it is listed. Setting
+the keys alone still puts Blaxel in the cap, project-kill and lookup fan-out. As a
+non-primary provider, a failing Blaxel list there is handled as under "Fan-out
+resilience": bounded to 5 s and cooled; kill and lookup skip it, the cap skips it only
+while it is cooling, and E2B as primary still fails closed. To drop Blaxel entirely,
+remove its keys (runbook in docs/DEPLOYMENT.md).
+- **Ids.** The native id is the sandbox name, `cn-` plus 20 lowercase alphanumerics.
+  It passes `NATIVE_ID` unchanged and always reaches the client prefixed (`blaxel:cn-…`).
+- **Ownership.** `metadata` is stored as Blaxel labels. `list` filters them exactly on
+  our side, because Blaxel's `q` search is a substring match.
+- **Lifetime.** A `date` expiration policy deletes the sandbox at `endAt` even if our
+  kill fails. `connect({ timeoutMs })` only extends it.
+- **`/proc` fallback.** Blaxel has no `listCommands`, so it is the first adapter on the
+  `/proc` view. A dev-server restart from it passes the whole inherited environment.
+- **Order.** The intended production order is `blaxel,daytona`, with Daytona last resort
+  (warning page and egress allowlist below its Tier 3).
+- **Privacy.** The privacy page and SECURITY.md subprocessor text must name Blaxel
+  **before** it is listed in production. That wording is a separate, lead-owned change.
+
+## Accounts
+
+Users will be able to connect their own provider account, so one provider can have several
+accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
+`ListedSandbox` says which; absent means ours. The owner's preview runs on one when chosen; the
+agent's sandboxes and public previews still run on ours. Finding
+and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up after one never does.
+- **Ids.** A connected account's sandbox is `e2b~<connectionId>:<nativeId>`, and its snapshot
+  ids take the same prefix. Ids on our accounts are unchanged. The connection id is a
+  pointer, never proof of ownership: whoever opens a connection must check whose it is.
+- **Refusal.** `getProvider(id, account)` throws `SandboxConfigError` for any account, so an
+  id that names one never reaches ours. Pools match on provider and account (`findProvider`).
+- **Cooldown.** Keyed by `accountKey`. `createWithFailover` refuses a provider with an
+  `account`. `FanoutHealth.primary` is always our account; for the stop of a project's earlier
+  previews before a boot on a connection it is that connection (`AccountHealth`).
+- **A user's E2B account.** `openUserE2bProvider` is the only way to open one. It pins every option
+  the SDK would fill from our environment, and while one that can't be pinned off is set it neither
+  opens nor sends a request. It creates only
+  from the template its connection names, never ours. `forAccount` names the connection on
+  everything it returns and tags every create with `codenayaConnection`; a sandbox without that
+  tag is the user's own and is never listed, opened or killed. Snapshots carry no tags, so only
+  ids we stored may be deleted.
+- **Typed failures.** `SandboxKeyRejectedError`, `SandboxAccountBlockedError`,
+  `SandboxImageNotFoundError` and `SandboxUnreachableError` are thrown only for a user's
+  account, without the vendor error as `cause`, which could echo their key.
+- **Failures that look like success.** The E2B SDK drops an error response without a body. On a
+  user's account its logger tells us the status, and a kill counts only once a second read no
+  longer finds the sandbox, also when the kill itself got a 404. A 404 without E2B's own code
+  proves nothing. An error inside the sandbox never says that it is gone. Our own account
+  still has the empty-body gap.
+- **Lookup.** `connected-accounts.ts` is the only place that opens a stored connection. A user's
+  request reaches one only when `connection.userId` is that user: the account's owner can write any
+  metadata. Someone else's, unknown and malformed ids get the same 404. A connection that can't be
+  opened is an error, never a reason to look on our account. The cache drops a handle, and so the
+  key in it, 5 minutes after it first got it; a boot under way holds its own until it ends.
+- **Lifetime.** `forAccount` stores when a sandbox ends (`codenayaExpiresAt`, an hour after its
+  create) and `connect` never extends past it. So 70 minutes after its create nothing of ours
+  still runs there, unless the user paused it or extended it with their own key.
+- **Runtime fence.** An id that can't be read or opened is a failed kill, not a finished one.
+  It leaves the handle `revoke_failed`, which denies the project's secret previews until a
+  kill succeeds. On a connected account that ends after those 70 minutes, unless E2B didn't
+  answer or throttled us, which means retry, as does a failure of our own database. Failed
+  kills take turns, so 25 that can't succeed don't stop the rest.
+- **Failed stops.** A connected sandbox that a DELETE could not kill gets a handle of its own,
+  without a project, for the sweep to retry.
+- **Template.** A user's account can't start our template, so a background job builds it there, only
+  when the user asks (`startTemplateBuild`). `template-recipe.ts` is the one recipe, for that and for
+  `npm run e2b:template`; a change to it needs a new `TEMPLATE_RECIPE_VERSION`, which a test
+  enforces. A connection stores its template's name, id, build id and recipe version, and sandboxes
+  start from `<template id>:<build id>`, since the user can move the name to another build.
+- **Ready.** A connection runs projects only through `openReadyConnection`, which refuses one without
+  a template. It gets that once one sandbox from the build ran `node --version` and was killed. A new
+  recipe leaves the old template in use until the user asks for the new one and that is ready.
+- **Private.** The job also asks E2B whether the template is public, before the test, and refuses one
+  that is. E2B makes templates private, and ours holds no files or secrets of a project, so this costs
+  one request a build rather than one a start. A template that the user publishes later is not noticed.
+- **Preview boot.** `openChosenAccount` asks Convex where a new preview goes: the project's setting,
+  the owner's default, then ours. The request can't say. Every failure is an error with a fixed text and
+  a `reason` (code `account`), and nothing starts on ours. The account is opened before the project's
+  earlier previews are stopped, on ours and on all the owner's connections; only the chosen account
+  must answer. There is one create, without failover or cooldown, and the cap counts that account only.
+  A resumed boot, a sync and a stop follow the sandbox's id, not the setting.
+- **Changes during a start.** After the create, and before a file or a secret goes in, the connection
+  is read again. If it was removed or has another key, the sandbox is stopped through its own handle,
+  and by the sweep if that fails. A create that got no answer may still have made a sandbox: the
+  project's next boot, the connection's removal or the end of its hour stops it.
+- **Lost templates.** A create that E2B answers with a 404 drops the stored template, if it is still
+  the same build, so that the user can ask for a build again; that first looks for the old one.
+- **One build per attempt.** The random name is saved, and checked to be free, before the template is
+  created, and the build id before the build starts, so a repeated step finds what an earlier one
+  did. That takes the SDK's two requests one by one (`e2b-templates.ts`). We never delete a template,
+  or build into one whose name or id we did not save. Asking again after a failure goes on with the
+  earlier build, unless that failed.
+- **Late builds.** Every write is refused in Convex unless the attempt is still under way, the key is
+  the one the job used and the connection isn't being removed. An attempt ends after 20 minutes. Only
+  ids and codes reach Inngest, the logs and the row, never E2B's text.
+- **Routes.** `/api/sandbox-connections/**` connects, tests, builds, replaces the key and removes, each
+  through `connectionRoute`. A key is saved only after E2B took it in one free read. An answer is one of
+  our own texts with a code, and a log has an error's name and code only. A key that E2B rejects, in a
+  test or in a build, marks the connection invalid; a blocked account, a limit or no answer doesn't.
+  All but removal need `SANDBOX_USER_ACCOUNTS`: turning that off must not leave a user's key with us.
+- **Removal.** The 5-minute sweep also stops everything tagged on connections being removed,
+  paused sandboxes included, then deletes the row and its key. It waits at least 10 minutes, for
+  a start that was under way, and at most 70, whether or not the kills worked. A template build
+  under way, which E2B can't stop, holds the row until it ends or its attempt's 20 minutes are up.
+  A sweep takes 10 rows, longest waiting first, and a user can have 10 in all, live or being
+  removed, so one user's removals don't hold up another's.
+- **Replacing a key.** `replaceConnectionKey` first stops everything with the old key, or refuses:
+  the new key may open another account, where "not found" proves nothing. For the same reason a
+  runtime registered up to 10 minutes after the change is not killed by a "not found". The connection
+  is not ready again until the user asks for a build, which reuses the template if the account is the same.

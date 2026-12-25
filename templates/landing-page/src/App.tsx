@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Route, Routes } from "react-router-dom";
-import { Check, ChevronDown, Gauge, Lock, Sparkles, Zap } from "lucide-react";
+import { Check, ChevronDown, Gauge, Lock, Zap } from "lucide-react";
 
 import { BRAND_NAME } from "./brand";
 import { cn } from "./lib/utils";
@@ -137,7 +137,7 @@ function Home() {
       <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur">
         <nav className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
           <span className="flex items-center gap-2 font-semibold">
-            <Sparkles className="size-5 text-primary" /> {BRAND_NAME}
+            <span aria-hidden="true" className="size-4 rounded-full bg-primary" /> {BRAND_NAME}
           </span>
           <div className="flex items-center gap-6 text-sm">
             <a href="#features" className="hidden text-muted-foreground hover:text-foreground sm:inline">Features</a>

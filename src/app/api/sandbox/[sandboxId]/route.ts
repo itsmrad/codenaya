@@ -1,19 +1,25 @@
 import { z } from "zod";
 import { requireUserId } from "@/features/auth/server/require-user-id";
 import { parseJsonBody } from "@/lib/parse-json-body";
+import { errorLabel } from "@/lib/convex-error";
 import { checkRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
 import { recoverEsbuild } from "@/features/sandbox-preview/server/recover-esbuild";
 import {
   DEFAULT_INSTALL_COMMAND,
   projectFileEntries,
   projectFilesSchema,
+  removeProjectFiles,
 } from "@/features/sandbox-preview/server/project-sandbox";
-import { canonicalSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
+import { isRemovablePath } from "@/features/sandbox-preview/utils/file-tree";
+import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
+import { SANDBOX_GONE } from "@/features/sandbox-preview/utils/sandbox-error";
+import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
 import { SandboxTimeoutError } from "@/features/sandbox-preview/server/provider/types";
-import { REVOKED_RUNTIME_MESSAGE, isRevokedRuntime } from "@/features/sandbox-preview/server/runtime-fence";
+import { REVOKED_RUNTIME_MESSAGE, isRevokedRuntime, killOwnConnected } from "@/features/sandbox-preview/server/runtime-fence";
 import {
   forgetSandbox,
   getOwnedSandbox,
+  readOwnedSandbox,
   requestReinstall,
   waitForReinstall,
 } from "@/features/sandbox-preview/server/sandbox-registry";
@@ -24,6 +30,7 @@ import {
   installWithDevServerStopped,
   proxyTargetPort,
 } from "@/features/sandbox-preview/server/dev-server";
+import { sandboxSetup } from "@/features/sandbox-preview/server/saved-setup";
 import {
   REINSTALL_DEBOUNCE_MS,
   debounceSerial,
@@ -40,13 +47,25 @@ import {
 /** Vercel Hobby's maximum. A sync's install is bounded to answer before it (#492). */
 export const maxDuration = 300;
 
-const patchSchema = z.object({
-  files: projectFilesSchema,
-  installCommand: z.string().optional(),
-  devCommand: z.string().optional(),
-});
+/** A project holds at most this many files (MAX_PROJECT_FILES in convex/files.ts). */
+const MAX_PATHS = 5000;
+
+const patchSchema = z
+  .object({
+    files: z.array(projectFilesSchema.element),
+    /** Deleted or renamed files. Absent from clients that predate removals. */
+    removed: z
+      .array(z.string().refine(isRemovablePath, "Invalid path"))
+      .max(MAX_PATHS)
+      .optional(),
+    /** New or changed binary files, by path only: the server looks up the blobs of `projectId` itself. */
+    binaries: z.array(z.string()).max(MAX_PATHS).optional(),
+    projectId: z.string().optional(),
+  })
+  .refine((body) => body.files.length > 0 || body.removed?.length || body.binaries?.length, "No files provided");
 
 const recoverySchema = z.object({ action: z.literal("recover-esbuild") });
+const CHECK_RATE_LIMIT = { scope: "sandbox-check", limit: 60, windowMs: 60_000 };
 const RECOVERY_RATE_LIMIT = { scope: "sandbox-esbuild-recovery", limit: 30, windowMs: 60_000 };
 
 type Install = () => Promise<InstallFailure | undefined>;
@@ -69,8 +88,8 @@ const installQueues = new Map<string, InstallQueue>();
 /** "abc" and "e2b:abc" are one sandbox, so they share one queue. Ids are validated first (see `notFound`). */
 const queueKey = (sandboxId: string) => canonicalSandboxIdOrNull(sandboxId) ?? sandboxId;
 
-/** The answer for a malformed, unknown or foreign id alike, so none can be told apart. */
-const notFound = () => Response.json({ error: "Sandbox not found" }, { status: 404 });
+/** The answer for a malformed, unknown, ended or foreign id alike, so none can be told apart. The code tells it from a proxy's 404. */
+const notFound = () => Response.json({ error: "Sandbox not found", code: SANDBOX_GONE }, { status: 404 });
 
 /** A preview killed for holding outdated env values (runtime-fence.ts). */
 const revoked = () => Response.json({ error: REVOKED_RUNTIME_MESSAGE, code: "env_changed" }, { status: 409 });
@@ -109,6 +128,30 @@ interface RouteParams {
 }
 
 /**
+ * GET /api/sandbox/[sandboxId]
+ *
+ * Whether the preview still runs, for an open tab. It only reads: asking never extends the
+ * sandbox's life. `endsInMs` is what is left of it, since the client's clock may be off.
+ * Anything but 200 and our own 404 means unknown.
+ */
+export async function GET(_request: Request, { params }: RouteParams) {
+  const { userId, unauthorized } = await requireUserId();
+  if (unauthorized) return unauthorized;
+  const limit = checkRateLimit(userId, CHECK_RATE_LIMIT);
+  if (!limit.allowed) return rateLimitedResponse(limit);
+  const { sandboxId } = await params;
+  try {
+    const info = await readOwnedSandbox(sandboxId, userId);
+    if (!info) return notFound();
+    return Response.json({ status: "running", endsInMs: info.endAt.getTime() - Date.now() });
+  } catch (error) {
+    // Never the provider's text: on a user's account it could echo their key.
+    console.warn("[sandbox] Could not check a preview", errorLabel(error));
+    return Response.json({ error: "The preview could not be checked" }, { status: 502 });
+  }
+}
+
+/**
  * DELETE /api/sandbox/[sandboxId]
  *
  * Kills an E2B sandbox to free up the slot.
@@ -122,7 +165,21 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
   }
 
   const { sandboxId } = await params;
-  if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
+  const target = parsePublicSandboxIdOrNull(sandboxId);
+  if (!target) return notFound();
+
+  if (target.account !== undefined) {
+    try {
+      if (!(await killOwnConnected({ ...target, account: target.account }, userId))) return notFound();
+      forgetSandbox(sandboxId);
+      return Response.json({ success: true });
+    } catch (error) {
+      forgetSandbox(sandboxId);
+      console.warn("[sandbox] A sandbox on a connected account was not stopped", errorLabel(error));
+      // Unlike on our account, it may run on, and at the user's cost.
+      return Response.json({ success: false, error: "The sandbox could not be stopped" }, { status: 502 });
+    }
+  }
 
   try {
     const sandbox = await getOwnedSandbox(sandboxId, userId);
@@ -186,7 +243,8 @@ export async function POST(request: Request, { params }: RouteParams) {
  * PATCH /api/sandbox/[sandboxId]
  *
  * Syncs file changes to a running sandbox for hot-reload.
- * Accepts an array of { path, content } objects. A changed package.json
+ * Accepts { path, content } objects to write, `removed` paths to delete and `binaries` paths to
+ * copy from storage; `writtenBinaries` names the ones that arrived. A changed package.json
  * re-runs the install so dependencies added after the boot are there (#254).
  * A failed install answers `installFailed` with its exit code and npm error
  * code, so the preview can show it after the boot stream has ended (#497).
@@ -207,7 +265,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return invalid;
   }
 
-  const { files, installCommand, devCommand } = data;
+  const { files, removed, binaries, projectId } = data;
   if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
 
   const WORK_DIR = "/home/user/app";
@@ -224,8 +282,22 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       return revoked();
     }
 
+    // Removals first: a file may be turning into a folder, and a path in both stays.
+    if (removed?.length) await removeProjectFiles(sandbox, removed, WORK_DIR);
     // One request for the whole batch instead of one per file.
-    await sandbox.writeFiles(projectFileEntries(files, WORK_DIR));
+    if (files.length) await sandbox.writeFiles(projectFileEntries(files, WORK_DIR));
+    let writtenBinaries: string[] | undefined = binaries?.length ? [] : undefined;
+    const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
+    if (binaries?.length && projectId && internalKey) {
+      const { found: project } = await requireOwnedProject({ internalKey, userId, projectId });
+      if (project) {
+        const { writeProjectBinaries } = await import("@/features/sandbox-preview/server/write-binaries");
+        writtenBinaries = await writeProjectBinaries(sandbox, project._id, internalKey, binaries).catch((error) => {
+          console.warn("[sandbox] Could not read binary project files", errorLabel(error));
+          return [];
+        });
+      }
+    }
 
     // The instance that booted the sandbox installs through the boot stream,
     // where the output reaches the terminal. Any other instance, or any sync
@@ -235,7 +307,8 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       if (requestReinstall(sandboxId)) {
         await waitForReinstall(sandboxId);
       } else {
-        const command = installCommand || DEFAULT_INSTALL_COMMAND;
+        const setup = await sandboxSetup(sandbox, userId);
+        const command = setup?.installCommand || DEFAULT_INSTALL_COMMAND;
         let failed: InstallFailure | undefined;
         installFailed = await installAfterBurst(sandboxId, async () =>
           installWithDevServerStopped(sandbox, async () => {
@@ -263,7 +336,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
               });
             failed = !result ? timeoutFailure : result.exitCode !== 0 ? installFailure(result) : undefined;
             return failed;
-          }, {}, fallbackDevStart(files, devCommand, WORK_DIR, await proxyTargetPort(sandbox))).catch((error: unknown) => {
+          }, {}, fallbackDevStart(files, setup?.devCommand, WORK_DIR, (await proxyTargetPort(sandbox)) ?? setup?.port)).catch((error: unknown) => {
             // The failed install is the primary error: the client offers its fix, then the next sync starts the server.
             if (failed && error instanceof DevServerStartError) return failed;
             throw error;
@@ -272,15 +345,20 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       }
     }
 
-    return Response.json({ success: true, synced: files.length, installFailed });
+    return Response.json({ success: true, synced: files.length, writtenBinaries, installFailed });
   } catch (error) {
     if (error instanceof DevServerStartError) {
       return Response.json({ success: false, error: error.message, code: "dev_server_unavailable" }, { status: 503 });
     }
     // The cached handle may belong to a sandbox that has since died.
     forgetSandbox(sandboxId);
+    // Its own errors don't prove that, so ask the provider. No clear answer leaves the sync's error.
+    const isGone = await readOwnedSandbox(sandboxId, userId).then((info) => !info, () => false);
+    if (isGone) return notFound();
 
-    const message = error instanceof Error ? error.message : "Unknown error";
+    // On a user's account the text is E2B's own, which could echo their key.
+    const isOnConnection = parsePublicSandboxIdOrNull(sandboxId)?.account !== undefined;
+    const message = isOnConnection ? "The preview could not be updated" : error instanceof Error ? error.message : "Unknown error";
 
     return Response.json({ success: false, error: message }, { status: 500 });
   }

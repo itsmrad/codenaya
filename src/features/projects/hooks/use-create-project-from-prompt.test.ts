@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HTTPError } from "ky";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
+
 import { peekPendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
 import { resetProjectHandoff } from "../utils/project-handoff";
 import { createWithPromptBody, useCreateProjectFromPrompt } from "./use-create-project-from-prompt";
@@ -16,6 +18,7 @@ describe("createWithPromptBody", () => {
     await createProject("A blog", undefined, false, "build", framework);
     expect(mocks.post).toHaveBeenLastCalledWith("/api/projects/create-with-prompt", {
       json: expect.objectContaining({ framework }),
+      timeout: SERVER_ROUTE_TIMEOUT_MS,
     });
   });
 
@@ -30,6 +33,11 @@ describe("createWithPromptBody", () => {
       mode: "swarm",
     });
     expect(createWithPromptBody("A blog", model, undefined, true, "plan")).toMatchObject({ mode: "plan", fromLanding: true });
+  });
+
+  it("sends the picked style, and no field without one", () => {
+    expect(createWithPromptBody("A blog", model, undefined, false, "build", undefined, "arcade")).toMatchObject({ designKit: "arcade" });
+    expect(createWithPromptBody("A blog", model)).not.toHaveProperty("designKit");
   });
 
   it("omits the mode for build, as the chat composer does", () => {
@@ -118,6 +126,20 @@ describe("createProject failure contract and submission lock", () => {
     expect(await createProject("A blog")).toBe(false);
     expect(mocks.post).not.toHaveBeenCalled();
     expect(await createProject("A blog")).toBe(true);
+  });
+
+  it("shows why a model off the plan was refused, and lets the user try again", async () => {
+    const message = "This model isn't available on your plan.";
+    const error = new HTTPError(
+      new Response(JSON.stringify({ code: "plan_model_unavailable", error: message }), { status: 403 }),
+      new Request("https://example.test"),
+      {} as never,
+    );
+    mocks.post.mockReturnValueOnce({ json: async () => { throw error; } });
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog")).toBe(false);
+    expect(mocks.toast.error).toHaveBeenCalledWith(message);
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it("counts dispatch failure with an existing project as success", async () => {

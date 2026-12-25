@@ -24,14 +24,17 @@ export const PullConflictDialog = ({
   branch,
   open,
   unmerged,
+  pullRequestNumber,
   onOpenChange,
   onOverwrite,
   onKeepLocal,
 }: {
   branch: string;
   open: boolean;
-  // Changes pushed to the sync branch that `branch` doesn't have yet.
+  // Changes pushed off `branch` that it doesn't have yet.
   unmerged: boolean;
+  // Where they went, when that was a pull request.
+  pullRequestNumber?: number;
   onOpenChange: (open: boolean) => void;
   onOverwrite: () => void;
   onKeepLocal: () => void;
@@ -41,7 +44,13 @@ export const PullConflictDialog = ({
       <AlertDialogHeader>
         <AlertDialogTitle>Remote changed</AlertDialogTitle>
         <AlertDialogDescription>
-          {unmerged ? (
+          {unmerged && pullRequestNumber ? (
+            <>
+              {branch} has new commits on GitHub, and the changes in pull
+              request #{pullRequestNumber} aren&apos;t on {branch} yet. Merge it
+              first to keep them.
+            </>
+          ) : unmerged ? (
             <>
               {branch} has new commits on GitHub, and the changes you pushed to{" "}
               {GITHUB_SYNC_BRANCH} aren&apos;t on {branch} yet. Merge its pull
@@ -65,7 +74,9 @@ export const PullConflictDialog = ({
           className={cn(buttonVariants({ variant: "outline" }), "text-foreground")}
           onClick={onKeepLocal}
         >
-          Keep local and push to {GITHUB_SYNC_BRANCH}
+          {pullRequestNumber
+            ? "Keep local and update the pull request"
+            : `Keep local and push to ${GITHUB_SYNC_BRANCH}`}
         </AlertDialogAction>
         <AlertDialogAction onClick={onOverwrite}>
           Overwrite local with GitHub

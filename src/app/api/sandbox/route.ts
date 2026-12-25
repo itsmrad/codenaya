@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireUserId } from "@/features/auth/server/require-user-id";
 import { parseJsonBody } from "@/lib/parse-json-body";
+import { errorLabel } from "@/lib/convex-error";
 import {
   SANDBOX_CREATE_RATE_LIMIT,
   checkRateLimit,
@@ -27,9 +28,24 @@ import {
   projectFilesSchema,
   stopSandboxCommands,
 } from "@/features/sandbox-preview/server/project-sandbox";
+import {
+  type ChosenAccount,
+  SandboxAccountError,
+  assertStillConnected,
+  describeAccountFailure,
+  openChosenAccount,
+} from "@/features/sandbox-preview/server/chosen-account";
+import { KILL_TIMEOUT_MS, openUserConnections } from "@/features/sandbox-preview/server/connected-accounts";
+import { createProviderCooldown } from "@/features/sandbox-preview/server/provider/failover";
 import { runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
 import { parseProviderConfig } from "@/features/sandbox-preview/server/provider/config";
-import { canonicalSandboxIdOrNull, clientSandboxId, toPublicSandboxId } from "@/features/sandbox-preview/server/provider/ids";
+import {
+  accountKey,
+  canonicalSandboxIdOrNull,
+  clientSandboxId,
+  parsePublicSandboxIdOrNull,
+  toPublicSandboxId,
+} from "@/features/sandbox-preview/server/provider/ids";
 import {
   createSandbox,
   fanoutHealth,
@@ -37,16 +53,18 @@ import {
   isMultiProvider,
 } from "@/features/sandbox-preview/server/provider/registry";
 import {
+  type ConnectedProvider,
   type Sandbox,
   SandboxConfigError,
   SandboxRateLimitError,
 } from "@/features/sandbox-preview/server/provider/types";
-import { recordSandboxRunning } from "@/features/sandbox-preview/server/record-sandbox-running";
+import { recordSandboxRunning, recordSetupWorked } from "@/features/sandbox-preview/server/record-sandbox-running";
 import {
   REVOKED_RUNTIME_MESSAGE,
   RuntimeAdmissionError,
   admitSecretRuntime,
   killRevokedRuntimes,
+  retryKillLater,
 } from "@/features/sandbox-preview/server/runtime-fence";
 import {
   forgetSandbox,
@@ -69,8 +87,8 @@ import {
   DEV_SERVER_ENVS,
   DevServerStartError,
   PROXY_SCRIPT_PATH,
+  SHORT_CALL_MS,
   installWithDevServerStopped,
-  isPortOpen,
   runDevServer,
   type DevStart,
 } from "@/features/sandbox-preview/server/dev-server";
@@ -79,7 +97,10 @@ import {
   rewriteProxyHeaders,
   shouldInjectBridge,
 } from "@/features/sandbox-preview/server/preview-proxy";
+import { parsePortFromOutput, waitForServerPort } from "@/features/sandbox-preview/server/server-port";
+import { starterPackagesCommand } from "@/features/sandbox-preview/server/starter-packages";
 import { appendHostFlag, detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
+import { activeSetup, needsInstall, type ProjectSetup } from "@/features/sandbox-preview/utils/project-setup";
 import {
   missingReferencedFiles,
   undeclaredPackages,
@@ -113,9 +134,9 @@ import type { Id } from "../../../../convex/_generated/dataModel";
  *   { "type": "status", "status": "installing" | "running" }
  *   { "type": "phase",  "phase": BootPhase, "at": <epoch ms> }
  *   { "type": "output", "data": "..." }
- *   { "type": "ready",  "sandboxId": "...", "previewUrl": "..." }
+ *   { "type": "ready",  "sandboxId": "...", "previewUrl": "...", "endsInMs"?: <ms until the sandbox ends> }
  *   { "type": "resume", "sandboxId": "..." }
- *   { "type": "error",  "message": "...", "code": SandboxErrorKind }
+ *   { "type": "error",  "message": "...", "code": SandboxErrorKind, "reason"?: AccountFailureReason }
  *
  * The stream ends itself before Vercel's limit (#492). After `ready` it just
  * closes and the preview keeps running. Before `ready` it sends `resume`, and
@@ -127,9 +148,6 @@ export const maxDuration = 300;
 
 const requestSchema = z.object({
   files: projectFilesSchema,
-  settings: z
-    .object({ installCommand: z.string().optional(), devCommand: z.string().optional() })
-    .optional(),
   projectId: z.string().optional(),
   /** A sandbox this user's earlier boot ran out of time on (#492). */
   resumeSandboxId: z.string().optional(),
@@ -137,22 +155,13 @@ const requestSchema = z.object({
 
 const SANDBOX_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (E2B free plan max)
 const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
+/** For reading when the sandbox ends; without it the client only learns later that it did. */
+const END_READ_TIMEOUT_MS = 5_000;
+/** For the one create on a user's account. */
+const CREATE_TIMEOUT_MS = 60_000;
 
-/**
- * Regex patterns to detect the port from dev server stdout.
- * Matches URLs like:
- *   http://localhost:5173/
- *   http://0.0.0.0:3000/
- *   http://127.0.0.1:8080
- *   https://localhost:4321/
- *   ➜  Local:   http://localhost:5173/
- *   ➜  Network: http://169.254.0.21:5173/
- */
-const PORT_PATTERNS = [
-  /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\d.]+):(\d+)/,
-  /port\s+(\d+)/i,
-  /listening\s+(?:on\s+)?(?:port\s+)?(\d+)/i,
-];
+/** A failed boot in our own words, which are shown as they are. */
+class BootError extends Error {}
 
 export async function POST(request: Request) {
   const budget = streamBudget(Date.now());
@@ -176,8 +185,8 @@ export async function POST(request: Request) {
     return Response.json(
       {
         error:
-          "E2B_API_KEY is not configured on the Codenaya server. Add it to the " +
-          "hosting environment and restart or redeploy the app.",
+          "No sandbox provider is configured on the Codenaya server. Add its keys " +
+          "(see .env.example) to the hosting environment and restart or redeploy the app.",
         code: "config" satisfies SandboxErrorKind,
       },
       { status: 503 },
@@ -190,10 +199,12 @@ export async function POST(request: Request) {
     return invalid;
   }
 
-  const { files, settings, resumeSandboxId } = body;
+  const { files, resumeSandboxId } = body;
   const projectId = body.projectId as Id<"projects"> | undefined;
 
   const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
+  /** The project's saved commands and port; read here, never taken from the request. */
+  let setup: ProjectSetup | undefined;
 
   // The project's decrypted secrets go into this sandbox, which runs the
   // caller's files and commands, so only its owner may name it (#208).
@@ -205,7 +216,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { notFound } = await requireOwnedProject({
+    const { found: project, notFound } = await requireOwnedProject({
       internalKey,
       userId,
       projectId,
@@ -214,6 +225,7 @@ export async function POST(request: Request) {
     if (notFound) {
       return notFound;
     }
+    setup = activeSetup(project.settings);
 
     // Retry kills of this project's outdated previews first: one whose kill
     // failed blocks admission, and one being resumed must not be.
@@ -226,14 +238,38 @@ export async function POST(request: Request) {
     }
   }
 
-  // A new boot replaces this project's earlier preview, which may be an orphan.
-  if (projectId && !resumeSandboxId) {
-    const killed = await killProjectPreviews(providers, userId, projectId, health);
-    killed.forEach(forgetSandbox);
+  /** The user's account a new sandbox goes to; null on ours. A resumed one is on the account its id names. */
+  let chosen: ChosenAccount | null = null;
+  let isAtCap = false;
+  // A resumed boot reuses a sandbox the cap already counts.
+  if (!resumeSandboxId) {
+    let connections: ConnectedProvider[] = [];
+    try {
+      // Before any kill: a choice that can't be used leaves the running preview alone.
+      chosen = await openChosenAccount({ userId, projectId });
+      if (projectId) connections = await openUserConnections(userId);
+    } catch (error) {
+      return Response.json(await describeAccountFailure(error, chosen), { status: 503 });
+    }
+
+    try {
+      // A new boot replaces this project's earlier preview, which may be an orphan.
+      if (projectId) {
+        // The chosen account must answer; any other that doesn't is skipped, ours too, and cools down for nobody.
+        const killHealth = chosen
+          ? { primary: accountKey(chosen.provider.id, chosen.provider.account), fallbacks: [], cooldown: createProviderCooldown() }
+          : health;
+        const killed = await killProjectPreviews([...providers, ...connections], userId, projectId, killHealth);
+        killed.forEach(forgetSandbox);
+      }
+      isAtCap = chosen ? await atLiveSandboxCap([chosen.provider], userId) : await atLiveSandboxCap(providers, userId, health);
+    } catch (error) {
+      if (!chosen) throw error;
+      return Response.json(await describeAccountFailure(error, chosen), { status: 503 });
+    }
   }
 
-  // A resumed boot reuses a sandbox the cap already counts.
-  if (!resumeSandboxId && (await atLiveSandboxCap(providers, userId, health))) {
+  if (isAtCap) {
     return Response.json(
       {
         error:
@@ -358,10 +394,29 @@ export async function POST(request: Request) {
         }
       };
 
+      const isOnConnection = chosen !== null || parsePublicSandboxIdOrNull(resumeSandboxId ?? "")?.account !== undefined;
+      /** On a user's account only our own words are shown: E2B's could echo their key. */
+      const describeFailure = async (error: unknown): Promise<{ message: string; code: SandboxErrorKind; reason?: string }> => {
+        const isOurs = [BootError, RuntimeAdmissionError, DevServerStartError].some((type) => error instanceof type);
+        if (isOnConnection && !isOurs) {
+          const { error: message, ...failure } = await describeAccountFailure(error, chosen);
+          return { message, ...failure };
+        }
+        return {
+          message: error instanceof Error ? error.message : "Unknown error",
+          code:
+            error instanceof SandboxConfigError
+              ? "config"
+              : error instanceof SandboxRateLimitError
+                ? "rate_limit"
+                : "transient",
+        };
+      };
+
       let sandbox: Sandbox | null = null;
       /** Started again by a reinstall when no dev server is found running (#486). */
       let devStart: DevStart | undefined;
-      const installCmd = settings?.installCommand || DEFAULT_INSTALL_COMMAND;
+      const installCmd = setup?.installCommand || DEFAULT_INSTALL_COMMAND;
 
       // A non-zero exit resolves; the callers report it as an install
       // failure, which the preview offers to fix (#491).
@@ -396,11 +451,11 @@ export async function POST(request: Request) {
             devStart,
           );
           if (result.exitCode !== 0) {
-            throw new Error(`${installCmd} failed with exit code ${result.exitCode}`);
+            throw new BootError(`${installCmd} failed with exit code ${result.exitCode}`);
           }
           send({ type: "output", data: "\nDependencies installed.\n" });
         } catch (error) {
-          const message = error instanceof Error ? error.message : "Unknown error";
+          const { message } = await describeFailure(error);
           send({ type: "output", data: `\nError: ${message}\n` });
           if (error instanceof DevServerStartError) {
             reinstallStartError = error;
@@ -414,26 +469,27 @@ export async function POST(request: Request) {
 
       try {
         // Name the missing file now rather than leave Vite's overlay to (#190).
-        const missing = missingReferencedFiles(files);
+        // A saved start command may not need what these two look for, so its own output tells.
+        const missing = setup?.devCommand ? [] : missingReferencedFiles(files);
         if (missing.length > 0) {
-          throw new Error(
+          throw new BootError(
             `The project's config points at files that don't exist: ${missing.join(", ")}. ` +
               "Ask the agent to create them, or remove the references.",
           );
         }
-        const undeclared = undeclaredPackages(files);
+        const undeclared = setup?.devCommand ? [] : undeclaredPackages(files);
         if (undeclared.length > 0) {
-          throw new Error(
+          throw new BootError(
             `The project imports packages missing from package.json: ${undeclared.join(", ")}. ` +
               "Ask the agent to add them to package.json.",
           );
         }
         const plan = bootPlan(
           files.map((file) => file.path),
-          settings?.devCommand,
+          setup?.devCommand,
         );
         if (plan === "none") {
-          throw new Error(NOTHING_TO_PREVIEW);
+          throw new BootError(NOTHING_TO_PREVIEW);
         }
 
         // --- Boot sandbox ---
@@ -443,10 +499,23 @@ export async function POST(request: Request) {
         if (resumeSandboxId) {
           send({ type: "output", data: "\nContinuing on the same sandbox...\n" });
           sandbox = await getOwnedSandbox(resumeSandboxId, userId);
-          if (!sandbox) throw new Error("Sandbox not found");
+          if (!sandbox) throw new BootError("Sandbox not found");
           await stopSandboxCommands(sandbox);
+        } else if (chosen) {
+          send({ type: "output", data: "Creating sandbox on your E2B account...\n" });
+          // The checks before it were slow: a start must be over long before `sweepRemovedConnections` stops waiting for it.
+          if (budget.left() <= 0) throw new SandboxAccountError("provider_unreachable");
+          // One try, there only. The hour is what lets the cleanup count a sandbox as gone after 70 minutes.
+          sandbox = await chosen.provider.create({
+            timeoutMs: SANDBOX_TIMEOUT_MS,
+            requestTimeoutMs: CREATE_TIMEOUT_MS,
+            metadata: projectId ? { userId, projectId } : { userId },
+            localHostHeader: true,
+          });
+          // Before anything of the project's goes in.
+          await assertStillConnected(chosen);
         } else {
-          send({ type: "output", data: "Creating E2B sandbox...\n" });
+          send({ type: "output", data: "Creating sandbox...\n" });
           sandbox = await createSandbox({
             timeoutMs: SANDBOX_TIMEOUT_MS,
             // checkBuild finds the project's warm preview by these tags (#465).
@@ -489,7 +558,7 @@ export async function POST(request: Request) {
         });
 
         if (nodeCheck.exitCode !== 0) {
-          throw new Error(
+          throw new BootError(
             "Node.js is not available in this sandbox. " +
               `stderr: ${nodeCheck.stderr}`
           );
@@ -506,7 +575,7 @@ export async function POST(request: Request) {
           files.find((file) => file.path === "package.json")?.content,
         );
         if (incompatibility) {
-          throw new Error(incompatibility);
+          throw new BootError(incompatibility);
         }
 
         // --- Write project files ---
@@ -514,6 +583,15 @@ export async function POST(request: Request) {
         send({ type: "output", data: "Writing project files...\n" });
 
         await sandbox.writeFiles(projectFileEntries(files));
+        if (projectId && internalKey) {
+          const { writeProjectBinaries } = await import("@/features/sandbox-preview/server/write-binaries");
+          const written = await writeProjectBinaries(sandbox, projectId, internalKey).catch((error) => {
+            console.warn("[sandbox] Could not read binary project files", errorLabel(error));
+            return [];
+          });
+          // The client sends the ones that are missing here with its first sync.
+          send({ type: "binaries", written });
+        }
 
         send({
           type: "output",
@@ -560,8 +638,15 @@ export async function POST(request: Request) {
             type: "output",
             data: "No package.json found, serving index.html statically.\n\n",
           });
-        } else {
+        } else if (needsInstall(setup, files.map((file) => file.path))) {
           send({ type: "output", data: `$ ${installCmd}\n` });
+
+          // Another package manager could refuse packages that npm installed.
+          const readyPackages = setup?.installCommand
+            ? null
+            : starterPackagesCommand(files.find((file) => file.path === "package.json")?.content);
+          // Best effort: without them the install takes longer, that's all.
+          if (readyPackages) await sandbox.run(readyPackages, { cwd: WORK_DIR, timeoutMs: SHORT_CALL_MS }).catch(() => {});
 
           const installResult = await runInstall(
             sandbox,
@@ -571,7 +656,7 @@ export async function POST(request: Request) {
           // Not the stderr: it was already streamed through the redactor, and
           // the error event's message is not redacted (#491).
           if (installResult.exitCode !== 0) {
-            throw new Error(`${installCmd} failed with exit code ${installResult.exitCode}`);
+            throw new BootError(`${installCmd} failed with exit code ${installResult.exitCode}`);
           }
 
           send({ type: "output", data: "\nDependencies installed.\n\n" });
@@ -581,7 +666,7 @@ export async function POST(request: Request) {
         const devCmdWithHost =
           plan === "static"
             ? STATIC_SERVE_COMMAND
-            : appendHostFlag(settings?.devCommand || "npm run dev", detectFrameworkFromFiles(files));
+            : setup?.devCommand || appendHostFlag("npm run dev", detectFrameworkFromFiles(files));
         sendPhase("start");
         
         send({ type: "output", data: `$ ${devCmdWithHost}\n` });
@@ -621,15 +706,17 @@ export async function POST(request: Request) {
         // to polling common ports
         send({ type: "output", data: "\nWaiting for dev server...\n" });
 
+        const savedPort = plan === "static" ? undefined : setup?.port;
         const localPort = await waitForServerPort(
           sandbox,
           () => detectedPort,
           Math.min(60_000, budget.left()),
+          savedPort,
         );
 
         if (!localPort) {
-          throw new Error(
-            "Could not detect dev server port. " +
+          throw new BootError(
+            `Could not detect dev server port${savedPort ? ` ${savedPort}` : ""}. ` +
               "Check the terminal output above for errors."
           );
         }
@@ -637,30 +724,36 @@ export async function POST(request: Request) {
         devStart.readyPort = localPort;
 
         // Start the proxy to bypass Vite allowedHosts and bind issues
-        const proxyPort = await startE2bProxy(sandbox, localPort);
+        const proxyPort = await startPreviewProxy(sandbox, localPort);
 
         const previewUrl = await sandbox.previewUrl(proxyPort);
 
         // E2B's edge needs a moment to route the newly opened port 4000 to the
         // public domain before the iframe can load it.
         send({ type: "output", data: "\nConfiguring external network routing...\n" });
-        await waitForPublicUrl(previewUrl);
+        // Read, not counted from the create: a resumed boot's sandbox is older than this request.
+        const [endAt] = await Promise.all([
+          sandbox.info({ requestTimeoutMs: END_READ_TIMEOUT_MS }).then((info) => info.endAt.getTime()).catch(() => undefined),
+          waitForPublicUrl(previewUrl),
+        ]);
 
         send({ type: "output", data: "\nPreview server ready\n" });
         send({ type: "status", status: "running" });
         sendPhase("ready");
         if (projectId && internalKey) void recordSandboxRunning(internalKey, projectId, bootHistory);
+        if (projectId && internalKey && setup) void recordSetupWorked(internalKey, projectId, setup);
         send({
           type: "ready",
           sandboxId: clientSandboxId(sandbox, isMultiProvider(providerConfig)),
           previewUrl,
+          endsInMs: endAt && endAt - Date.now(),
         });
 
         // The client gave up before it could know the sandbox, so nothing else
         // would kill it.
         if (request.signal.aborted) {
           // If already aborted, short-circuit and throw so finally kills the sandbox
-          throw new Error("Client aborted request");
+          throw new BootError("Client aborted request");
         }
 
         // Keep streaming dev server logs until the client disconnects or the
@@ -685,13 +778,13 @@ export async function POST(request: Request) {
         });
       } catch (error) {
         // Out of time, not broken: the client boots again on this sandbox.
-        // Never after a refused admission: that sandbox must be killed.
+        // Never after a refused admission or on a removed account: that sandbox must be killed.
         if (
           sandbox &&
           !handedOff &&
           !request.signal.aborted &&
           budget.left() <= 0 &&
-          !(error instanceof RuntimeAdmissionError)
+          !(error instanceof RuntimeAdmissionError || error instanceof SandboxAccountError)
         ) {
           handedOff = true;
           rememberSandbox(sandbox, userId);
@@ -699,33 +792,25 @@ export async function POST(request: Request) {
           return;
         }
 
-        const message =
-          error instanceof Error ? error.message : "Unknown error";
-
-        const code: SandboxErrorKind =
-          error instanceof SandboxConfigError
-            ? "config"
-            : error instanceof SandboxRateLimitError
-              ? "rate_limit"
-              : "transient";
-
-        send({ type: "output", data: `\nError: ${message}\n` });
+        const failure = await describeFailure(error);
+        send({ type: "output", data: `\nError: ${failure.message}\n` });
         // The client stops reading at the error event, so held-back output goes first.
         flushRedactor();
-        send({ type: "error", message, code });
+        send({ type: "error", ...failure });
 
         // Kill sandbox on error to free up the slot
         if (sandbox) {
           try {
-            await sandbox.kill();
+            await sandbox.kill(sandbox.account === undefined ? undefined : { requestTimeoutMs: KILL_TIMEOUT_MS });
           } catch {
             // Best-effort cleanup
+            await retryKillLater(sandbox);
           }
         }
       } finally {
         reinstall.cancel();
         if (sandbox && !handedOff) {
-          forgetSandbox(toPublicSandboxId(sandbox.provider, sandbox.id));
+          forgetSandbox(toPublicSandboxId(sandbox));
         }
 
         // Release any output the redactor is holding back, otherwise the last
@@ -745,65 +830,6 @@ export async function POST(request: Request) {
   });
 }
 
-/**
- * Parse a port number from dev server stdout/stderr.
- * Handles Vite, Next.js, CRA, Express, etc.
- */
-function parsePortFromOutput(output: string): number | null {
-  for (const pattern of PORT_PATTERNS) {
-    const match = output.match(pattern);
-    if (match?.[1]) {
-      const port = parseInt(match[1], 10);
-      if (port > 0 && port < 65536) {
-        return port;
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * Wait for the dev server port to become available.
- *
- * Strategy:
- * 1. Check if the port was already detected from stdout
- * 2. If not, poll common dev server ports
- *
- * Returns the port number, or null if nothing found.
- */
-async function waitForServerPort(
-  sandbox: Sandbox,
-  getDetectedPort: () => number | null,
-  maxWaitMs = 60_000
-): Promise<number | null> {
-  const start = Date.now();
-  const checkInterval = 1500;
-  const commonPorts = [5173, 3000, 3001, 4321, 8080, 8000];
-
-  while (Date.now() - start < maxWaitMs) {
-    // First, check if stdout already told us the port
-    const detected = getDetectedPort();
-    if (detected) {
-      // Verify the port is actually responding
-      const isOpen = await isPortOpen(sandbox, detected);
-      if (isOpen) return detected;
-    }
-
-    // Fall back to scanning common ports
-    for (const port of commonPorts) {
-      if (port === 4000) continue; // Skip proxy port
-      const isOpen = await isPortOpen(sandbox, port);
-      if (isOpen) return port;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, checkInterval));
-  }
-
-  // Last resort: return the detected port even if we couldn't verify
-  // (the server might be slow to respond to curl but is actually running)
-  return getDetectedPort();
-}
-
 /** Marks responses that came from our own port-4000 proxy, not a provider edge. */
 const PREVIEW_PROXY_HEADER = "x-preview-proxy";
 
@@ -819,6 +845,9 @@ async function waitForPublicUrl(url: string, maxWaitMs = 10_000): Promise<void> 
   while (Date.now() < deadline) {
     try {
       const response = await fetch(url, {
+        // The app's code writes this answer, so a redirect counts as the answer
+        // (3xx: the server is up) and our server never goes where it points.
+        redirect: "manual",
         signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
       });
       await response.body?.cancel();
@@ -841,7 +870,7 @@ async function waitForPublicUrl(url: string, maxWaitMs = 10_000): Promise<void> 
  * This completely avoids the Vite `allowedHosts` block and requires ZERO changes
  * to the user's config files or package.json!
  */
-async function startE2bProxy(sandbox: Sandbox, targetPort: number): Promise<number> {
+async function startPreviewProxy(sandbox: Sandbox, targetPort: number): Promise<number> {
   const proxyPort = PREVIEW_PROXY_PORT;
   const proxyCode = `
 const http = require('http');

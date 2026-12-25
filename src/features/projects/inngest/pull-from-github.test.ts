@@ -24,10 +24,11 @@ vi.mock("@/lib/convex-client", () => ({
 }));
 // Expose the job handler directly; steps run inline.
 vi.mock("@/inngest/client", () => ({
-  inngest: { createFunction: (_config: unknown, handler: unknown) => handler },
+  inngest: { createFunction: (config: unknown, handler: object) => Object.assign(handler, { config }) },
 }));
 
 import { pullFromGithub } from "./pull-from-github";
+import { asOnFailureReceives } from "./sdk-error.test-utils";
 
 // A gzipped tarball shaped like GitHub's: everything under "<owner>-<repo>-<sha>/".
 type Entry = { path: string; body?: string | Buffer; type?: "File" | "Directory" | "SymbolicLink" };
@@ -64,6 +65,17 @@ const runJob = (done = new Map<string, unknown>()) =>
       },
     },
   });
+
+/** Runs `onFailure` on `error` as the SDK delivers it, and returns the stored message. */
+const storedError = async (error: unknown) => {
+  const { onFailure } = (pullFromGithub as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config;
+  await onFailure({
+    error: asOnFailureReceives(error, { fromStep: true }),
+    event: { data: { event: { data: { projectId: "p1" } } } },
+    step: { run: (_name: string, fn: () => unknown) => fn() },
+  });
+  return mocks.mutation.mock.calls.at(-1)?.[1].error;
+};
 
 /** Each Convex mutation the job ran, by name, with its arguments. */
 const calls = () =>
@@ -134,6 +146,16 @@ describe("pullFromGithub (#343)", () => {
     expect(finish).toMatchObject({ sha: "abc1234def", checkpointId: "cp_1" });
     // Every write names the checkpoint, so Convex can refuse once a run came after it.
     expect(written().every(([, args]) => args.checkpointId === "cp_1")).toBe(true);
+  });
+
+  it("stores a non-UTF-8 file as binary so a later push keeps the original bytes", async () => {
+    serve([{ path: "notes.txt", body: Buffer.from([0x63, 0x61, 0x66, 0xe9]) }]);
+
+    await expect(runJob()).resolves.toMatchObject({ success: true });
+
+    expect(written()[1][1].entries).toEqual([
+      { path: "notes.txt", type: "file", storageId: "blob_1" },
+    ]);
   });
 
   it("skips real dotenv bodies while pulling example files and ordinary files (#812)", async () => {
@@ -320,11 +342,11 @@ describe("pullFromGithub (#343)", () => {
       return null;
     });
 
-    await expect(runJob()).rejects.toMatchObject({
-      name: "NonRetriableError",
-      message: "Stop the running agent before pulling",
-    });
+    const error = await runJob().then(() => undefined, (failure: unknown) => failure);
+    expect(error).toMatchObject({ name: "NonRetriableError" });
     expect(calls().map(([name]) => name)).not.toContain("finishPull");
+    mocks.mutation.mockResolvedValue(null);
+    expect(await storedError(error)).toBe("Stop the running agent before pulling");
   });
 
   it("leaves other failures to Inngest's retries", async () => {
@@ -333,6 +355,9 @@ describe("pullFromGithub (#343)", () => {
       return null;
     });
 
-    await expect(runJob()).rejects.toMatchObject({ name: "Error", message: "network down" });
+    const error = await runJob().then(() => undefined, (failure: unknown) => failure);
+    expect(error).toMatchObject({ name: "Error", message: "network down" });
+    mocks.mutation.mockResolvedValue(null);
+    expect(await storedError(error)).toBeUndefined();
   });
 });

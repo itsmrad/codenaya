@@ -2,7 +2,7 @@
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useAgentTasks } from "../hooks/use-agent-tasks";
-import { useConversations, useMessages } from "../hooks/use-conversations";
+import { useConversations, useLiveReply, useMessages } from "../hooks/use-conversations";
 import { SwarmBoard } from "./swarm-board";
 
 /**
@@ -12,7 +12,8 @@ import { SwarmBoard } from "./swarm-board";
 export const ProjectSwarmBoard = ({ projectId }: { projectId: Id<"projects"> }) => {
   const conversations = useConversations(projectId);
   const messages = useMessages(conversations?.[0]?._id ?? null);
-  const run = messages?.findLast((message) => message.role === "assistant" && message.mode === "swarm");
+  const saved = messages?.findLast((message) => message.role === "assistant" && message.mode === "swarm");
+  const run = useLiveReply(saved) ?? saved;
   const tasks = useAgentTasks(run?._id ?? null);
   const loading = conversations === undefined || (conversations.length > 0 && messages === undefined);
   return (

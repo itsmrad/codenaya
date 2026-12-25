@@ -26,7 +26,8 @@ import { ChevronRight, ExternalLink, Eye, EyeOff, Link2, Plus, Trash2, Unlink } 
 import { Sheet, SheetRow } from "@/components/sheet";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { deleteApi, postApi, webUrl } from "@/lib/http";
+import { saveEnvVar as storeEnvVar } from "@/lib/env-vars";
+import { deleteApi, webUrl } from "@/lib/http";
 import { classifyEnvKey, getProvider, isValidEnvKey } from "@/lib/shared";
 import { font, useColors } from "@/lib/theme";
 
@@ -83,12 +84,12 @@ export default function ProjectIntegrations() {
     setSaving(true);
     setEnvError(undefined);
     try {
-      if (classifyEnvKey(trimmed) === "public") {
-        await setPublicEnvVar({ projectId, key: trimmed, value });
-      } else {
-        const { ok, data } = await postApi("/api/env-vars", { projectId, key: trimmed, value }, getToken);
-        if (!ok) throw new Error(data.error ?? `Unable to save ${trimmed}`);
-      }
+      const refused = await storeEnvVar(
+        { projectId, key: trimmed, value },
+        (args) => setPublicEnvVar({ projectId, ...args }),
+        getToken,
+      );
+      if (refused) return setEnvError(refused);
       setKey("");
       setValue("");
     } catch (error) {

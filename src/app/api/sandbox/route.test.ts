@@ -3,7 +3,12 @@
  * touch Convex or E2B (#235).
  */
 
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Captured before any test stubs the global.
+const nodeFetch = globalThis.fetch;
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -91,6 +96,7 @@ import {
   forgetSandbox,
   requestReinstall,
 } from "@/features/sandbox-preview/server/sandbox-registry";
+import { STARTER_PACKAGES, starterPackagesCommand } from "@/features/sandbox-preview/server/starter-packages";
 import { REDACTION_UNAVAILABLE_NOTICE } from "@/features/integrations/server/env/stream-redactor";
 import { PATCH } from "./[sandboxId]/route";
 
@@ -133,11 +139,6 @@ describe.each(routes)("$name", ({ call }) => {
     ["files that are not an array", '{"files":"index.js"}'],
     ["an empty files array", '{"files":[]}'],
     ["a file without content", '{"files":[{"path":"index.js"}]}'],
-    // POST reads `settings.devCommand`, PATCH reads `installCommand`.
-    [
-      "a non-string command",
-      '{"files":[{"path":"a.js","content":""}],"settings":{"devCommand":1},"installCommand":1}',
-    ],
   ])("answers 400 for %s without touching Convex or E2B", async (_case, body) => {
     const res = await call(body);
 
@@ -447,6 +448,7 @@ describe("POST /api/sandbox after ready (#492)", () => {
       if (done) throw new Error(`stream ended before ${type}`);
       text += decoder.decode(value, { stream: true });
     }
+    return text;
   };
 
   const drain = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
@@ -528,6 +530,183 @@ describe("POST /api/sandbox after ready (#492)", () => {
     }
   });
 
+  it.each([
+    ["a new boot, by the provider's word", undefined, async () => ({ metadata: { userId: "user_1" }, endAt: new Date(Date.now() + 3_600_000) }), 3_600_000],
+    ["a resumed boot, whose sandbox is older", "sbx_ends", async () => ({ metadata: { userId: "user_1" }, endAt: new Date(Date.now() + 1_200_000) }), 1_200_000],
+    ["nothing when that can't be read", undefined, async () => { throw new Error("down"); }, undefined],
+  ])("tells the client when the sandbox ends: %s", async (_name, resumeSandboxId, getInfo, left) => {
+    const sandbox = { ...bootableSandbox("sbx_ends").sandbox, getInfo };
+    mocks.sandboxCreate.mockResolvedValue(sandbox);
+    mocks.sandboxConnect.mockResolvedValue(sandbox);
+    const client = new AbortController();
+    const res = await POST(new Request("http://localhost/api/sandbox", {
+      method: "POST",
+      body: JSON.stringify({ files: [{ path: "index.html", content: "" }], resumeSandboxId }),
+      signal: client.signal,
+    }));
+    const reader = res.body!.getReader();
+    try {
+      const ready = JSON.parse((await readUntil(reader, "ready")).split("\n").find((line) => line.includes('"type":"ready"'))!);
+      if (left === undefined) return expect(ready).not.toHaveProperty("endsInMs");
+      expect(ready.endsInMs).toBeLessThanOrEqual(left);
+      expect(ready.endsInMs).toBeGreaterThan(left - 60_000);
+    } finally {
+      client.abort();
+      await drain(reader);
+      forgetSandbox("sbx_ends");
+    }
+  });
+
+  describe("with a saved setup", () => {
+    /** `openPort` is the only port that answers; undefined answers on all. */
+    const bootWith = async (settings: object, files: { path: string; content: string }[], openPort?: number, failing?: string) => {
+      vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
+      mocks.resolveProjectEnv.mockResolvedValue({ publicEntries: [], secretEntries: [], failedKeys: [] });
+      mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+        "userId" in args ? { _id: "proj_1", ownerId: "user_1", settings } : "sandboxId" in args ? [] : { generation: 0, records: [] },
+      );
+      const boot = bootableSandbox("sbx_setup");
+      const run = vi.fn(async (command: string, options?: { envs?: Record<string, string> }) => {
+        if (command === failing) throw new Error("no such directory");
+        if (command === DEFAULT_INSTALL_COMMAND) return { exitCode: 0, stdout: "", stderr: "" };
+        const probed = /port:(\d+)/.exec(command)?.[1];
+        if (probed && openPort && Number(probed) !== openPort) return { exitCode: 0, stdout: "", stderr: "" };
+        return boot.run(command, options);
+      });
+      mocks.sandboxCreate.mockResolvedValue({ ...boot.sandbox, commands: { ...boot.sandbox.commands, run } });
+      const client = new AbortController();
+      const res = await POST(new Request("http://localhost/api/sandbox", {
+        method: "POST",
+        // What a request names itself is never run.
+        body: JSON.stringify({ projectId: "proj_1", files, settings: { installCommand: "echo injected", devCommand: "echo injected" } }),
+        signal: client.signal,
+      }));
+      const reader = res.body!.getReader();
+      return {
+        reader,
+        commands: () => run.mock.calls.map(([command]) => command),
+        started: () => run.mock.calls.flatMap(([, options]) => options?.envs?.[DEV_COMMAND_ENV] ?? []),
+        probedPorts: () => new Set(run.mock.calls.flatMap(([command]) => /port:(\d+)/.exec(command)?.[1] ?? [])),
+        end: async () => {
+          client.abort();
+          await drain(reader);
+          forgetSandbox("sbx_setup");
+        },
+      };
+    };
+    const pkg = { path: "package.json", content: "{}" };
+
+    it("runs its commands as they are, waits for its port only, and notes that it worked", async () => {
+      const setup = { installCommand: "pnpm install", devCommand: "pnpm run dev", port: 5000 };
+      const boot = await bootWith({ ...setup, setBy: "user" }, [pkg], 5000);
+      try {
+        await readUntil(boot.reader, "ready");
+        expect(boot.commands()).toContain("pnpm install");
+        expect(boot.commands()).not.toContain(DEFAULT_INSTALL_COMMAND);
+        expect(boot.started()).toEqual(["pnpm run dev"]);
+        expect(boot.probedPorts()).toEqual(new Set(["5000"]));
+        expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), { internalKey: "internal", projectId: "proj_1", setup });
+      } finally {
+        await boot.end();
+      }
+    });
+
+    it("takes over a starter's installed packages before npm installs the rest, not before another install command", async () => {
+      const [{ packageJson }] = STARTER_PACKAGES;
+      const move = starterPackagesCommand(packageJson)!;
+      const files = [{ path: "package.json", content: packageJson }];
+      for (const [settings, install] of [[{}, DEFAULT_INSTALL_COMMAND], [{ installCommand: "pnpm install", setBy: "user" }, "pnpm install"]] as const) {
+        const boot = await bootWith(settings, files);
+        try {
+          await readUntil(boot.reader, "ready");
+          const commands = boot.commands();
+          expect(commands).toContain(install);
+          expect(commands.indexOf(move)).toBe(install === DEFAULT_INSTALL_COMMAND ? commands.indexOf(install) - 1 : -1);
+        } finally {
+          await boot.end();
+        }
+      }
+    });
+
+    it("installs as before when the packages can't be taken over", async () => {
+      const [{ packageJson }] = STARTER_PACKAGES;
+      const boot = await bootWith({}, [{ path: "package.json", content: packageJson }], undefined, starterPackagesCommand(packageJson)!);
+      try {
+        await readUntil(boot.reader, "ready");
+        expect(boot.commands()).toContain(DEFAULT_INSTALL_COMMAND);
+      } finally {
+        await boot.end();
+      }
+    });
+
+    it("starts a project without a package.json, with nothing to install", async () => {
+      const boot = await bootWith({ devCommand: "python3 app.py", setBy: "agent" }, [{ path: "app.py", content: "" }]);
+      try {
+        await readUntil(boot.reader, "ready");
+        expect(boot.commands()).not.toContain(DEFAULT_INSTALL_COMMAND);
+        expect(boot.started()).toEqual(["python3 app.py"]);
+      } finally {
+        await boot.end();
+      }
+    });
+
+    it("leaves a missing package to a saved start command, which may not need it", async () => {
+      const files = [pkg, { path: "src/a.ts", content: 'import x from "not-listed";' }];
+      const boot = await bootWith({ installCommand: "true", devCommand: "pnpm dev", setBy: "agent" }, files);
+      try {
+        expect(await readUntil(boot.reader, "ready")).not.toContain("missing from package.json");
+      } finally {
+        await boot.end();
+      }
+    });
+
+    it("ignores an override from before commands were automatic", async () => {
+      const boot = await bootWith({ installCommand: "old install", devCommand: "old start" }, [{ path: "index.html", content: "" }]);
+      try {
+        await readUntil(boot.reader, "ready");
+        expect(boot.started().join()).not.toMatch(/old start|injected/);
+        expect(boot.commands().join()).not.toMatch(/old install|injected/);
+      } finally {
+        await boot.end();
+      }
+    });
+
+    it("installs a synced package.json with the setup of the sandbox's own project", async () => {
+      vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
+      const asked: unknown[] = [];
+      mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) => {
+        if (!("userId" in args)) return [];
+        asked.push(args);
+        return { _id: "proj_1", ownerId: "user_1", settings: { installCommand: "pnpm install", devCommand: "pnpm dev", port: 5000, setBy: "user" } };
+      });
+      const run = vi.fn<(command: string, options?: { envs?: Record<string, string> }) => Promise<object>>(async (command) => ({
+        exitCode: 0, stdout: command.startsWith("node -e ") ? "open" : "", stderr: "",
+      }));
+      mocks.sandboxConnect.mockResolvedValue({
+        sandboxId: "sbx_setup_sync",
+        getHost: () => "4000-sbx.e2b.app",
+        getInfo: async () => ({ metadata: { userId: "user_1", projectId: "proj_1" } }),
+        files: { write: vi.fn(), read: vi.fn(async () => { throw new Error("no proxy"); }) },
+        commands: { run, list: vi.fn(async () => []) },
+      });
+      try {
+        const res = await PATCH(
+          request("PATCH", JSON.stringify({ files: [pkg], projectId: "proj_of_someone_else", installCommand: "echo injected" })),
+          { params: Promise.resolve({ sandboxId: "sbx_setup_sync" }) },
+        );
+        expect(res.status).toBe(200);
+        expect(asked).toEqual([{ internalKey: "internal", userId: "user_1", projectId: "proj_1" }]);
+        const commands = run.mock.calls.map(([command]) => command);
+        expect(commands).toContain("pnpm install");
+        expect(commands.join()).not.toContain("injected");
+        expect(run.mock.calls.flatMap(([, options]) => options?.envs?.[DEV_COMMAND_ENV] ?? [])).toEqual(["pnpm dev"]);
+        expect(commands.at(-1)).toContain("port:5000");
+      } finally {
+        forgetSandbox("sbx_setup_sync");
+      }
+    });
+  });
+
   it("keeps waiting on a provider edge 404 or 5xx and is ready on any answer from the proxy", async () => {
     const answers = [
       new Response("", { status: 404 }),
@@ -560,6 +739,37 @@ describe("POST /api/sandbox after ready (#492)", () => {
       client.abort();
       await drain(reader);
       forgetSandbox("sbx_ready_proxy502");
+    }
+  });
+
+  it.each([
+    ["the app's own home page redirect", 307, () => "/login"],
+    ["an absolute redirect", 302, (port: number) => `http://127.0.0.1:${port}/target`],
+  ])("counts %s as ready without requesting its target", async (_name, status, location) => {
+    const requested: string[] = [];
+    const server = createServer((req, res) => {
+      requested.push(req.url!);
+      if (req.url === "/") {
+        res.writeHead(status, { location: location((server.address() as AddressInfo).port) });
+      }
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    // Node's own fetch, so the redirect handling under test is real.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => nodeFetch(`http://127.0.0.1:${port}/`, init)),
+    );
+    const { client, reader } = await bootToReady("sbx_ready_redirect");
+    try {
+      // One request: the redirect was the answer, neither followed nor retried.
+      expect(requested).toEqual(["/"]);
+    } finally {
+      client.abort();
+      await drain(reader);
+      forgetSandbox("sbx_ready_redirect");
+      server.close();
     }
   });
 
@@ -688,7 +898,7 @@ describe("POST /api/sandbox replaces the project's earlier preview (#492)", () =
     expect(mocks.sandboxKill).toHaveBeenCalledWith("sbx_orphan", { apiKey: "e2b-test" });
     expect(mocks.sandboxCreate).toHaveBeenCalled();
     // The fan-out policy is wired: without it, a failing fallback would fail every boot.
-    const health = { primary: "e2b", cooldown: expect.objectContaining({ coolDown: expect.any(Function) }) };
+    const health = { primary: "e2b", fallbacks: [], cooldown: expect.objectContaining({ coolDown: expect.any(Function) }) };
     expect(killProjectPreviews).toHaveBeenCalledWith(expect.any(Array), "user_1", "proj_1", health);
     expect(atLiveSandboxCap).toHaveBeenCalledWith(expect.any(Array), "user_1", health);
   });
@@ -1072,12 +1282,14 @@ describe("PATCH missing dev server (#774)", () => {
     });
     try {
       const response = await PATCH(request("PATCH", JSON.stringify({
-        files: [{ path: "package.json", content: "{}" }], devCommand: "vite --port 5173",
+        files: [{ path: "package.json", content: "{}" }],
+        // Never read from the request: the saved setup decides.
+        installCommand: "echo injected", devCommand: "echo injected",
       })), { params: Promise.resolve({ sandboxId: "sbx_missing_dev" }) });
       const commands = run.mock.calls.map(([command]) => command);
       // The group record read and orphan sweep run first; the server starts in its own group.
       expect(commands.slice(0, 4)).toEqual([READ_DEV_PGID_COMMAND, killProjectNodesCommand("/home/user/app"), DEFAULT_INSTALL_COMMAND, DEV_START_COMMAND]);
-      expect(run.mock.calls[3][1]).toMatchObject({ envs: { [DEV_COMMAND_ENV]: "vite --port 5173 --host 0.0.0.0" } });
+      expect(run.mock.calls[3][1]).toMatchObject({ envs: { [DEV_COMMAND_ENV]: "npm run dev -- --host 0.0.0.0" } });
       expect(response.status).toBe(startFails ? 503 : 200);
       const body = await response.json();
       if (startFails) {

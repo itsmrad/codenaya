@@ -45,9 +45,14 @@ export interface AiProviderMeta {
   defaultModel?: string;
   /** Small, cheap model for conversation titles. Custom uses its first model. */
   titleModel?: string;
+  /** Makes pictures on a user's key, at `<baseUrl>/images/generations`. Unset: the provider makes none. */
+  imageModel?: string;
   /** `false` omits `parallel_tool_calls`, for an OpenAI-format endpoint that rejects it. On when unset. */
   parallelToolCalls?: boolean;
 }
+
+/** What the user may allow the agent per run, on a key whose provider has an `imageModel`. 0 is off. */
+export const IMAGES_PER_RUN_OPTIONS = [0, 1, 3, 5, 10] as const;
 
 /** Limits on user-entered model ids for a custom endpoint. */
 export const MAX_CUSTOM_MODEL_IDS = 20;
@@ -66,6 +71,7 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     })),
     defaultModel: DEFAULT_AGENT_MODEL_ID,
     titleModel: "anthropic/claude-haiku-5.5",
+    imageModel: "openai/gpt-image-2.6-flare",
   },
   openai: {
     id: "openai",
@@ -80,6 +86,7 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     ],
     defaultModel: "gpt-5.6-luna",
     titleModel: "gpt-6-luna",
+    imageModel: "gpt-image-2.6-flare",
   },
   anthropic: {
     id: "anthropic",
@@ -88,6 +95,9 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     // No `vision`: Claude reads images, but AgentKit's Anthropic adapter only
     // forwards text content, so attached images could not reach it.
     models: [
+      { id: "claude-opus-5-6", label: "Claude Opus 5.6" },
+      { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6" },
+      { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
       { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
       { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
       { id: "claude-fable-5-1", label: "Claude Fable 5.1" },

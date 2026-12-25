@@ -2,6 +2,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from "rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PromptComposer } from "./prompt-composer";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputTools } from "@/components/ai-elements/prompt-input";
+import { StyleButton } from "@/features/conversations/components/style-button";
 import { Select, SelectTrigger } from "@/components/ui/select";
 
 const harness = vi.hoisted(() => {
@@ -64,7 +65,7 @@ it.each(["A Next.js blog", "Use TanStack Start for a blog"])("lets the prompt de
   expect(find(tree, Select)).toBeUndefined();
   expect(find(tree, SelectTrigger)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: prompt });
-  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined);
+  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined, undefined);
   expect(getItem).not.toHaveBeenCalled();
 });
 
@@ -74,34 +75,39 @@ it.each(["next", "vite", "tanstack-start"] as const)("passes through a landing/t
   const tree = PromptComposer({ onSubmit, initialFramework });
   expect(find(tree, Select)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: "A blog" });
-  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework);
+  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework, undefined);
 });
 
-it("places the toolbar immediately after the textarea without a framework row or Auto cell", () => {
+it("sends the picked style, and neither shows nor sends one for a plan", async () => {
+  const onSubmit = vi.fn().mockResolvedValue(true);
+  const render = () => {
+    harness.resetCursor();
+    return PromptComposer({ onSubmit, initialPrompt: "A shop", initialDesignKit: "arcade" });
+  };
+  const submit = () => (find(render(), PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: "A shop" });
+
+  expect(find(render(), StyleButton).props).toMatchObject({ value: "arcade", words: "A shop" });
+  (find(render(), StyleButton).props.onValueChange as (kit: string) => void)("bright-shop");
+  (find(render(), "mode-toggle").props.onModeChange as (mode: string) => void)("plan");
+  expect(find(render(), StyleButton)).toBeUndefined();
+  onSubmit.mockResolvedValueOnce(false);
+  await submit();
+  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "plan", undefined, undefined);
+
+  (find(render(), "mode-toggle").props.onModeChange as (mode: string) => void)("build");
+  await submit();
+  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "build", undefined, "bright-shop");
+  // The next app starts without it.
+  expect(find(render(), StyleButton).props.value).toBeUndefined();
+});
+
+it("puts the modes and the model under the textarea, without a framework row or a counter", () => {
   harness.resetCursor();
-  const tree = PromptComposer({ onSubmit: vi.fn() });
+  const tree = PromptComposer({ onSubmit: vi.fn(), initialPrompt: "A kanban board" });
   const rows = Children.toArray(find(tree, PromptInput).props.children as ReactNode);
-  expect(rows).toHaveLength(2);
-  expect((rows[0] as ReactElement).type).toBe(PromptInputBody);
-  expect((rows[1] as ReactElement).type).toBe(PromptInputFooter);
+  expect(rows.map((row) => (row as ReactElement).type)).toEqual([PromptInputBody, PromptInputFooter]);
   const tools = Children.toArray(find(tree, PromptInputTools).props.children as ReactNode);
-  expect(tools).toHaveLength(4); // Enhance, speech, modes, agent model.
-  expect(find(tools[2], "mode-toggle")).toBeDefined();
+  expect(tools).toHaveLength(2);
+  expect(find(tools[0], "mode-toggle")).toBeDefined();
   expect(find(tree, Select)).toBeUndefined();
-});
-
-it.each(["", "A kanban board"])("fills the toolbar through the model cell for prompt %j", (initialPrompt) => {
-  harness.resetCursor();
-  const tree = PromptComposer({ onSubmit: vi.fn(), initialPrompt });
-  const footer = find(tree, PromptInputFooter);
-  const cells = Children.toArray(footer.props.children as ReactNode) as ReactElement<Record<string, unknown>>[];
-  expect(cells).toHaveLength(2); // Tools and actions, no spacer cell.
-  expect(find(tree, PromptInputTools).props.className).toContain("flex-1");
-  expect(find(tree, PromptInputTools).props.className).toContain("[&>:last-child]:border-r-0");
-  const tools = Children.toArray(find(tree, PromptInputTools).props.children as ReactNode) as ReactElement<{ disabled: boolean }>[];
-  const modelCell = (tools.at(-1)!.type as (props: { disabled: boolean }) => ReactElement<Record<string, unknown>>)(tools.at(-1)!.props);
-  expect(modelCell.props.className).toContain("flex-1");
-  expect(modelCell.props.className).not.toContain("border-r");
-  const model = modelCell.props.children as ReactElement<{ triggerClassName: string }>;
-  expect(model.props.triggerClassName).toContain("w-full");
 });

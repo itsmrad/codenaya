@@ -1,7 +1,7 @@
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { type ReactNode, useEffect, useState } from "react";
-import { type ImageStyle, Pressable, StyleSheet, Text, type TextStyle, View, useColorScheme } from "react-native";
+import { type ImageStyle, Pressable, ScrollView, StyleSheet, Text, type TextStyle, View, useColorScheme } from "react-native";
 import { Renderer, useMarkdown } from "react-native-marked";
 import Animated, { useReducedMotion } from "react-native-reanimated";
 
@@ -10,9 +10,20 @@ import { AgentRun } from "@/components/agent-run";
 import { monoLabel } from "@/components/grid";
 import { BookOpen, Check, Copy, Hammer, ListChecks, RotateCcw, Undo2 } from "@/components/icons";
 import { Logo } from "@/components/logo";
+import { EndingCard, StuckCard } from "@/components/run-cards";
+import { splitAttachedFiles } from "@/lib/attached-files";
+import { canBuildPlan, replyEnding, replyParts } from "@/lib/chat-reply";
 import { timeAgo } from "@/lib/format";
 import { fadeUp } from "@/lib/motion";
-import { STALLED_RUN_MS, formatDuration, lastRunActivity, sanitizeAgentText, splitSlashSkills } from "@/lib/shared";
+import {
+  type EndingAction,
+  type RunCredits,
+  formatDuration,
+  isPlanReply,
+  sanitizeAgentText,
+  splitSlashSkills,
+  stuckFilePath,
+} from "@/lib/shared";
 import { type Colors, font, radius, useColors } from "@/lib/theme";
 
 /**
@@ -38,9 +49,10 @@ export function UserMessage({
   const { names, rest } = splitSlashSkills(content);
   const skills = names.filter((name) => skillNames?.has(name));
   // Tokens that name no enabled skill stay in the text as typed.
-  const text = skills.length
-    ? names.filter((name) => !skillNames?.has(name)).map((name) => `/${name} `).join("") + rest
-    : content;
+  // Attached files stand by their names, their text folded, as on the web.
+  const { files, text } = splitAttachedFiles(
+    skills.length ? names.filter((name) => !skillNames?.has(name)).map((name) => `/${name} `).join("") + rest : content,
+  );
 
   return (
     <Animated.View entering={animate ? fadeUp() : undefined} style={styles.user}>
@@ -52,6 +64,9 @@ export function UserMessage({
           ))}
         </View>
       )}
+      {files.map((file, index) => (
+        <AttachedFile key={index} {...file} />
+      ))}
       {(text.trim() || skills.length > 0) && (
         <View style={[styles.bubble, { backgroundColor: c.card, borderColor: c.border }]}>
           {skills.length > 0 && (
@@ -68,6 +83,31 @@ export function UserMessage({
         </View>
       )}
     </Animated.View>
+  );
+}
+
+function AttachedFile({ name, text }: { name: string; text: string }) {
+  const c = useColors();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={[styles.file, { backgroundColor: c.muted, borderColor: c.border }]}>
+      <Pressable
+        onPress={() => setOpen((value) => !value)}
+        accessibilityRole="button"
+        accessibilityLabel={`Attached file ${name}`}
+        accessibilityState={{ expanded: open }}
+        style={styles.fileName}
+      >
+        <Text style={[styles.skillText, { color: c.mutedForeground }]} numberOfLines={1} ellipsizeMode="middle">
+          {name} {open ? "▾" : "▸"}
+        </Text>
+      </Pressable>
+      {open && (
+        <ScrollView nestedScrollEnabled style={[styles.fileBody, { borderColor: c.border }]}>
+          <Text selectable style={[styles.fileText, { color: c.foreground }]}>{text}</Text>
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
@@ -151,24 +191,6 @@ function CopyAction({ text, c }: { text: string; c: Colors }) {
 }
 
 /**
- * True once a processing run has gone STALLED_RUN_MS without progress, like
- * the web's useRunStalled: it most likely died without reporting back.
- */
-export const useRunStalled = (message: Doc<"messages"> | undefined) => {
-  const deadline =
-    message?.status === "processing"
-      ? lastRunActivity(message._creationTime, message.steps ?? []) + STALLED_RUN_MS
-      : undefined;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (deadline === undefined) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, deadline - Date.now()));
-    return () => clearTimeout(timer);
-  }, [deadline]);
-  return deadline !== undefined && now >= deadline;
-};
-
-/**
  * An assistant turn, like the web's AssistantMessage: the agent run, then the
  * reply once it completes, with copy, retry and restore. A plan-mode reply is
  * badged and offers "Build this plan". Text passes through sanitizeAgentText.
@@ -181,26 +203,47 @@ export function AssistantMessage({
   onRetry,
   onRestore,
   onBuildPlan,
+  lead = false,
+  credits,
+  forgotten,
+  running,
+  onEnding,
+  stuckRetry,
+  onDiagnose,
 }: {
   message: Doc<"messages">;
   isLast: boolean;
   pathOf?: (fileId: string) => string | undefined;
   onOpenFile?: (path: string) => void;
+  /** Unset in a bot's chat, which nothing here sends to. */
   onRetry?: () => void;
+  credits?: RunCredits;
+  /** The agent's memory was cleared after this reply. */
+  forgotten?: boolean;
+  /** A run is going in this project. */
+  running?: boolean;
+  /** Does what the ending card's button says. True once it sent a message. */
+  onEnding?: (action: EndingAction) => Promise<boolean>;
+  stuckRetry?: { label: string; costUsd: readonly [number, number]; onRetry: () => Promise<boolean> };
+  onDiagnose?: () => void;
   /** Set when a checkpoint was taken before this run. */
   onRestore?: () => void;
   onBuildPlan?: () => void;
+  /** A lead chat's reply: its plan is not built from here. */
+  lead?: boolean;
 }) {
   const c = useColors();
   const status = message.status ?? "completed";
-  const steps = message.steps ?? [];
+  const { steps, keptText, note } = replyParts(message);
   const content = sanitizeAgentText(message.content, pathOf);
-  const stalled = useRunStalled(message);
+  // It takes what it says out of the reply's text.
+  const ending = isLast && onEnding ? replyEnding(message, content, credits, forgotten) : null;
+  const reply = ending?.rest ?? content;
   const reduceMotion = useReducedMotion();
   // Seen running: the reply types out once it completes. History stays still.
   const [startedProcessing] = useState(status === "processing");
-  const shown = useTypewriter(content, startedProcessing && !reduceMotion);
-  const isPlan = message.mode === "plan";
+  const shown = useTypewriter(reply, startedProcessing && !reduceMotion);
+  const isPlan = message.mode === "plan" && isPlanReply(content);
   // The run's label already reads "Codenaya · model" (or the key's provider), as on the web.
   const meta = [
     message.runModel?.label ?? "Codenaya",
@@ -215,11 +258,21 @@ export function AssistantMessage({
     </IconAction>
   );
 
+  const endedCard = ending && onEnding && (
+    <EndingCard
+      text={ending.text}
+      done={ending.done}
+      action={ending.action}
+      disabled={running}
+      onAct={() => onEnding(ending.action)}
+    />
+  );
+
   return (
     // Seen running: it settles in. A reply loaded from history stays still.
     <Animated.View entering={startedProcessing ? fadeUp() : undefined} style={styles.assistant}>
       {/* While it runs, the run's live line stands alone. */}
-      {(status !== "processing" || stalled) && (
+      {status !== "processing" && (
         <View style={styles.meta}>
           <Logo size={13} wordmark={false} />
           <Text style={[monoLabel, styles.flex, { color: c.mutedForeground }]} numberOfLines={1}>
@@ -227,27 +280,22 @@ export function AssistantMessage({
           </Text>
         </View>
       )}
-      {(status === "processing" || steps.length > 0) && (
+      {(status === "processing" || steps.length > 0 || message.todos) && (
         <AgentRun
           steps={steps}
+          todos={message.todos}
           status={status}
-          stalled={stalled}
           defaultOpen={startedProcessing}
           onOpenFile={onOpenFile}
         />
       )}
-      {stalled && isLast && onRetry && (
-        <View style={styles.stalled}>
-          <Text style={[styles.stalledBadge, { color: c.destructive }]}>Taking too long</Text>
-          <Pressable onPress={onRetry} style={[styles.outline, { borderColor: c.border }]}>
-            <RotateCcw size={13} color={c.foreground} />
-            <Text style={[styles.outlineText, { color: c.foreground }]}>Retry</Text>
-          </Pressable>
-        </View>
-      )}
-      {status === "cancelled" && steps.length === 0 && (
-        <Text style={[styles.muted, { color: c.mutedForeground }]}>Request cancelled</Text>
-      )}
+      {keptText ? <Reply content={keptText} /> : null}
+      {/* The card says it better, where there is one. */}
+      {status === "cancelled" && endedCard
+        ? endedCard
+        : note
+          ? <Text style={[styles.muted, { color: c.mutedForeground }]}>{note}</Text>
+          : null}
       {/* A stopped run may still have changed files. */}
       {status === "cancelled" && restore && <View style={styles.actions}>{restore}</View>}
       {status === "completed" && content ? (
@@ -259,7 +307,18 @@ export function AssistantMessage({
             </View>
           )}
           <Reply content={shown} />
-          {isPlan && isLast && onBuildPlan && (
+          {endedCard}
+          {message.stuck && (
+            <StuckCard
+              stuck={message.stuck}
+              filePath={pathOf && stuckFilePath(message.stuck, pathOf)}
+              retry={isLast && stuckRetry ? { ...stuckRetry, disabled: Boolean(running) } : undefined}
+              onDiagnose={isLast ? onDiagnose : undefined}
+              onRestore={onRestore}
+              onOpenFile={onOpenFile}
+            />
+          )}
+          {isLast && onBuildPlan && canBuildPlan(message, lead) && (
             <Pressable onPress={onBuildPlan} style={[styles.build, { backgroundColor: c.brand }]}>
               <Hammer size={14} color={c.brandForeground} />
               <Text style={[monoLabel, styles.buildText, { color: c.brandForeground }]}>Build this plan</Text>
@@ -267,7 +326,7 @@ export function AssistantMessage({
           )}
           <View style={styles.actions}>
             <CopyAction text={content} c={c} />
-            {isLast && onRetry && (
+            {isLast && onRetry && ending?.action.kind !== "retry" && (
               <IconAction label="Retry" onPress={onRetry}>
                 <RotateCcw size={14} color={c.mutedForeground} />
               </IconAction>
@@ -298,6 +357,10 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   skillText: { fontSize: 12, fontFamily: font.medium },
+  file: { maxWidth: "88%", borderWidth: 1, borderRadius: 6 },
+  fileName: { minHeight: 40, justifyContent: "center", paddingHorizontal: 10 },
+  fileBody: { maxHeight: 280, borderTopWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
+  fileText: { fontSize: 12, lineHeight: 18, fontFamily: font.mono },
   userText: { fontSize: 15, lineHeight: 23, fontFamily: font.regular },
   assistant: { gap: 12 },
   meta: { flexDirection: "row", alignItems: "center", gap: 8 },
@@ -306,26 +369,6 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: -4 },
   action: { padding: 2 },
   pressed: { opacity: 0.5 },
-  stalled: { flexDirection: "row", alignItems: "center", gap: 8 },
-  stalledBadge: {
-    fontSize: 11.5,
-    fontFamily: font.medium,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    overflow: "hidden",
-    backgroundColor: "rgba(239, 68, 68, 0.12)",
-  },
-  outline: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  outlineText: { fontSize: 13, fontFamily: font.medium },
   planBadge: {
     alignSelf: "flex-start",
     flexDirection: "row",

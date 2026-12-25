@@ -21,7 +21,7 @@ import { assertExactExecStream } from "../src/features/sandbox-preview/server/pr
 
 // Computed, like the starter imports in e2b/starters.mts: Node runs the .mts
 // directly, and tsc doesn't reject the extension.
-const { STARTER_WARMUP_COMMANDS }: { STARTER_WARMUP_COMMANDS: string[] } = await import(
+const { BROWSER_INSTALL_COMMAND, STARTER_WARMUP_COMMANDS }: { BROWSER_INSTALL_COMMAND: string; STARTER_WARMUP_COMMANDS: string[] } = await import(
   new URL("../e2b/starters.mts", import.meta.url).href
 );
 
@@ -40,7 +40,7 @@ writeFileSync(buildToml, "[build]\nslim = false\n");
 
 const image = ImageInstance.fromRegistry("node:22-bookworm")
   .addLocalFile(buildToml, "/tmp/blaxel.toml", "blaxel.toml")
-  .runCommands("rm -f /tmp/blaxel.toml", "useradd -m -d /home/user -s /bin/bash user")
+  .runCommands("rm -f /tmp/blaxel.toml", BROWSER_INSTALL_COMMAND, "useradd -m -d /home/user -s /bin/bash user")
   .env({ HOME: "/home/user", SHELL: "/bin/bash", BL_SANDBOX_USER_ENABLED: "true" })
   .user("user")
   .workdir("/home/user")
@@ -58,8 +58,12 @@ try {
   });
   console.log(`Built in ${Math.round((Date.now() - startedAt) / 1000)}s; image: ${sandbox.spec?.runtime?.image ?? "(not reported)"}`);
   // sandbox-api came from :latest; the adapter's byte-exact run needs its NDJSON exec stream.
-  // The image is already published under IMAGE_NAME, so a failure here means rebuild it.
-  await assertExactExecStream(await SandboxInstance.get(IMAGE_NAME));
+  await assertExactExecStream(await SandboxInstance.get(IMAGE_NAME)).catch((error: unknown) => {
+    throw new Error(
+      `${IMAGE_NAME} is already published and was not rolled back: rebuild it before any sandbox uses it. ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  });
   console.log("sandbox-api streams exec output exactly (NDJSON).");
 } finally {
   rmSync(contextDir, { recursive: true, force: true });

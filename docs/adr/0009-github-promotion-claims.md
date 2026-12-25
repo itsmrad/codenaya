@@ -39,7 +39,7 @@ parallel sends and an event-key holder naming any model.
   403 with `code: promo_*` and a message, not a silent fallback to another
   model, which would surprise someone who picked Opus.
 - **The run re-checks the claim, not the count or the clock.**
-  `resolveRunModel` asks `promoClaims.hasClaimForProjectOwner`; the send
+  `requireRunAllowed` asks `promoClaims.hasClaimForProjectOwner`; the send
   already counted the run, and a run queued just before the end still goes.
 - **Queries never read the clock** (Convex guideline). `getMine` returns the
   claim; the page, banner and picker decide "active" in the browser, and the

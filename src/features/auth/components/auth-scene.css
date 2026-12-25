@@ -1,0 +1,338 @@
+/* The auth pages: the landing page's land from its other end, with the sun coming up from behind the card
+   (land-scene.css). All positions are dots of the drawing: 2560 by 1600, on phones 780 by 1688.
+   Unlayered, so it wins over utility classes and over Clerk's own layer. */
+.auth {
+  /* The drawing's size and the narrowest it gets; the card's foot, side and width in it; where the words start. */
+  --pw: 2560; --ph: 1600; --least: 1280px; --foot-y: 1420; --side: 93; --cw: 710; --top: 236;
+  --k: calc(max(100cqw, var(--least)) / var(--pw));
+  --card-w: max(400px, calc(var(--cw) * var(--k)));
+  --ring: #1c5cc8;
+  display: grid;
+  grid-template: minmax(calc((var(--foot-y) - var(--top)) * var(--k)), auto) / minmax(0, 1fr) var(--card-w);
+  column-gap: 48px;
+  align-content: end;
+  min-height: max(100svh, calc(var(--ph) * var(--k)));
+  padding: 84px calc(var(--side) * var(--k)) calc((var(--ph) - var(--foot-y)) * var(--k));
+}
+.dark .auth:not(:where(.dark .light *)) {
+  --ring: #ffd83d;
+  --primary: #ffd83d;
+  --primary-foreground: #0b1220;
+}
+/* It keeps to the right, where the card and the sun are. */
+.auth .scene-art {
+  right: 0;
+  bottom: 0;
+  width: calc(var(--pw) * var(--k));
+  height: calc(var(--ph) * var(--k));
+}
+/* On the grass: the boat sails up to dot 282. */
+.auth .scene-pause {
+  top: calc(min(100svh, 100%) - 60px);
+  left: calc(330 * var(--k));
+}
+
+.auth-stand {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+}
+
+/* ---- The words ---- */
+
+.auth-words {
+  container-type: inline-size;
+  color: var(--words);
+}
+.auth-words h1 {
+  --size: 12.2cqw;
+  font-size: min(var(--size), calc(152 * var(--k)));
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  word-spacing: 0.05em;
+  margin-left: -0.04em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.auth-words h1[data-long="1"] {
+  --size: 9.6cqw;
+}
+.auth-words h1[data-long="2"] {
+  --size: 7.2cqw;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+}
+.auth-words p {
+  max-width: 26em;
+  margin-top: 1.1em;
+  font-size: clamp(17px, 1.4vw, 24px);
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+/* Something is saved: our own line gives way to it before the first paint (pending-start-note.tsx).
+   A template's title is only known once the app's code runs; its place stays empty until then. */
+.auth-words [data-pending] [data-own] {
+  display: none;
+}
+.auth-words [data-pending]:has([data-early]:empty) [data-own] {
+  display: block;
+  visibility: hidden;
+}
+
+/* ---- The card ---- */
+
+/* No box of its own: the card grows upwards from its foot, and nothing that was there has moved. */
+.auth-card {
+  display: contents;
+}
+.auth-wait,
+.auth-card .cl-rootBox,
+.auth-card .cl-cardBox {
+  width: 100%;
+  max-width: none;
+}
+.auth-card .cl-cardBox {
+  overflow: clip; /* not hidden: Clerk's code input is wider than the card, and a click would scroll it sideways */
+  border: 0;
+  border-radius: 16px;
+  box-shadow: var(--lift);
+}
+.auth-wait,
+.auth-ask {
+  box-shadow: var(--lift);
+}
+/* At night the card is nearly as dark as the hill behind it. */
+.dark .auth-card .cl-cardBox:not(:where(.dark .light *)),
+.dark .auth-wait:not(:where(.dark .light *)),
+.dark .auth-ask:not(:where(.dark .light *)) {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18), var(--lift);
+}
+.auth-card .cl-card {
+  gap: 22px;
+  padding: 30px 32px 28px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.auth-card .cl-header,
+.auth-card .cl-header > div {
+  align-items: flex-start;
+  text-align: left;
+}
+.auth-card .cl-headerTitle {
+  font-size: 27px;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  word-spacing: 0.06em;
+}
+.auth-card .cl-headerSubtitle {
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+}
+.auth-card .cl-main {
+  gap: 18px;
+}
+.auth-card .cl-socialButtonsBlockButton,
+.auth-card .cl-formButtonPrimary,
+.auth-card .cl-formFieldInput {
+  height: 44px;
+  border-radius: 9px;
+  font-size: 16px;
+}
+/* Clerk draws its edges as shadows, and its focus ring too. */
+.auth-card .cl-formFieldInput {
+  max-height: none;
+}
+.auth-card :is(.cl-formFieldInput, .cl-otpCodeFieldInput):not(:focus, [aria-invalid="true"]) {
+  border-color: transparent;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 48%, transparent);
+}
+.auth-card :is(.cl-formFieldInput, .cl-otpCodeFieldInput)[aria-invalid="true"] {
+  border-color: transparent;
+  box-shadow: 0 0 0 1.5px var(--destructive);
+}
+.auth-card :is(a, button, input):focus-visible,
+.auth-card .cl-otpCodeFieldInput[data-focus-within="true"] {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+.auth-card .cl-socialButtonsBlockButton:not(:focus-visible) {
+  border-color: transparent;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 24%, transparent);
+}
+.auth-card .cl-socialButtonsBlockButtonText {
+  color: var(--foreground);
+  font-size: 16px;
+}
+.auth-card .cl-formFieldLabel,
+.auth-card .cl-dividerText,
+.auth-card .cl-footerActionText,
+.auth-card .cl-footerActionLink {
+  font-size: 15px;
+}
+.auth-card .cl-formButtonPrimary {
+  box-shadow: none;
+  font-weight: 600;
+}
+.auth-card .cl-formButtonPrimary:active {
+  translate: 0 1px;
+}
+.auth-card .cl-buttonArrowIcon {
+  display: none;
+}
+/* The emailed code: six boxes as wide as the card's other lines, and what stands under them at the left edge. */
+.auth-card :is(.cl-otpCodeField, .cl-otpCodeField > *, .cl-otpCodeFieldInputs) {
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: 100%;
+}
+.auth-card .cl-otpCodeFieldInput {
+  flex: 1;
+  width: auto;
+  height: 48px;
+  max-height: none;
+  border-radius: 9px;
+}
+.auth-card .cl-formResendCodeLink {
+  align-self: flex-start;
+  margin-top: 6px;
+  font-size: 15px;
+}
+.auth-card .cl-formResendCodeLink:disabled {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+/* Room under Clerk's name. */
+.auth-card .cl-footer {
+  padding-bottom: 14px;
+}
+
+/* Our own card, on pages that ask a visitor to sign in (unauthenticated-view.tsx). */
+.auth-ask {
+  width: 100%;
+  padding: 28px 32px 44px;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+/* Clerk's form in blocks, line for line: title, buttons, "or", a field or two, the ink button, two footer rows. */
+.auth-wait {
+  --foot: 104px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 8px;
+  padding: 40px 32px calc(var(--foot) + 28px);
+  border-radius: 16px;
+  background: linear-gradient(var(--secondary), var(--secondary)) bottom / 100% var(--foot) no-repeat, var(--card);
+}
+.auth-wait i {
+  height: 44px;
+  border-radius: 9px;
+  background: var(--secondary);
+}
+.auth-wait i:not(.half) {
+  grid-column: 1 / -1;
+}
+.auth-wait .title {
+  width: 62%;
+  height: 40px;
+  margin-bottom: 40px;
+}
+.auth-wait .field {
+  margin-top: 84px;
+}
+.auth-wait .field + .field {
+  margin-top: 52px;
+}
+.auth-wait .go {
+  margin-top: 36px;
+}
+
+/* Large screens: the card's words grow with the land. */
+@media (min-width: 1800px) {
+  .auth-card .cl-rootBox,
+  .auth-wait,
+  .auth-ask {
+    zoom: 1.3;
+  }
+}
+@media (min-width: 2400px) {
+  .auth-card .cl-rootBox,
+  .auth-wait,
+  .auth-ask {
+    zoom: 1.7;
+  }
+}
+/* The words over the card. */
+@media (max-width: 900px) {
+  .auth {
+    grid-template: auto auto / minmax(0, 1fr) var(--card-w);
+    row-gap: 72px;
+  }
+  .auth-words {
+    grid-column: 1 / -1;
+  }
+  .auth-stand {
+    grid-column: 2;
+  }
+  .auth-words h1[data-long="2"] {
+    --size: 5.8cqw;
+  }
+}
+@media (max-width: 555px) {
+  .auth {
+    --pw: 780; --ph: 1688; --least: 390px; --foot-y: 1490; --side: 24;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+    padding-top: 74px;
+  }
+  .auth .scene-pause {
+    top: auto;
+    bottom: 16px;
+    left: calc(var(--side) * var(--k));
+  }
+  /* A short card stands lower in this, so the words over it stay in the sky. */
+  .auth-stand {
+    grid-column: 1;
+    min-height: calc(1022 * var(--k));
+  }
+  .auth-card .cl-socialButtons {
+    grid-template-columns: 1fr 1fr;
+  }
+  .auth-card .cl-card {
+    gap: 16px;
+    padding: 22px 22px 20px;
+  }
+  .auth-wait {
+    padding: 26px 22px calc(var(--foot) + 22px);
+  }
+  .auth-words {
+    padding: 0 0 86px 6px;
+  }
+  .auth-words h1 {
+    --size: min(9.4vw, 38px);
+    font-size: var(--size);
+  }
+  .auth-words h1[data-long="1"] {
+    --size: 31px;
+  }
+  .auth-words h1[data-long="2"] {
+    --size: 19px;
+    padding-right: 38px; /* ends before the sun */
+    text-wrap: wrap;
+  }
+  .auth-words p {
+    margin-top: 8px;
+    font-size: 16px;
+  }
+  .auth-words p span {
+    display: none;
+  }
+}

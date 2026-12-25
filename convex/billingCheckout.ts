@@ -8,10 +8,12 @@ import { BILLING_CATALOG_VERSION } from "../src/features/billing/settlement";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type MutationCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
-import { bindCustomerRow, bindPurchaseRow, ensureCustomerRow, reservePurchaseRow } from "./billing";
+import { bindCustomerRow, bindPurchaseRow, ensureCustomerRow, ownerDeleted, reservePurchaseRow } from "./billing";
+import { queueDeletionRecovery } from "./billingDeletion";
 import { readConvexBillingConfig } from "./billingEnv";
 import { MAX_SUBSCRIPTIONS_PER_STATUS } from "./billingFulfill";
 import { countActiveLots, MAX_ACTIVE_LOTS, readPeriodLots } from "./billingGrants";
+import { markPollDue } from "./billingPoll";
 import { hasActiveHold } from "./billingReversals";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
@@ -83,6 +85,7 @@ async function heldLock(ctx: MutationCtx, purchaseRef: Id<"billingPurchases">, s
   // A route that crashed after reserving may have created a session: recovery decides, never time.
   if (purchase?.state === "preparing" && now - purchase._creationTime > CHECKOUT_PREPARE_STALE_MS) {
     await ctx.db.patch("billingPurchases", purchaseRef, { state: "unknown" });
+    await markPollDue(ctx, purchase.customerRef, false);
     console.warn("[billingCheckout] stale preparing purchase marked unknown", { purchaseRef });
   }
   return { kind: "pending" as const };
@@ -165,7 +168,10 @@ export const recordCustomerResult = mutation({
     const identity = await authorize(ctx, internalKey);
     const customer = await ownedCustomer(ctx, identity, customerRef);
     if (customer.creationLeaseId !== leaseId || customer.creationState === "ready") throw conflict();
-    const unknown = () => ctx.db.patch("billingCustomers", customerRef, { creationState: "unknown" });
+    const unknown = async () => {
+      await ctx.db.patch("billingCustomers", customerRef, { creationState: "unknown" });
+      if (customer.creationState !== "unknown" && await ownerDeleted(ctx, customer)) await queueDeletionRecovery(ctx, customer._id);
+    };
     if (result.kind === "created" && PROVIDER_ID.test(result.customerId)) {
       const bound = await ctx.db.query("billingCustomers")
         .withIndex("by_mode_and_customerId", q => q.eq("mode", customer.mode).eq("customerId", result.customerId)).unique();
@@ -215,6 +221,7 @@ export const recordCheckoutResult = mutation({
         console.error("[billingCheckout] checkout URL not on the allowed host; dropped", { purchaseRef });
       }
       await ctx.db.patch("billingPurchases", purchaseRef, { state: "open", ...(trusted ? { checkoutUrl: url } : {}) });
+      await markPollDue(ctx, customer._id, false);
     } else if (purchase.state === "unknown") {
       // A session may exist: only a late `created` changes an unknown purchase, and the lock stays.
       console.warn("[billingCheckout] ignored result for unknown purchase", { purchaseRef, kind: result.kind });
@@ -223,7 +230,9 @@ export const recordCheckoutResult = mutation({
       await ctx.db.patch("billingCustomers", customer._id, { pendingPurchaseRef: undefined });
     } else {
       await ctx.db.patch("billingPurchases", purchaseRef, { state: "unknown" });
+      if (await ownerDeleted(ctx, customer)) await queueDeletionRecovery(ctx, customer._id);
       console.warn("[billingCheckout] checkout creation outcome unknown; lock kept", { purchaseRef });
+      await markPollDue(ctx, customer._id, false);
     }
     return null;
   },

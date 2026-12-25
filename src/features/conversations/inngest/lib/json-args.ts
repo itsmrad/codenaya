@@ -1,12 +1,16 @@
 import type { Message, Tool } from "@inngest/agent-kit";
 
-/** The array params of the file tools, by tool. Other string params are never parsed: a real string can be valid JSON. */
+import { OUTPUT_LIMIT_ERROR } from "./output-limit";
+
+/** The array params of these tools, by tool. Other string params are never parsed: a real string can be valid JSON. */
 const JSON_ARGS: Record<string, readonly string[]> = {
   writeFiles: ["files"],
   createFiles: ["files"],
   editFile: ["edits"],
   readFiles: ["paths", "ranges"],
   deleteFiles: ["paths"],
+  askUser: ["options"],
+  checkBuild: ["tryOut"],
 };
 
 // A bigger string is left as it is and fails the tool's validation as usual.
@@ -81,18 +85,45 @@ export const decodeToolInput = (name: string, input: unknown) => {
   }
 };
 
+/** The result of a call whose arguments aren't an object, in the "Error..." form the run block shows. */
+export const INVALID_ARGS_ERROR =
+  "Error: Tool arguments must be an object in valid JSON, so this call did not run and nothing was changed.";
+
+/** Every refusal of a supervised run starts with this (`supervise.ts`). */
+export const SUPERVISION_REFUSAL = "Error: Not done.";
+
+/** Whether a call was refused before it ran, for its arguments, a cut-off reply or supervision: it changed nothing. */
+export const isRefusedCall = (content: unknown) => {
+  const data = (content as { data?: unknown } | null)?.data;
+  return data === INVALID_ARGS_ERROR || data === OUTPUT_LIMIT_ERROR ||
+    (typeof data === "string" && data.startsWith(SUPERVISION_REFUSAL));
+};
+
+/** Stands in for a scalar input, or the text AgentKit gives for broken JSON. Handlers refuse it by identity; it serializes as `{}`. */
+const INVALID_ARGS_INPUT: Record<string, never> = Object.freeze({});
+
 /**
  * Decodes a reply's tool calls before anything reads them. AgentKit records
  * these inputs (steps, history) and hands the same objects to the handlers.
+ * Null means no arguments. A scalar, or broken JSON's text, is marked so the tool does not run.
  */
 export const decodeToolCalls = (output: Message[]) => {
   for (const message of output) {
-    if (message.type === "tool_call") for (const tool of message.tools) decodeToolInput(tool.name, tool.input);
+    if (message.type !== "tool_call") continue;
+    for (const tool of message.tools) {
+      if (tool.input === null) tool.input = {};
+      else if (typeof tool.input !== "object") tool.input = INVALID_ARGS_INPUT;
+      decodeToolInput(tool.name, tool.input);
+    }
   }
 };
 
 /** Decodes before every guard and handler wrapped inside, whoever calls it. Apply it outermost. */
-export const decodeJsonArgs = (tool: Tool.Any): Tool.Any =>
-  JSON_ARGS[tool.name]
-    ? { ...tool, handler: (input, opts) => (decodeToolInput(tool.name, input), tool.handler(input, opts)) }
-    : tool;
+export const decodeJsonArgs = (tool: Tool.Any): Tool.Any => ({
+  ...tool,
+  handler: (input, opts) => {
+    if ((input as unknown) === INVALID_ARGS_INPUT) return INVALID_ARGS_ERROR;
+    if (JSON_ARGS[tool.name]) decodeToolInput(tool.name, input);
+    return tool.handler(input, opts);
+  },
+});

@@ -2,7 +2,7 @@
 
 A share link exposes a running website and authenticated Remix. It must not expose the owner's editor, identity, source file API, chat or private environment. The public metadata query returns only the project name, and the retired file endpoint returns null for every caller. `/s/<token>` redirects to `/preview/<token>`; middleware checks availability before streaming to preserve actual 404 status codes.
 
-Keep the existing share token on `projects`. Add optional version mode, pinned checkpoint, chosen keep-live duration/deadline and a sandbox reservation. Reuse checkpoint content, blob-reference checks, project/account purge and existing copy limits. Replacing a snapshot explicitly releases its old checkpoint; disabling retains its slug and pinned version for re-enabling. Existing links default to the latest saved files. The owner UI defaults new links to a snapshot.
+Keep the existing share token on `projects`. Add optional version mode, pinned checkpoint, chosen keep-live duration/deadline and a sandbox reservation. Reuse checkpoint content, blob-reference checks, project/account purge and existing copy limits. Replacing a snapshot explicitly releases its old checkpoint: the row at once, its files in scheduled batches; disabling retains its slug and pinned version for re-enabling. Existing links default to the latest saved files. The owner UI defaults new links to a snapshot.
 
 A server-only Convex mutation serializes claims across instances and counts active reservations per owner. Only its lease holder may attach or update a sandbox; changed versions retire the old sandbox before booting the replacement. Updates arriving before the provider returns its sandbox id are remembered and retire after attachment. Deleting project tombstones retain reservations until their provider timeout, so delete/create cannot bypass the two-preview cap. Unknown create outcomes also retain the reservation until timeout.
 
@@ -20,6 +20,23 @@ which permits framing by the app origin and removes upstream X-Frame-Options.
 The address bar stays on `/preview/<slug>`; the sandbox host is still visible in
 DevTools. A full same-origin proxy is a later option if needed.
 
+## Project check before sharing
+
+Sharing runs the same secret scan as showcase publishing (`convex/shareCheck.ts`,
+rules for links in `src/features/share/share-findings.ts`). Creating a link, turning
+it back on, switching version mode and updating the snapshot all scan the files that
+will be shared, plus public env vars. High-risk findings refuse the save with
+`secrets_found`, a project past 4 MiB or 100,000 lines with `scan_too_large`. The
+owner reviews them in the scan dialog and may continue; that accepts only what the
+dialog listed. Turning a link off and changing only the keep-live minutes need no scan.
+A snapshot past 4 MiB can be shared this way, but visitors can't Remix it.
+
+Remix scans the shared files again when it runs, because a "latest" link follows
+every save and saves are far more frequent than copies. Accepted findings are kept
+on the project as salted digests of the rule and matched lines, so only new or
+changed ones count. Remix may be unavailable until the owner updates the link. The
+site keeps running, and the Share popover shows the owner a review button. Links
+saved before this check follow the same rule and need no migration.
 
 ## Frame-origin configuration
 

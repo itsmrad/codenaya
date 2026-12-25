@@ -93,8 +93,21 @@ import {
 // Provider Context & Types
 // ============================================================================
 
+export type PromptInputFile = FileUIPart & {
+  id: string;
+  /** Still to be made sendable (see `prepareFile`): it has no `url` yet and can't be submitted. */
+  prepare?: () => Promise<File>;
+  /** What `url` shows, for a caller that keeps the files (see `fileState`). */
+  file?: File;
+};
+
+type PromptInputFileState = readonly [
+  PromptInputFile[],
+  (update: (previous: PromptInputFile[]) => PromptInputFile[]) => void,
+];
+
 export type AttachmentsContext = {
-  files: (FileUIPart & { id: string })[];
+  files: PromptInputFile[];
   add: (files: File[] | FileList) => void;
   remove: (id: string) => void;
   clear: () => void;
@@ -448,7 +461,8 @@ export const PromptInputActionAddAttachments = ({
 
 export type PromptInputMessage = {
   text: string;
-  files: FileUIPart[];
+  /** With the id each has in `fileState`. */
+  files: (FileUIPart & { id?: string })[];
 };
 
 export type PromptInputProps = Omit<
@@ -464,9 +478,25 @@ export type PromptInputProps = Omit<
   // Minimal constraints
   maxFiles?: number;
   maxFileSize?: number; // bytes
+  /** Sees picked, dropped and pasted files first, and returns the ones to attach here. Must be stable. */
+  takeFiles?: (files: File[]) => File[];
+  /**
+   * Null when a file can go as it is, or the work that makes it sendable. That
+   * runs one file at a time and may throw to refuse it; `maxFileSize` is then
+   * its concern. Ignored inside a PromptInputProvider, like the limits above.
+   */
+  prepareFile?: (file: File) => (() => Promise<File>) | null;
+  /**
+   * The files and their setter, for a caller that keeps them past this
+   * component. Otherwise they live and end with it. The setter must be stable
+   * for as long as it is about the same files.
+   */
+  fileState?: PromptInputFileState;
   onError?: (err: {
-    code: "max_files" | "max_file_size" | "accept";
+    code: "max_files" | "max_file_size" | "accept" | "prepare";
     message: string;
+    /** The files it is about; for max_files, the ones left out. */
+    files: Pick<File, "name" | "type">[];
   }) => void;
   onSubmit: (
     message: PromptInputMessage,
@@ -482,6 +512,9 @@ export const PromptInput = ({
   syncHiddenInput,
   maxFiles,
   maxFileSize,
+  takeFiles,
+  prepareFile,
+  fileState,
   onError,
   onSubmit,
   children,
@@ -494,9 +527,11 @@ export const PromptInput = ({
   // Refs
   const inputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
+  const submitting = useRef(false);
 
   // ----- Local attachments (only used when no provider)
-  const [items, setItems] = useState<(FileUIPart & { id: string })[]>([]);
+  const ownState = useState<PromptInputFile[]>([]);
+  const [items, setItems]: PromptInputFileState = fileState ?? ownState;
   const files = usingProvider ? controller.attachments.files : items;
 
   // Keep a ref to files for cleanup on unmount (avoids stale closure)
@@ -523,6 +558,10 @@ export const PromptInput = ({
           const prefix = pattern.slice(0, -1); // e.g: image/* -> image/
           return f.type.startsWith(prefix);
         }
+        // A browser that doesn't know a format reports no type for it.
+        if (pattern.startsWith(".")) {
+          return f.name.toLowerCase().endsWith(pattern.toLowerCase());
+        }
         return f.type === pattern;
       });
     },
@@ -533,23 +572,24 @@ export const PromptInput = ({
     (fileList: File[] | FileList) => {
       const incoming = Array.from(fileList);
       const accepted = incoming.filter((f) => matchesAccept(f));
-      if (incoming.length && accepted.length === 0) {
+      if (accepted.length < incoming.length) {
         onError?.({
           code: "accept",
-          message: "No files match the accepted types.",
+          message: "Some files don't match the accepted types.",
+          files: incoming.filter((f) => !accepted.includes(f)),
         });
-        return;
       }
-      const withinSize = (f: File) =>
-        maxFileSize ? f.size <= maxFileSize : true;
-      const sized = accepted.filter(withinSize);
-      if (accepted.length > 0 && sized.length === 0) {
+      const sized = accepted.filter(
+        (f) => !maxFileSize || f.size <= maxFileSize || prepareFile?.(f)
+      );
+      if (sized.length < accepted.length) {
         onError?.({
           code: "max_file_size",
-          message: "All files exceed the maximum size.",
+          message: "Some files exceed the maximum size.",
+          files: accepted.filter((f) => !sized.includes(f)),
         });
-        return;
       }
+      if (sized.length === 0) return;
 
       setItems((prev) => {
         const capacity =
@@ -562,23 +602,63 @@ export const PromptInput = ({
           onError?.({
             code: "max_files",
             message: "Too many files. Some were not added.",
+            files: sized.slice(capacity),
           });
         }
-        const next: (FileUIPart & { id: string })[] = [];
+        const next: PromptInputFile[] = [];
         for (const file of capped) {
+          const prepare = prepareFile?.(file) ?? undefined;
           next.push({
             id: nanoid(),
             type: "file",
-            url: URL.createObjectURL(file),
+            url: prepare ? "" : URL.createObjectURL(file),
             mediaType: file.type,
             filename: file.name,
+            prepare,
+            file,
           });
         }
         return prev.concat(next);
       });
     },
-    [matchesAccept, maxFiles, maxFileSize, onError]
+    [matchesAccept, maxFiles, maxFileSize, prepareFile, onError, setItems]
   );
+
+  // One at a time: a decoded phone photo is large. Removing the file, clearing
+  // or leaving ends this effect, so what arrives after that is dropped.
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const preparing = items.find((item) => item.prepare);
+  useEffect(() => {
+    if (!preparing?.prepare) return;
+    const { id, prepare } = preparing;
+    let wanted = true;
+    prepare().then(
+      (file) => {
+        if (!wanted) return;
+        const url = URL.createObjectURL(file);
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === id
+              ? { ...item, url, mediaType: file.type, prepare: undefined, file }
+              : item
+          )
+        );
+      },
+      () => {
+        if (!wanted) return;
+        setItems((prev) => prev.filter((item) => item.id !== id));
+        onErrorRef.current?.({
+          code: "prepare",
+          message: "A file could not be prepared.",
+          files: [{ name: preparing.filename ?? "", type: preparing.mediaType }],
+        });
+      }
+    );
+    return () => {
+      wanted = false;
+    };
+  }, [preparing, setItems]);
 
   const removeLocal = useCallback(
     (id: string) =>
@@ -589,7 +669,7 @@ export const PromptInput = ({
         }
         return prev.filter((file) => file.id !== id);
       }),
-    []
+    [setItems]
   );
 
   const clearLocal = useCallback(
@@ -602,10 +682,17 @@ export const PromptInput = ({
         }
         return [];
       }),
-    []
+    [setItems]
   );
 
-  const add = usingProvider ? controller.attachments.add : addLocal;
+  const addHere = usingProvider ? controller.attachments.add : addLocal;
+  const add = useCallback(
+    (fileList: File[] | FileList) => {
+      const rest = takeFiles ? takeFiles(Array.from(fileList)) : fileList;
+      if (rest.length > 0) addHere(rest);
+    },
+    [takeFiles, addHere]
+  );
   const remove = usingProvider ? controller.attachments.remove : removeLocal;
   const clear = usingProvider ? controller.attachments.clear : clearLocal;
   const openFileDialog = usingProvider
@@ -677,16 +764,17 @@ export const PromptInput = ({
     };
   }, [add, globalDrop]);
 
+  const keepsFiles = !usingProvider && !fileState;
   useEffect(
     () => () => {
-      if (!usingProvider) {
+      if (keepsFiles) {
         for (const f of filesRef.current) {
           if (f.url) URL.revokeObjectURL(f.url);
         }
       }
     },
     // cleanup only on unmount; filesRef always current
-    [usingProvider]
+    [keepsFiles]
   );
 
   const handleChange: ChangeEventHandler<HTMLInputElement> = (event) => {
@@ -728,6 +816,9 @@ export const PromptInput = ({
 
   const handleSubmit: FormEventHandler<HTMLFormElement> = (event) => {
     event.preventDefault();
+    // Images are read asynchronously: a second Enter must not start another send.
+    if (submitting.current || files.some((file) => file.prepare)) return;
+    submitting.current = true;
 
     const form = event.currentTarget;
     const text = usingProvider
@@ -744,9 +835,10 @@ export const PromptInput = ({
     }
 
     // Convert blob URLs to data URLs asynchronously
+    const submittedIds = files.map((file) => file.id);
     Promise.all(
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- id is UI-only, not part of FileUIPart
-      files.map(async ({ id, ...item }) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `file` and `prepare` are not for the caller
+      files.map(async ({ file, prepare, ...item }) => {
         if (item.url && item.url.startsWith("blob:")) {
           const dataUrl = await convertBlobUrlToDataUrl(item.url);
           // If conversion failed, keep the original blob URL
@@ -758,35 +850,28 @@ export const PromptInput = ({
         return item;
       })
     )
-      .then((convertedFiles: FileUIPart[]) => {
+      .then(async (convertedFiles) => {
         try {
-          const result = onSubmit({ text, files: convertedFiles }, event);
-
-          // Handle both sync and async onSubmit
-          if (result instanceof Promise) {
-            result
-              .then(() => {
-                clear();
-                if (usingProvider) {
-                  controller.textInput.clear();
-                }
-              })
-              .catch(() => {
-                // Don't clear on error - user may want to retry
-              });
-          } else {
-            // Sync function completed without throwing, clear attachments
-            clear();
-            if (usingProvider) {
-              controller.textInput.clear();
-            }
+          // Release once this submit has started: a later Enter may queue, and
+          // the caller still blocks sending the same message twice.
+          const pending = onSubmit({ text, files: convertedFiles }, event);
+          submitting.current = false;
+          await pending;
+          // Only the files that went with this send: another conversation may
+          // have attached new ones while it was in flight.
+          for (const id of submittedIds) remove(id);
+          if (usingProvider) {
+            controller.textInput.clear();
           }
         } catch {
           // Don't clear on error - user may want to retry
+        } finally {
+          submitting.current = false;
         }
       })
       .catch(() => {
         // Don't clear on error - user may want to retry
+        submitting.current = false;
       });
   };
 
@@ -795,12 +880,11 @@ export const PromptInput = ({
     <>
       <input
         accept={accept}
-        aria-label="Upload files"
+        aria-label="Message attachments"
         className="hidden"
         multiple={multiple}
         onChange={handleChange}
         ref={inputRef}
-        title="Upload files"
         type="file"
       />
       <form

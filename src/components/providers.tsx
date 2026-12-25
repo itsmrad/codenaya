@@ -15,41 +15,54 @@ import {
 } from "@/features/auth/constants";
 import { useEnsureCurrentUser } from "@/features/auth/hooks/use-ensure-current-user";
 import { clearPendingStartsOnUserChange } from "@/features/auth/utils/clear-pending-starts";
+import { clearAllChatDrafts } from "@/features/conversations/store/clear-chat-drafts";
 import { clearAllProjectSessions } from "@/features/editor/editor-session";
 
+import { DeviceAlertsKeeper } from "./device-alerts-keeper";
 import { SpotlightTracker } from "./spotlight";
 import { ThemeProvider } from "./theme-provider";
 
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 // The shadcn theme reads the app's CSS variables, so Clerk follows light/dark.
-// Primary actions use the brand color like every other CTA in the app.
+// Primary actions use --primary like every other CTA in the app.
 const clerkAppearance = {
   theme: shadcn,
   variables: {
-    colorPrimary: "var(--brand)",
-    colorPrimaryForeground: "var(--brand-foreground)",
-    fontFamily: "var(--font-inter)",
+    colorPrimary: "var(--primary)",
+    colorPrimaryForeground: "var(--primary-foreground)",
+    // Clerk fills its fields with this; the theme's --input is our border ink, which looks disabled.
+    colorInput: "var(--card)",
+    fontFamily: "var(--font-special-gothic)",
   },
   // Clerk also draws links, text buttons and the active nav item in
-  // colorPrimary, which is too light for text on light surfaces (#216).
+  // colorPrimary; links keep the sky link colour.
   elements: {
     footerActionLink: { color: "var(--brand-text)" },
     navbarButton: { '&[data-active="true"]': { color: "var(--brand-text)" } },
     profileSectionPrimaryButton: { color: "var(--brand-text)" },
     menuButton__connectedAccounts: { color: "var(--brand-text)" },
+    // Clerk forces white on its solid danger buttons; night's --destructive is light.
+    button: { '&[data-variant="solid"][data-color="danger"]': { color: "var(--destructive-foreground)" } },
   },
 };
 
 // Clerk's own subtitles ("Welcome back! Please sign in to continue") replaced
 // with plain, specific lines.
 const clerkLocalization = {
-  signIn: { start: { subtitle: "Use GitHub, Google or your email" } },
+  signIn: {
+    start: { subtitle: "Use GitHub, Google or your email" },
+    emailCode: { subtitle: "We sent you a code" },
+  },
   signUp: {
+    emailCode: { subtitle: "We sent you a code" },
     start: {
       subtitle: "Start free, or bring your own key",
       subtitleCombined: "Start free, or bring your own key",
     },
+  },
+  unstable__errors: {
+    form_identifier_not_found: "No account with this email. Check it, or sign up below.",
   },
 };
 
@@ -64,7 +77,10 @@ const ClearDraftsOnSignOut = () => {
   const previous = useRef(userId);
   useEffect(() => {
     if (userId === undefined) return;
-    if (previous.current && previous.current !== userId) clearAllProjectSessions();
+    if (previous.current && previous.current !== userId) {
+      clearAllProjectSessions();
+      clearAllChatDrafts();
+    }
     clearPendingStartsOnUserChange(previous.current, userId);
     previous.current = userId;
   }, [userId]);
@@ -84,6 +100,7 @@ export const Providers = ({ children }: { children: React.ReactNode }) => {
       <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
         <EnsureCurrentUser />
         <ClearDraftsOnSignOut />
+        <DeviceAlertsKeeper />
         <ThemeProvider
           attribute="class"
           defaultTheme="light"
