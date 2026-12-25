@@ -290,6 +290,27 @@ test("attach a picture and a file", async ({ app }) => {
   await expect.poll(() => page.getByRole("img", { name: "shop.png" }).evaluate((img: HTMLImageElement) => img.naturalWidth), "the picture in the box").toBeGreaterThan(0);
 });
 
+test("a message in the corner leaves a phone's tabs and message box free", async ({ app }) => {
+  const { page } = app;
+  await app.message("user", "Hello");
+  await app.message("assistant", "Hello");
+  await app.open();
+  await page.getByLabel("Message attachments").setInputFiles([{ name: "opening-hours-and-prices.pdf", mimeType: "application/pdf", buffer: Buffer.from("x") }]);
+  const toast = page.locator("[data-sonner-toast]");
+  await expect(toast).toContainText("Can't attach");
+  const bottom = () => toast.evaluate((element) => element.getBoundingClientRect().bottom);
+  const top = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().top);
+  if (!app.phone) return expect(await page.evaluate(() => innerHeight) - (await bottom())).toBeLessThan(40);
+  await expect.poll(async () => (await top(".chat-composer")) - (await bottom())).toBeGreaterThanOrEqual(0);
+  await app.shot("toast-chat");
+  // The mouse on it keeps it on the screen.
+  await toast.hover();
+  await page.getByRole("tab", { name: "Preview" }).press("Enter");
+  await expect.poll(async () => (await top("[data-phone-tabs=preview]")) - (await bottom())).toBeGreaterThanOrEqual(8);
+  expect((await top("[data-phone-tabs]")) - (await bottom()), "just above the tabs").toBeLessThan(40);
+  await app.shot("toast-preview");
+});
+
 const attached = ["README.md", "notes-with-a-rather-long-name-for-a-small-screen.md"]
   .map((fileName) => contextText({ id: fileName, fileName, content: README, startLine: 1, endLine: 1, document: true })).join("\n\n");
 

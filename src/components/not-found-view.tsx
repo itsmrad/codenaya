@@ -17,7 +17,7 @@ type NotFoundViewProps = {
 export const NotFoundView = ({
   title,
   description,
-  header = <AppNavbar />,
+  header = <AppNavbar plain />,
 }: NotFoundViewProps) => {
   return (
     <div className="not-found-in-app bg-background text-foreground">
