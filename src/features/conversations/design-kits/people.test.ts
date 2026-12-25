@@ -40,6 +40,12 @@ describe("what people of very different kinds get", () => {
     expect(coloursInWords(words)?.main).toBe(colour);
   });
 
+  it("keeps the drawn creature for children and for learning by play", () => {
+    expect(DESIGN_KITS["big-buttons"].look).toContain(": for children and for learning by play, ");
+    for (const words of ["a dinosaur game for my six-year-old", "maths practice for my 7 year old", "letters to trace for my daughter in kindergarten", "my son is 6 and loves dinosaurs, can you make him a little game"]) expect(picks(words), words).toEqual(["big-buttons"]);
+    for (const words of ["website for my plumbing business", "app for my plumbing jobs", "I run a plumbing firm with my son"]) expect(picks(words), words).not.toContain("big-buttons");
+  });
+
   it("does not take a website for an app, or an app for a website", () => {
     for (const words of ["website for my planner shop", "website for a literary magazine", "website to sell my candles", "site for our choir"]) for (const name of picks(words)) expect(["drawn-site", "software-site", "bright-shop", "front-page"], words).toContain(name);
     for (const words of ["website to write down my recipes", "a web page where I can note my dreams", "diary website"]) for (const name of picks(words)) expect(["quiet-page", "small-drawings", "warm-dashboard", "night-lime", "colour-blocks"], words).toContain(name);

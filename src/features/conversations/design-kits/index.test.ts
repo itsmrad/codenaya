@@ -315,6 +315,15 @@ describe("the kit a new app gets", () => {
     }
   });
 
+  it("leaves the sample's own functions behind, and starts what people can place beside the words", () => {
+    for (const [name] of KITS) {
+      const section = designKitSection(name, "a");
+      expect(section).toContain("Leave out what this subject has no use for, even if named below");
+      expect(section).toContain("What people can place starts in empty space, never on words, at 390px and 1440px");
+      expect(designKitNote(name, "a")).toContain("a recipe book has no word count and no Focus button");
+    }
+  });
+
   it("puts the user first in its text, and is empty without a kit", () => {
     expect(designKitSection(null, "a")).toBe("");
     expect(designKitNote(null, "a")).toBe("");
