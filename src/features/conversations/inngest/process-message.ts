@@ -738,7 +738,7 @@ export const processMessage = inngest.createFunction(
                 connectionId: connectionId as Id<"userConnections">,
                 status: "needs_reauth",
                 statusMessage:
-                  "The provider rejected this OAuth authorization. Reconnect the integration.",
+                  "The provider rejected this key or sign-in. Reconnect the integration.",
               });
             }
           });

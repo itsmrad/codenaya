@@ -17,7 +17,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { assertSafeMcpUrl } from "../url-guard";
-import { createGuardedFetch } from "./guarded-fetch";
+import { createGuardedFetch, mcpErrorMessage } from "./guarded-fetch";
 import { redactSecrets } from "./redact";
 
 /** Identifies us to MCP servers. Some log or gate on client identity. */
@@ -89,9 +89,8 @@ function classifyError(
   kind: McpProbeFailureKind;
   error: string;
 } {
-  const raw = error instanceof Error ? error.message : String(error);
+  const raw = mcpErrorMessage(error);
 
-  // The SDK surfaces HTTP failures with the status embedded in the message.
   if (/\b401\b|unauthoriz/i.test(raw)) {
     return {
       kind: "unauthorized",

@@ -229,6 +229,16 @@ describe("MCP admission across real Inngest replays", () => {
       message.role === "tool" && String(message.content).includes("so nothing was done"))).toBe(false);
   });
 
+  it("asks to reconnect a connection whose key the provider rejected", async () => {
+    connectMcp();
+    mocks.mcp.mockResolvedValue({ ...mcpTools([]), reauthConnectionIds: ["uc1"] });
+    const outcome = await drive(MODEL, [{ data: text("Done.") }]);
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(mutationArgs("system:updateUserConnectionStatus")).toEqual([expect.objectContaining({
+      connectionId: "uc1", status: "needs_reauth", statusMessage: "The provider rejected this key or sign-in. Reconnect the integration.",
+    })]);
+  });
+
   it("refreshes a connection's token each time it expires during one run", async () => {
     const connection = { _id: "uc1", authMode: "oauth", tokenExpiresAt: 0 };
     mocks.query.mockImplementation(async (ref) =>

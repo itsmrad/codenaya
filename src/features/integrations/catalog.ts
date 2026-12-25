@@ -345,10 +345,11 @@ const CATALOG = {
     apiKey: {
       header: "Authorization",
       valuePrefix: "Bearer ",
-      hint: "Restricted key (rk_...)",
+      hint: "Agent API key",
+      docsUrl: "https://docs.stripe.com/keys#agent-keys",
     },
     notes:
-      "No URL-level read-only mode. Least privilege comes from the restricted key's own permissions, so prefer a read-scoped rk_ key.",
+      "Use an agent API key from your Stripe Dashboard, with only the permissions the agent needs. Older restricted and secret keys stop working here on 11 January 2027. There is no read-only mode: what the key may do is the limit.",
   },
 
   context7: {
