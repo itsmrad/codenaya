@@ -21,9 +21,9 @@ export const actionTiles: DesignKit = {
   sample: { about: "a bicycle workshop", topic: /\b(?:bike|bicycle|cycl)/i, names: [] },
   code: `// src/components/tile-wall.tsx
 type Tile = { label: string; answer: string; href: string };
-// Beside and below the name, row by row: 5, 2+3, 4+8, 5+7.
+// Beside and below the name, row by row: 5, 2+3, 4+8, 5+7. A last one alone fills its row.
 const SPANS = ["md:col-span-5", "md:col-span-2", "md:col-span-3", "md:col-span-4", "md:col-span-8", "md:col-span-5", "md:col-span-7"];
-const FIELDS = ["bg-field-1", "bg-field-2", "bg-field-3", "bg-field-4", "bg-field-5"];
+const FIELDS = ["bg-field-3", "bg-field-4", "bg-field-2", "bg-field-5", "bg-field-1"];
 export function TileWall({ name, line, tiles }: { name: string; line: string; tiles: Tile[] }) {
   return (
     <header className="grid min-h-dvh grid-cols-2 gap-2 p-2 md:auto-rows-[minmax(200px,1fr)] md:grid-cols-12">
@@ -34,7 +34,7 @@ export function TileWall({ name, line, tiles }: { name: string; line: string; ti
       {tiles.map(({ label, answer, href }, index) => {
         const span = SPANS[index % SPANS.length], small = /span-[23]$/.test(span);
         return (
-          <a key={label} href={href} className={cn("group flex min-h-40 min-w-0 flex-col justify-between gap-6 rounded-2xl p-4 text-field-foreground transition-transform duration-200 hover:-translate-y-1 md:p-6", FIELDS[index % FIELDS.length], span, index === tiles.length - 1 && tiles.length % 2 === 1 && "max-md:col-span-2")}>
+          <a key={label} href={href} className={cn("group flex min-h-40 min-w-0 flex-col justify-between gap-6 rounded-2xl p-4 text-field-foreground transition-transform duration-200 hover:-translate-y-1 md:p-6", FIELDS[index % FIELDS.length], span, index === tiles.length - 1 && (tiles.length % 2 ? "max-md:col-span-2" : "md:col-span-12"))}>
             <span className="flex items-start justify-between gap-3 text-[17px] font-medium">{label}<ArrowUpRight aria-hidden className="size-5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" /></span>
             <span className={cn("font-display leading-[1.02] font-semibold tracking-[-0.02em] text-balance hyphens-auto", small ? "text-2xl md:text-[28px]" : "text-2xl md:text-[clamp(30px,3.4vw,52px)]")}>{answer}</span>
           </a>

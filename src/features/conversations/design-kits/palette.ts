@@ -72,16 +72,24 @@ export const paletteFrom = (main: string, strength: Colours["strength"], second?
   };
 
   // Fields: near-black text reads on each, so the named colour is lifted where it is too deep.
-  const field = (hex: string) => (contrastRatio(FIELD_TEXT, hex) >= READABLE ? hex : until(toOklch(hex), 0.01, [FIELD_TEXT]));
+  const readable = (hex: string) => (contrastRatio(FIELD_TEXT, hex) >= READABLE ? hex : until(toOklch(hex), 0.01, [FIELD_TEXT]));
+  /** A brown, slate or grey that is only just readable is a muddy block; it goes on to a clean light tone. */
+  const field = (hex: string) => {
+    const [l, c, h] = toOklch(hex);
+    return c < 0.1 && l < 0.78 ? hexOf([0.82, c, h]) : readable(hex);
+  };
+  /** Black lifted is a plain grey, and no field. */
+  const inky = (hex: string) => toOklch(hex)[0] < 0.3 && toOklch(hex)[1] < 0.04;
   const fieldL = soft ? [0.9, 0.87, 0.92, 0.84, 0.89] : [0.8, 0.84, 0.88, 0.76, 0.86];
   const fieldC = soft ? 0.06 : strength === "strong" ? 0.17 : 0.11;
   const others = [0, 35, -35, 70, -70, 105, 140].map((turn, index): Tone => (leadC < 0.02
-    ? [0.92 - index * (soft ? 0.03 : 0.055), leadC, leadH]
+    ? [0.92 - index * 0.03, leadC, leadH]
     : [fieldL[index % 5], Math.min(fieldC, leadC * 1.2), leadH + turn])).map(hexOf).filter((hex) => purple || !leansPurple(hex));
   const given = second && !(swap && !black) ? [soft ? hexOf([clamp(toOklch(second)[0], 0.8, 0.92), Math.min(toOklch(second)[1], 0.09), toOklch(second)[2]]) : second] : [];
   const own = soft ? hexOf(leadTint(clamp(leadL, 0.86, 0.92), 0.08)) : lead;
-  const fields = [...given, // White on a white page is no field.
-    ...(black || (pale && !swap && !soft) ? [] : [own]), ...others.slice(1), others[0]].slice(0, 5).map(field).map(plain);
+  const rest = [...others.slice(1), others[0]];
+  const fields = [...(given.some(inky) ? rest.splice(0, 1) : given), // White on a white page is no field.
+    ...(pale && !swap && !soft ? [] : [own]), ...rest].filter((hex) => !inky(hex)).slice(0, 5).map(field).map(plain);
 
   const onto = (accent: string, tones: string[]) => tones.find((tone) => contrastRatio(tone, accent) >= READABLE);
   /** The accent as named where some text reads on it, else moved a little. */
@@ -108,7 +116,7 @@ export const paletteFrom = (main: string, strength: Colours["strength"], second?
       dark: [night, nightSurface, plain(hexOf(tint(0.89, 0.016))), plain(until(tint(0.75, 0.02), 0.01, [night, nightSurface], 5.2)), plain(hexOf(leadTint(0.74, 0.07))), plain(hexOf(tint(0.2, 0.02)))],
       fields,
       // Pale fields would glare on a dim page.
-      dimFields: fields.map((hex) => plain(field(hexOf([clamp(toOklch(hex)[0] - 0.17, 0.62, 0.77), Math.min(toOklch(hex)[1], 0.06), toOklch(hex)[2]])))),
+      dimFields: fields.map((hex) => plain(readable(hexOf([clamp(toOklch(hex)[0] - 0.17, 0.62, 0.77), Math.min(toOklch(hex)[1], 0.06), toOklch(hex)[2]])))),
       soft: true,
       first: black ? "dark" : "light",
     };
