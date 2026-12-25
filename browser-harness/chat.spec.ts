@@ -187,8 +187,10 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   await app.look("chat-end");
   const model = page.getByRole("combobox", { name: "Agent model" });
   const name = model.getByText("GPT-5.6 Luna");
+  // The text as shown, so a name that is not rendered at all would be missing.
+  await expect(model).toHaveText("GPT-5.6 Luna", { useInnerText: true });
   if (app.phone) {
-    await expect(name).toBeHidden();
+    expect((await name.boundingBox())!.width, "the name is for screen readers only").toBeLessThanOrEqual(1);
     await expect(model.locator("[aria-hidden]").first()).toBeVisible();
   } else {
     expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth), "the model's name is whole").toBeLessThanOrEqual(0);

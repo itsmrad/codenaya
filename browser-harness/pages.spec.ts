@@ -282,6 +282,10 @@ test("two accounts of one service", async ({ app }) => {
   });
   await app.refresh();
   await expect(page.getByText(/Supabase 2 wants to run/)).toBeVisible();
+  // During a run the model's mark stands alone; its name stays for screen readers.
+  const model = page.getByRole("combobox", { name: "Agent model" });
+  await expect(model).toHaveText("GPT-5.6 Luna", { useInnerText: true });
+  expect((await model.getByText("GPT-5.6 Luna").boundingBox())!.width).toBeLessThanOrEqual(1);
   await app.look("approval");
   await page.getByRole("button", { name: "Deny apply_migration" }).click();
   await expect(page.getByText(/Supabase 2 wants to run/)).toHaveCount(0);

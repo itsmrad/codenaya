@@ -301,12 +301,12 @@ const ComposerBox = ({
           <AgentModelSelect
             withIcons
             // The name, or the vendor's mark alone where the name would be cut to a letter or two:
-            // on a phone, and beside the wider buttons of a run.
+            // on a phone, and beside the wider buttons of a run. A screen reader still gets the name.
             triggerClassName={cn(
               "w-auto shrink-[99] gap-1.5 rounded-sm px-2 text-[13px] font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[size=sm]:h-8.5 [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>svg]:opacity-100 max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11",
               running
-                ? "min-w-12 [&_[data-slot=select-value]_.truncate]:hidden"
-                : "min-w-12 max-md:[&_[data-slot=select-value]_.truncate]:hidden md:[&_[data-slot=select-value]_[aria-hidden]]:hidden",
+                ? "min-w-12 [&_[data-slot=select-value]_.truncate]:sr-only"
+                : "min-w-12 max-md:[&_[data-slot=select-value]_.truncate]:sr-only md:[&_[data-slot=select-value]_[aria-hidden]]:hidden",
             )}
             value={model}
             onValueChange={onModelChange}
