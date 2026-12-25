@@ -2,23 +2,18 @@
 
 import React from "react";
 import { toast } from "sonner";
-import { format } from "date-fns";
-import {
-  ClockIcon,
-  LoaderIcon,
-  ShieldAlertIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { LoaderIcon, ShieldAlertIcon } from "lucide-react";
 
-import { cn } from "@/lib/utils";
 import { convexErrorMessage, getAppError } from "@/lib/convex-error";
 import { Button } from "@/components/ui/button";
 
-import { getProvider } from "../catalog";
+import { useExpiryClock } from "../hooks/use-expiry-clock";
 import {
   usePendingApprovals,
   useResolveApproval,
 } from "../hooks/use-integrations";
+import { providerName as nameOf } from "../provider-names";
+import { PromptCard } from "./prompt-card";
 import { Id } from "../../../../convex/_generated/dataModel";
 
 /**
@@ -53,14 +48,6 @@ type PendingApproval = NonNullable<
   ReturnType<typeof usePendingApprovals>
 >[number];
 
-/** `m:ss`, floored at zero. */
-const formatRemaining = (ms: number): string => {
-  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
-};
-
 interface ApprovalPromptProps {
   projectId: Id<"projects">;
 }
@@ -68,27 +55,7 @@ interface ApprovalPromptProps {
 export const ApprovalPrompt = ({ projectId }: ApprovalPromptProps) => {
   const approvals = usePendingApprovals(projectId);
 
-  // Lazy initialiser, not an effect: seeding state during render keeps the
-  // first paint's countdown correct without tripping set-state-in-effect.
-  const [now, setNow] = React.useState<number>(() => Date.now());
-
-  const hasApprovals = (approvals?.length ?? 0) > 0;
-
-  React.useEffect(() => {
-    if (!hasApprovals) {
-      return;
-    }
-
-    // The effect body itself never calls setState — only the interval callback
-    // does, which is what `react-hooks/set-state-in-effect` permits.
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-
-    return () => {
-      clearInterval(timer);
-    };
-  }, [hasApprovals]);
+  const now = useExpiryClock((approvals?.length ?? 0) > 0);
 
   // Loading (`undefined`) and empty both render nothing. This lives inside a
   // chat transcript, so a skeleton would flash on every query update and read
@@ -119,11 +86,11 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
   >(null);
   const [expiredError, setExpiredError] = React.useState(false);
 
-  const providerName =
-    getProvider(approval.providerId)?.displayName ?? approval.providerId;
+  // The query's name is missing while the web app is deployed ahead of Convex.
+  const providerName: string =
+    (approval as Partial<PendingApproval>).providerName ?? nameOf(approval.providerId) ?? approval.providerId;
 
-  const remainingMs = approval.expiresAt - now;
-  const isExpired = remainingMs <= 0 || expiredError;
+  const isExpired = approval.expiresAt <= now || expiredError;
   const isBusy = decisionInFlight !== null;
 
   const handleDecision = async (decision: "approved" | "denied") => {
@@ -161,133 +128,74 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
   };
 
   return (
-    <div
-      role="region"
-      aria-label={`Approval required for ${providerName} tool ${approval.toolName}`}
-      className={cn(
-        "rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-left",
-        isExpired && "border-border/60 bg-muted/30"
-      )}
+    <PromptCard
+      id={approval._id}
+      kind="approval"
+      label={`Approval required for ${providerName} tool ${approval.toolName}`}
+      title={
+        <>
+          {providerName} wants to run{" "}
+          <span className="font-mono">{approval.toolName}</span>
+        </>
+      }
+      note={`This runs against your real ${providerName} data, outside this project. It cannot be undone by editing a file or reverting a commit.`}
+      detail={{ label: "Tool arguments", text: approval.argsPreview }}
+      waiting="Waiting for your decision"
+      lapsed="This request expired and the agent stopped waiting. Nothing ran. Ask again if you still want it."
+      expiresAt={approval.expiresAt}
+      now={now}
+      isExpired={isExpired}
     >
-      <div className="flex items-start gap-2">
-        {isExpired ? (
-          <ClockIcon
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          />
-        ) : (
-          <TriangleAlertIcon
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
-          />
-        )}
+      <div className="flex items-center gap-2 pt-0.5">
+        {/* Deny leads and carries the calmer weight: refusing is the
+            safe outcome, so it should not require deliberation. */}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isBusy}
+          aria-label={`Deny ${approval.toolName}`}
+          onClick={() => void handleDecision("denied")}
+        >
+          {decisionInFlight === "denied" ? (
+            <>
+              <LoaderIcon
+                aria-hidden="true"
+                className="size-3.5 animate-spin"
+              />
+              Denying...
+            </>
+          ) : (
+            "Deny"
+          )}
+        </Button>
 
-        <div className="min-w-0 flex-1 space-y-2">
-          {/* Static content, so `role="alert"` announces the arrival once
-              instead of re-announcing as the countdown ticks. */}
-          <div role="alert" className="space-y-1">
-            <p className="text-xs font-medium text-foreground">
-              {providerName} wants to run{" "}
-              <span className="font-mono">{approval.toolName}</span>
-            </p>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              This runs against your real {providerName} data, outside this
-              project. It cannot be undone by editing a file or reverting a
-              commit.
-            </p>
-          </div>
-
-          <pre
-            aria-label="Tool arguments"
-            tabIndex={0}
-            className="max-h-40 overflow-auto rounded-md border border-border/60 bg-background/80 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {approval.argsPreview}
-          </pre>
-
-          {isExpired ? (
-            // Announced once when it flips, unlike the per-second countdown.
-            <p role="status" className="text-[11px] text-muted-foreground">
-              This request expired and the agent stopped waiting. Nothing ran.
-              Ask again if you still want it.
-            </p>
+        {/* Approve is styled as the consequential action, not the
+            happy path — it is the button that mutates real data. */}
+        <Button
+          type="button"
+          size="sm"
+          variant="destructive"
+          disabled={isBusy}
+          aria-label={`Approve and run ${approval.toolName}`}
+          onClick={() => void handleDecision("approved")}
+        >
+          {decisionInFlight === "approved" ? (
+            <>
+              <LoaderIcon
+                aria-hidden="true"
+                className="size-3.5 animate-spin"
+              />
+              Approving...
+            </>
           ) : (
             <>
-              <p className="text-[11px] text-muted-foreground">
-                {/* Text state, not colour, carries the status. The ticking
-                    figure is visual-only; the absolute deadline below is the
-                    stable cue screen readers get, so the countdown is never
-                    the only signal. */}
-                <span>Waiting for your decision</span>
-                <span aria-hidden="true" className="text-muted-foreground/40">
-                  {" · "}
-                </span>
-                <span aria-hidden="true" className="font-mono">
-                  {formatRemaining(remainingMs)} left
-                </span>
-                <span className="sr-only">
-                  , expires at {format(approval.expiresAt, "HH:mm")}
-                </span>
-                <span aria-hidden="true">
-                  {" "}
-                  (expires {format(approval.expiresAt, "HH:mm")})
-                </span>
-              </p>
-
-              <div className="flex items-center gap-2 pt-0.5">
-                {/* Deny leads and carries the calmer weight: refusing is the
-                    safe outcome, so it should not require deliberation. */}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={isBusy}
-                  aria-label={`Deny ${approval.toolName}`}
-                  onClick={() => void handleDecision("denied")}
-                >
-                  {decisionInFlight === "denied" ? (
-                    <>
-                      <LoaderIcon
-                        aria-hidden="true"
-                        className="size-3.5 animate-spin"
-                      />
-                      Denying...
-                    </>
-                  ) : (
-                    "Deny"
-                  )}
-                </Button>
-
-                {/* Approve is styled as the consequential action, not the
-                    happy path — it is the button that mutates real data. */}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  disabled={isBusy}
-                  aria-label={`Approve and run ${approval.toolName}`}
-                  onClick={() => void handleDecision("approved")}
-                >
-                  {decisionInFlight === "approved" ? (
-                    <>
-                      <LoaderIcon
-                        aria-hidden="true"
-                        className="size-3.5 animate-spin"
-                      />
-                      Approving...
-                    </>
-                  ) : (
-                    <>
-                      <ShieldAlertIcon aria-hidden="true" className="size-3.5" />
-                      Approve this run
-                    </>
-                  )}
-                </Button>
-              </div>
+              <ShieldAlertIcon aria-hidden="true" className="size-3.5" />
+              Approve this run
             </>
           )}
-        </div>
+        </Button>
       </div>
-    </div>
+    </PromptCard>
   );
 };

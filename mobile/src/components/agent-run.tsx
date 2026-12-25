@@ -16,6 +16,7 @@ import {
   FolderOpen,
   FolderPlus,
   Globe,
+  ImagePlus,
   KeyRound,
   Lightbulb,
   type LucideIcon,
@@ -23,50 +24,37 @@ import {
   Terminal,
   Wrench,
 } from "@/components/icons";
+import { useConnectionLost } from "@/components/connection-banner";
 import { monoLabel } from "@/components/grid";
 import { fadeUp, staggerDelay } from "@/lib/motion";
-import { type AgentStep, BUILD_VERIFIED, formatDuration } from "@/lib/shared";
+import { type AgentStep, BUILD_VERIFIED, changedCount, closeOpenSteps, formatDuration, liveTodoProgress, type Todo, todoStateLabel, toolLabels, unfinishedLabel, unfinishedStep } from "@/lib/shared";
 import { type Colors, font, useColors } from "@/lib/theme";
 
-// ponytail: labels and row merging are ported from the web's agent-run.tsx
-// (a web component, so it can't be imported). Move them into agent-steps.ts
-// if the two drift.
+// ponytail: row merging is ported from the web's run-rows.ts, which the app
+// can't bundle. The labels are shared (`toolLabels`); only the icons are here.
 
-interface ToolMeta {
-  icon: LucideIcon;
-  running: string;
-  done: string;
-  /** Changes project files (counted in "N files changed"). */
-  writes?: boolean;
-  /** Consecutive finished calls collapse into one row. */
-  mergeable?: boolean;
-}
-
-const TOOL_META: Record<string, ToolMeta> = {
-  readFiles: { icon: FileSearch, running: "Reading", done: "Read", mergeable: true },
-  listFiles: { icon: FolderOpen, running: "Listing files", done: "Listed files", mergeable: true },
-  createFiles: { icon: FilePlus2, running: "Creating", done: "Created", writes: true },
-  createFolder: { icon: FolderPlus, running: "Creating folder", done: "Created folder" },
-  scaffoldViteApp: { icon: FolderPlus, running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
-  updateFile: { icon: FilePen, running: "Editing", done: "Edited", writes: true },
-  renameFile: { icon: FileSymlink, running: "Renaming", done: "Renamed", writes: true },
-  deleteFiles: { icon: FileX2, running: "Deleting", done: "Deleted", writes: true },
-  scrapeUrls: { icon: Globe, running: "Fetching", done: "Fetched" },
-  // Removed tool, kept so older runs still render; their steps record the key only.
-  setEnvVar: { icon: KeyRound, running: "Setting env", done: "Set env" },
-  setEnvVarFromRef: { icon: KeyRound, running: "Setting env", done: "Set env" },
-  loadSkill: { icon: BookOpen, running: "Loading skill", done: "Used skill" },
-  checkBuild: { icon: Terminal, running: "Checking build", done: "Checked build" },
+const TOOL_ICONS: Record<string, LucideIcon> = {
+  searchFiles: FileSearch,
+  readFiles: FileSearch,
+  listFiles: FolderOpen,
+  writeFiles: FilePlus2,
+  createFiles: FilePlus2,
+  createImage: ImagePlus,
+  createFolder: FolderPlus,
+  scaffoldViteApp: FolderPlus,
+  updateFile: FilePen,
+  editFile: FilePen,
+  renameFile: FileSymlink,
+  deleteFiles: FileX2,
+  scrapeUrls: Globe,
+  setEnvVar: KeyRound,
+  setEnvVarFromRef: KeyRound,
+  requestEnvVar: KeyRound,
+  loadSkill: BookOpen,
+  checkBuild: Terminal,
 };
 
-const toolMeta = (tool = ""): ToolMeta => {
-  if (TOOL_META[tool]) return TOOL_META[tool];
-  if (tool.includes("__")) {
-    const provider = tool.slice(0, tool.indexOf("__"));
-    return { icon: Plug, running: `Calling ${provider}`, done: `Called ${provider}` };
-  }
-  return { icon: Wrench, running: `Running ${tool}`, done: `Ran ${tool}` };
-};
+const toolMeta = (tool = "") => ({ icon: TOOL_ICONS[tool] ?? (tool.includes("__") ? Plug : Wrench), ...toolLabels(tool) });
 
 const basename = (path: string) => path.split("/").pop() || path;
 
@@ -84,7 +72,8 @@ const toRows = (steps: AgentStep[]): Row[] => {
     const merge =
       previous &&
       previous.step.kind === step.kind &&
-      (step.kind === "thinking" ||
+      // What the agent told the user stays apart from its reasoning, and each time it spoke.
+      ((step.kind === "thinking" && !step.words && !previous.step.words) ||
         (previous.step.tool === step.tool &&
           toolMeta(step.tool).mergeable &&
           previous.step.status === "done" &&
@@ -107,7 +96,14 @@ const toRows = (steps: AgentStep[]): Row[] => {
 
 const rowLabel = (row: Row, live: boolean) => {
   const meta = toolMeta(row.step.tool);
-  const verb = live ? meta.running : (row.step.tool === "checkBuild" && row.step.text) || meta.done;
+  const unfinished = unfinishedStep(row.step);
+  const verb = live
+    ? meta.running
+    : unfinished
+      ? unfinishedLabel(unfinished, meta.running)
+      : (row.step.tool === "checkBuild" && row.step.text) || meta.done;
+  // Its targets are the tasks' own sentences: counted, not quoted.
+  if (row.step.tool === "delegateTasks") return `${verb} ${row.targets.length} ${row.targets.length === 1 ? "task" : "tasks"}`;
   if (row.step.tool === "readFiles" && row.targets.length > 1) {
     return `${verb} ${row.targets.length} files`;
   }
@@ -115,10 +111,12 @@ const rowLabel = (row: Row, live: boolean) => {
 };
 
 /** What a live run is doing right now, e.g. "Creating page.tsx…". */
-const liveStepLabel = (rows: Row[]) => {
+const liveStepLabel = (rows: Row[], todos: Todo[]) => {
   const current = [...rows].reverse().find((row) => row.step.status === "running");
+  const progress = liveTodoProgress(todos, current?.step.tool);
+  if (progress) return progress;
   return current
-    ? `${rowLabel(current, true)}${current.targets[0] ? ` ${basename(current.targets[0])}` : ""}…`
+    ? `${rowLabel(current, true)}${current.targets[0] && current.step.tool !== "delegateTasks" ? ` ${basename(current.targets[0])}` : ""}…`
     : "Thinking…";
 };
 
@@ -149,6 +147,7 @@ function LiveDot({ c }: { c: Colors }) {
  * text library a soft pulse at the same pace stands in.
  */
 function LiveLabel({ text, c }: { text: string; c: Colors }) {
+  const reconnecting = useConnectionLost();
   const reduceMotion = useReducedMotion();
   return (
     <Animated.Text
@@ -165,7 +164,7 @@ function LiveLabel({ text, c }: { text: string; c: Colors }) {
         },
       ]}
     >
-      {text}
+      {reconnecting ? "Reconnecting…" : text}
     </Animated.Text>
   );
 }
@@ -185,7 +184,7 @@ function Chevron({ open, c, style }: { open: boolean; c: Colors; style?: object 
 }
 
 /** Tools whose targets are project files: the row shows the path. */
-const FILE_TOOLS = new Set(["readFiles", "createFiles", "updateFile", "renameFile", "deleteFiles"]);
+const FILE_TOOLS = new Set(["readFiles", "writeFiles", "createFiles", "updateFile", "editFile", "renameFile", "deleteFiles", "createImage"]);
 
 // Tailwind's purple, blue, amber, sky, yellow, teal and indigo 500s: they
 // read on both themes, beside the theme's own green, orange and red.
@@ -201,8 +200,8 @@ const TINTS: Record<string, string> = {
 
 /** The icon's tint by what the step did: added green, edited orange, removed red, the rest their own colour. */
 const toolTint = (tool = "", c: Colors) =>
-  ["createFiles", "createFolder", "scaffoldViteApp"].includes(tool) ? c.success
-  : tool === "updateFile" || tool === "renameFile" ? c.brandText
+  ["writeFiles", "createFiles", "createImage", "createFolder", "scaffoldViteApp"].includes(tool) ? c.success
+  : ["updateFile", "editFile", "renameFile"].includes(tool) ? c.brandText
   : tool === "deleteFiles" ? c.destructive
   : (TINTS[tool] ?? (tool.includes("__") ? "#6366f1" : c.mutedForeground));
 
@@ -243,6 +242,13 @@ function StepRow({
 }) {
   const [errorOpen, setErrorOpen] = useState(false);
   const entering = entryIndex === undefined ? undefined : fadeUp({ delay: staggerDelay(entryIndex, 60) });
+  if (row.step.words) {
+    return (
+      <Animated.View entering={entering} style={[styles.step, { borderColor: c.border }]}>
+        <Text style={[styles.words, { color: c.foreground }]}>{row.step.text}</Text>
+      </Animated.View>
+    );
+  }
   if (row.step.kind === "thinking") {
     return row.step.text ? (
       <Animated.View entering={entering} style={[styles.step, { borderColor: c.border }]}>
@@ -255,7 +261,8 @@ function StepRow({
   const Icon = meta.icon;
   const tool = row.step.tool ?? "";
   const running = live && row.step.status === "running";
-  const failed = row.step.status === "error";
+  const stopped = unfinishedStep(row.step) === "stopped";
+  const failed = row.step.status === "error" && !stopped;
   const verified = tool === "checkBuild" && row.step.text === BUILD_VERIFIED;
   const tint = failed ? c.destructive : verified ? c.success : toolTint(tool, c);
   // A file step reads as its path (the renamed-to one for a rename); others as their label.
@@ -263,7 +270,8 @@ function StepRow({
   const more = path && tool !== "renameFile" ? row.targets.length - 1 : 0;
   const open = path && tool !== "deleteFiles" && onOpenFile ? () => onOpenFile(path) : undefined;
   const result =
-    tool === "checkBuild" ? (failed ? "failed" : verified ? "passed" : row.step.text || "checked")
+    stopped ? (path ? "stopped" : undefined)
+    : tool === "checkBuild" ? (failed ? "failed" : verified ? "passed" : row.step.text || "checked")
     : path ? (running ? meta.running : meta.done).toLowerCase()
     : undefined;
 
@@ -279,7 +287,7 @@ function StepRow({
         ) : (
           <Text style={[styles.rowText, { color: failed ? c.destructive : c.foreground }]} numberOfLines={1}>
             {rowLabel(row, running)}
-            {row.targets[0] && <Text style={styles.target}>{` ${basename(row.targets[0])}`}</Text>}
+            {row.targets[0] && row.step.tool !== "delegateTasks" && <Text style={styles.target}>{` ${basename(row.targets[0])}`}</Text>}
           </Text>
         )}
         {running ? (
@@ -308,27 +316,51 @@ function StepRow({
   );
 }
 
+/** The run's task checklist, like the web's RunTodoList. */
+function TodoList({ todos, live, c }: { todos: Todo[]; live: boolean; c: Colors }) {
+  return (
+    <View style={styles.todos}>
+      {todos.map(({ title, status }, index) => (
+        <View key={index} accessible accessibilityLabel={`${todoStateLabel(status, live)}: ${title}`} style={styles.todo}>
+          <View style={styles.todoMark}>
+            {status === "done" ? (
+              <CheckCircle2 size={14} color={c.success} />
+            ) : status === "in_progress" && live ? (
+              <View style={[styles.dot, { backgroundColor: c.brand }]} />
+            ) : (
+              <View style={[styles.dot, { borderWidth: 1, borderColor: c.mutedForeground }]} />
+            )}
+          </View>
+          <Text style={[styles.todoTitle, { color: status === "done" ? c.mutedForeground : c.foreground }]}>{title}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /**
  * One assistant turn's agent activity, like the web's AgentRun: live with a
  * timer while running, then a one-line summary that expands to every step.
  */
 export function AgentRun({
-  steps,
+  steps: recordedSteps,
+  todos = [],
   status,
-  stalled = false,
   defaultOpen,
   onOpenFile,
 }: {
   steps: AgentStep[];
+  /** The run's checklist, as the web shows it. */
+  todos?: Todo[];
   status: "processing" | "completed" | "cancelled";
-  /** Processing, but silent for too long (see useRunStalled). */
-  stalled?: boolean;
   /** Open once the run ends: a run watched live stays open, history starts closed. */
   defaultOpen?: boolean;
   onOpenFile?: (path: string) => void;
 }) {
   const c = useColors();
-  const live = status === "processing" && !stalled;
+  const live = status === "processing";
+  // Replies stored before endings closed their steps can still have open ones.
+  const steps = live ? recordedSteps : closeOpenSteps(recordedSteps, false);
   const [open, setOpen] = useState(defaultOpen ?? false);
   // Mounted mid-run: the summary settles in when it ends. History stays still.
   const [startedLive] = useState(live);
@@ -341,21 +373,19 @@ export function AgentRun({
     setBatch({ count: rows.length, start: Math.min(batch.count, rows.length) });
   }
   const toolSteps = steps.filter((step) => step.kind === "tool");
-  const errors = toolSteps.filter((step) => step.status === "error").length;
-  const changed = new Set(
-    toolSteps
-      .filter((step) => toolMeta(step.tool).writes && step.status === "done")
-      .map((step) => step.targets?.[0])
-      .filter(Boolean),
-  ).size;
+  const errors = toolSteps.filter((step) => step.status === "error" && unfinishedStep(step) !== "stopped").length;
+  const changed = changedCount(toolSteps);
   const verified = toolSteps.some((step) => step.tool === "checkBuild" && step.text === BUILD_VERIFIED);
 
   // While it runs, one line says what it is doing, e.g. "Editing habit-card.tsx…".
   if (live) {
     return (
-      <View style={styles.liveLine}>
-        <LiveDot c={c} />
-        <LiveLabel text={liveStepLabel(rows)} c={c} />
+      <View>
+        <View style={styles.liveLine}>
+          <LiveDot c={c} />
+          <LiveLabel text={liveStepLabel(rows, todos)} c={c} />
+        </View>
+        {todos.length > 0 && <TodoList todos={todos} live c={c} />}
       </View>
     );
   }
@@ -376,23 +406,21 @@ export function AgentRun({
       <Pressable
         style={({ pressed }) => [styles.header, { backgroundColor: pressed ? c.muted : c.background }]}
         onPress={() => setOpen((value) => !value)}
-        disabled={rows.length === 0}
+        disabled={rows.length === 0 && todos.length === 0}
       >
           <Animated.View entering={startedLive ? FadeIn.duration(300) : undefined} style={styles.summary}>
             <View style={[styles.bar, { backgroundColor: c.brand }]} />
             <Text style={[monoLabel, styles.flex, { color: c.mutedForeground }]}>[ Run ]</Text>
-            {stalled || errors > 0 || status === "cancelled" ? (
+            {errors > 0 || status === "cancelled" ? (
               <>
-                <CircleAlert size={13} color={status === "cancelled" && !stalled ? c.mutedForeground : c.destructive} />
+                <CircleAlert size={13} color={status === "cancelled" ? c.mutedForeground : c.destructive} />
                 <Text
-                  style={[monoLabel, { color: status === "cancelled" && !stalled ? c.mutedForeground : c.destructive }]}
+                  style={[monoLabel, { color: status === "cancelled" ? c.mutedForeground : c.destructive }]}
                   numberOfLines={1}
                 >
-                  {stalled
-                    ? "Stopped responding"
-                    : status === "cancelled"
-                      ? `Stopped · ${toolSteps.length} ${toolSteps.length === 1 ? "step" : "steps"}`
-                      : `${errors} ${errors === 1 ? "error" : "errors"}`}
+                  {status === "cancelled"
+                    ? `Stopped · ${toolSteps.length} ${toolSteps.length === 1 ? "step" : "steps"}`
+                    : `${errors} ${errors === 1 ? "error" : "errors"}`}
                 </Text>
               </>
             ) : verified ? (
@@ -408,12 +436,13 @@ export function AgentRun({
             <Chevron open={open} c={c} />
           </Animated.View>
       </Pressable>
-      {open && rows.length > 0 && (
+      {open && (rows.length > 0 || todos.length > 0) && (
         <Animated.View
           entering={FadeIn.duration(200)}
           exiting={FadeOut.duration(150)}
           style={{ backgroundColor: c.card }}
         >
+          {todos.length > 0 && <TodoList todos={todos} live={false} c={c} />}
           {rows.map((row, index) => {
             return (
               <StepRow
@@ -441,8 +470,13 @@ const styles = StyleSheet.create({
   dotWrap: { width: 16, height: 16, alignItems: "center", justifyContent: "center" },
   halo: { position: "absolute", width: 16, height: 16, borderRadius: 8 },
   dot: { width: 8, height: 8, borderRadius: 4 },
+  todos: { gap: 4, paddingHorizontal: 14, paddingVertical: 10 },
+  todo: { flexDirection: "row", gap: 10 },
+  todoMark: { width: 16, height: 19, alignItems: "center", justifyContent: "center" },
+  todoTitle: { flex: 1, fontSize: 13, lineHeight: 19, fontFamily: font.regular },
   liveLine: { flexDirection: "row", alignItems: "center", gap: 10 },
   step: { borderTopWidth: 1 },
+  words: { fontSize: 14, lineHeight: 21, fontFamily: font.regular, paddingHorizontal: 14, paddingVertical: 11 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 11 },
   rowText: { flex: 1, fontSize: 13, fontFamily: font.regular },
   target: { fontFamily: font.mono, fontSize: 12.5 },

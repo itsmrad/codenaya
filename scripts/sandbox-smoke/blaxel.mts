@@ -3,7 +3,7 @@
  *
  *   SANDBOX_SMOKE_CONFIRM=1 infisical run --env dev -- npm run smoke:blaxel
  *
- * It goes through the seam (`createBlaxelProvider`, called directly until #911 registers it);
+ * It goes through the seam (`createBlaxelProvider`, called directly, whatever the config picks);
  * the raw SDK only reads what the seam hides (status, standby state, events, the raw list) and
  * sweeps. Guards are the harness's (3 sandboxes, one at a time, $1 per log file); each sandbox's
  * lifetime is the adapter's date policy, at most 15 minutes from creation, so Blaxel deletes it

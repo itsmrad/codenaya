@@ -1,9 +1,10 @@
 import { generateObject } from "ai";
 import { requireUserId } from "@/features/auth/server/require-user-id";
-import { codeText, parseJsonBody } from "@/lib/parse-json-body";
+import { MAX_FILE_NAME_LENGTH, codeText, parseJsonBody } from "@/lib/parse-json-body";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { fillPrompt } from "@/lib/fill-prompt";
 import { withEditorModel } from "@/features/ai-providers/server/editor-model";
 import { isSecretPath } from "../../../../convex/secretFiles";
 import {
@@ -11,8 +12,6 @@ import {
   checkRateLimit,
   rateLimitedResponse,
 } from "@/lib/rate-limit";
-
-const MAX_FILE_NAME_LENGTH = 1024;
 
 const suggestionSchema = z.object({
   suggestion: z
@@ -94,20 +93,20 @@ export async function POST(request: Request) {
     } = data;
 
     // A secret file's content never goes to the model; it just gets no ghost text.
-    // No real file name is this long, and the cap bounds the name matching.
     if (fileName.length > MAX_FILE_NAME_LENGTH || isSecretPath(fileName)) {
       return NextResponse.json({ suggestion: "" });
     }
 
-    const prompt = SUGGESTION_PROMPT
-      .replace("{fileName}", fileName)
-      .replace("{code}", code)
-      .replace("{currentLine}", currentLine)
-      .replace("{previousLines}", previousLines ?? "")
-      .replace("{textBeforeCursor}", textBeforeCursor)
-      .replace("{textAfterCursor}", textAfterCursor)
-      .replace("{nextLines}", nextLines ?? "")
-      .replace("{lineNumber}", lineNumber.toString());
+    const prompt = fillPrompt(SUGGESTION_PROMPT, {
+      fileName,
+      code,
+      currentLine,
+      previousLines: previousLines ?? "",
+      textBeforeCursor,
+      textAfterCursor,
+      nextLines: nextLines ?? "",
+      lineNumber: lineNumber.toString(),
+    });
 
     // Ghost text is only useful if it lands in about a second (#320).
     return await withEditorModel({ userId, thinking: false }, async (model) => {
@@ -116,6 +115,8 @@ export async function POST(request: Request) {
         output: "object",
         schema: suggestionSchema,
         prompt,
+        // The browser has given up by then.
+        abortSignal: AbortSignal.timeout(10_000),
       });
 
       return NextResponse.json({ suggestion: object.suggestion });

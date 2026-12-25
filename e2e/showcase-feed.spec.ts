@@ -12,9 +12,16 @@ const SEED_COUNT = 13;
 const RUN_ID = `feed${Date.now().toString(36)}`;
 const seedTitle = (i: number) => `Seed ${RUN_ID} ${String(i).padStart(2, "0")}`;
 const NEWEST_SEED = seedTitle(SEED_COUNT - 1);
+const OLDEST_SEED = seedTitle(0);
 
 const cards = (page: Page) => page.locator('main a[href^="/showcase/"]');
-const firstCardTitle = (page: Page) => cards(page).first().locator("h3");
+// Other specs title their own entries "e2e ..."; they are not this run's seeds.
+const firstCardTitle = (page: Page) =>
+  cards(page).filter({ hasNotText: /^e2e / }).first().locator("h3");
+// The seeds are the newest entries and one more than a page, so the oldest is
+// always past the first page. Other specs' cards come and go, so a plain card
+// count is not stable.
+const oldestSeedCard = (page: Page) => cards(page).filter({ hasText: OLDEST_SEED });
 
 test.describe("showcase feed pagination", () => {
   test.skip(!hasClerkCredentials(), "needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
@@ -68,16 +75,18 @@ test.describe("showcase feed pagination", () => {
     await page.goto("/showcase");
 
     await expect(firstCardTitle(page)).toHaveText(NEWEST_SEED);
-    await expect(cards(page)).toHaveCount(12);
+    await expect(oldestSeedCard(page)).toHaveCount(0);
 
     await page.getByRole("button", { name: "Top", exact: true }).click();
     await expect(firstCardTitle(page)).not.toHaveText(NEWEST_SEED);
 
     await page.getByRole("button", { name: "New", exact: true }).click();
     await expect(firstCardTitle(page)).toHaveText(NEWEST_SEED);
+    await expect(oldestSeedCard(page)).toHaveCount(0);
 
     await page.getByRole("button", { name: "Load more" }).click();
-    await expect.poll(() => cards(page).count()).toBeGreaterThan(12);
+    await expect(oldestSeedCard(page)).toBeVisible();
+    await expect(firstCardTitle(page)).toHaveText(NEWEST_SEED);
 
     expect(errors).toEqual([]);
   });
@@ -98,6 +107,8 @@ test.describe("showcase feed pagination", () => {
     await page.goto("/showcase");
 
     await page.getByRole("textbox", { name: "Search showcase" }).fill(RUN_ID);
+    // Newest seeds already fill a page of RUN_ID titles before search applies.
+    await expect(page.getByRole("button", { name: "New", exact: true })).toBeDisabled();
     await expect(cards(page)).toHaveCount(12);
     await expect(cards(page).locator("h3").filter({ hasNotText: RUN_ID })).toHaveCount(0);
     await page.getByRole("button", { name: "Load more" }).click();

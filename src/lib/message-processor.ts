@@ -20,6 +20,10 @@ interface ProcessMessageDispatchInput {
   model?: AgentModelChoice;
   /** Plan mode (#120): no write tools. Swarm: an orchestrator with parallel workers. Omitted means build. */
   mode?: MessageMode;
+  /** This run is a round of that goal. */
+  goalId?: Id<"chatGoals">;
+  /** Inngest runs an event id once per 24 hours, so a send that may be a repeat names its own. */
+  eventId?: string;
 }
 
 interface DispatchResult {
@@ -34,6 +38,7 @@ export async function dispatchProcessMessage(
 ): Promise<DispatchResult> {
   const event = await inngest.send({
     name: "message/sent",
+    ...(input.eventId ? { id: input.eventId } : {}),
     data: {
       messageId: input.messageId,
       conversationId: input.conversationId,
@@ -44,6 +49,7 @@ export async function dispatchProcessMessage(
         ? { keyId: input.model.keyId, modelId: input.model.modelId }
         : undefined,
       mode: input.mode,
+      ...(input.goalId ? { goalId: input.goalId } : {}),
     },
   });
 
@@ -76,6 +82,7 @@ export async function dispatchProcessMessageOrFail(
         messageId: input.messageId,
         content: DISPATCH_FAILED_MESSAGE,
         outcome: "error",
+        ending: "error",
       })
       .catch((updateError) => {
         console.error(
@@ -88,35 +95,41 @@ export async function dispatchProcessMessageOrFail(
   }
 }
 
-/** Cancels in-flight processing for a single assistant message. */
-export async function dispatchCancelMessage(opts: { messageId: Id<"messages"> }) {
-  await inngest.send({
-    name: "message/cancel",
-    data: { messageId: opts.messageId },
-  });
-  return true;
+interface CancelMessageInput {
+  internalKey: string;
+  messageId: Id<"messages">;
 }
 
 /**
- * Stops a processing message: asks the backend to cancel its run, then marks
- * the message cancelled. The status is written even when the backend is
- * unreachable, so an orphaned "processing" message can always be cleared.
- * Run file mutations read this status transactionally: once cancelled, even
- * an in-flight tool cannot commit another file write.
+ * Marks a processing message cancelled, which stops it for the user. Run file
+ * mutations read the status transactionally: once cancelled, even an in-flight
+ * tool cannot commit another file write.
  */
-export async function cancelProcessingMessage(opts: {
-  internalKey: string;
-  messageId: Id<"messages">;
-}) {
-  try {
-    await dispatchCancelMessage(opts);
-  } catch (error) {
-    console.error("[message-processor] Failed to dispatch cancel", error);
-  }
-
+export async function markMessageCancelled(opts: CancelMessageInput) {
   await convex.mutation(api.system.updateMessageStatus, {
     internalKey: opts.internalKey,
     messageId: opts.messageId,
     status: "cancelled",
   });
+}
+
+/**
+ * Asks the backend to cancel a cancelled message's run. It can take long when
+ * the backend is slow, so do everything the user waits for first. Never throws.
+ */
+export async function dispatchCancelMessage(opts: Pick<CancelMessageInput, "messageId">) {
+  try {
+    // The Inngest client retries this itself (5 attempts with backoff).
+    await inngest.send({
+      name: "message/cancel",
+      data: { messageId: opts.messageId },
+    });
+  } catch (error) {
+    // The message stays cancelled; the error log reaches Sentry.
+    console.error(
+      "[message-processor] Failed to dispatch cancel",
+      { messageId: opts.messageId },
+      error,
+    );
+  }
 }

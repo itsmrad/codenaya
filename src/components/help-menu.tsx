@@ -52,7 +52,7 @@ export const HelpMenu = ({ className, trigger }: HelpMenuProps) => {
             <a href={REPORT_ISSUE_URL} target="_blank" rel="noopener noreferrer">
               <BugIcon />
               Report a bug
-              <span className="ml-auto font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">GitHub ↗</span>
+              <span className="ml-auto text-xs text-muted-foreground">GitHub ↗</span>
             </a>
           </DropdownMenuItem>
         </div>

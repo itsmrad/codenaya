@@ -2,8 +2,9 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { recordRunFinished } from "./activationEvents";
-import { closeOpenTasks } from "./agentTasks";
+import { readRun } from "./messageSteps";
+import { CASCADE_BATCH_SIZE, releaseStorageIfUnreferenced } from "./projectCascade";
+import { endRun } from "./runEndings";
 import {
   LOST_RUN_MESSAGE,
   LOST_RUN_MS,
@@ -47,6 +48,9 @@ import {
  * write rates.
  */
 const BATCH_SIZE = 200;
+
+/** Of the 16 MiB each that one transaction may read and write: `failLostMessageRuns` stops here. */
+const MAX_LOST_RUN_BYTES = 8 * 1024 * 1024;
 
 /**
  * How long a resolved approval is kept.
@@ -147,7 +151,7 @@ export const pruneMcpApprovals = internalMutation({
 /** Delete audit entries past the retention window. */
 export const pruneMcpAuditLog = internalMutation({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<{ deleted: number }> => {
     const cutoff = Date.now() - AUDIT_LOG_TTL_MS;
 
     const old = await ctx.db
@@ -157,6 +161,11 @@ export const pruneMcpAuditLog = internalMutation({
 
     for (const row of old) {
       await ctx.db.delete("mcpToolAuditLog", row._id);
+    }
+
+    // The cron runs daily; one batch a day falls behind a busy project.
+    if (old.length === BATCH_SIZE) {
+      await ctx.scheduler.runAfter(0, internal.maintenance.pruneMcpAuditLog, {});
     }
 
     return { deleted: old.length };
@@ -205,6 +214,53 @@ export const pruneOrphanedProjectConnections = internalMutation({
 });
 
 /**
+ * How long an upload may stay unclaimed. A row takes its blob seconds after the
+ * upload; a day also covers a dialog left open and a job that retries.
+ */
+const UNUSED_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How far back the daily run looks: a week of chances per upload, without
+ * reading every blob each day. Older blobs, from before this job, stay until
+ * someone runs it by hand with `{"after": 0}`.
+ */
+const UPLOAD_LOOKBACK_MS = 8 * 24 * 60 * 60 * 1000;
+
+/**
+ * Delete uploads that no row took: a closed tab, a failed import or a crashed
+ * copy leaves its blob behind. The same transaction checks for references and
+ * deletes, so a blob claimed meanwhile is kept.
+ */
+export const pruneUnusedUploads = internalMutation({
+  // Only uploads newer than `after` are read; each batch passes on where it ended.
+  args: { after: v.optional(v.number()) },
+  returns: v.object({ scanned: v.number() }),
+  handler: async (ctx, args): Promise<{ scanned: number }> => {
+    const now = Date.now();
+    const uploads = await ctx.db.system
+      .query("_storage")
+      .withIndex("by_creation_time", (q) =>
+        q
+          .gt("_creationTime", args.after ?? now - UPLOAD_LOOKBACK_MS)
+          .lte("_creationTime", now - UNUSED_UPLOAD_TTL_MS),
+      )
+      .take(CASCADE_BATCH_SIZE);
+
+    for (const upload of uploads) {
+      await releaseStorageIfUnreferenced(ctx, upload._id);
+    }
+
+    if (uploads.length === CASCADE_BATCH_SIZE) {
+      await ctx.scheduler.runAfter(0, internal.maintenance.pruneUnusedUploads, {
+        after: uploads[uploads.length - 1]._creationTime,
+      });
+    }
+
+    return { scanned: uploads.length };
+  },
+});
+
+/**
  * Fail agent runs that stopped reporting progress.
  *
  * A run whose worker died, or that the backend dropped (an Inngest dev server
@@ -220,7 +276,7 @@ export const pruneOrphanedProjectConnections = internalMutation({
 export const failLostMessageRuns = internalMutation({
   args: {},
   returns: v.object({ scanned: v.number(), failed: v.number() }),
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<{ scanned: number; failed: number }> => {
     const now = Date.now();
 
     const processing = await ctx.db
@@ -232,22 +288,25 @@ export const failLostMessageRuns = internalMutation({
 
     let failed = 0;
     for (const message of processing) {
-      const steps = message.steps ?? [];
-      const lastActivity = lastRunActivity(message._creationTime, steps);
+      // Long runs and swarms carry large steps: a fixed count of them would fail every time.
+      const { bytesRead, bytesWritten } = await ctx.meta.getTransactionMetrics();
+      if (Math.max(bytesRead.used, bytesWritten.used) > MAX_LOST_RUN_BYTES) {
+        // Only after some were ended, so the next one starts further on.
+        if (failed > 0) await ctx.scheduler.runAfter(0, internal.maintenance.failLostMessageRuns, {});
+        break;
+      }
+      const { live, steps = [] } = await readRun(ctx, message);
+      const lastActivity = Math.max(
+        lastRunActivity(message._creationTime, steps),
+        live?.heartbeatAt ?? 0,
+      );
       if (now - lastActivity < LOST_RUN_MS) continue;
 
-      await recordRunFinished(ctx, message, "error");
-      await ctx.db.patch("messages", message._id, {
+      await endRun(ctx, message, "error", {
         content: LOST_RUN_MESSAGE,
-        status: "completed" as const,
+        ending: "error",
         completedAt: lastActivity,
-        steps: steps.map((step) =>
-          step.status === "running"
-            ? { ...step, status: "error" as const, error: "Interrupted", endedAt: lastActivity }
-            : step,
-        ),
       });
-      await closeOpenTasks(ctx, message._id);
       failed += 1;
     }
 

@@ -1,8 +1,10 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
+import type { FunctionReturnType } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { readAllFiles, readFilesAtOneMoment } from "../src/features/projects/utils/read-all-files";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { withContents } from "./fileContents";
@@ -52,6 +54,20 @@ async function seedProject(t: T, alice: ReturnType<typeof setup>["alice"]) {
     content: "// moved",
   });
   return { ...ids, movedId };
+}
+
+/** Over 17 MiB in big00.txt to big34.txt, in batches that a transaction can write. Returns what follows each file's number. */
+async function addLargeText(t: T, projectId: Id<"projects">) {
+  const text = "x".repeat(900 * 1024);
+  for (let batch = 0; batch < 4; batch++) {
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 5; i++) {
+        const fileId = await ctx.db.insert("files", { projectId, name: `big${batch}${i}.txt`, type: "file", updatedAt: 0 });
+        await ctx.db.insert("fileContents", { fileId, projectId, content: `${batch}${i}${text}` });
+      }
+    });
+  }
+  return text;
 }
 
 const contentRows = (t: T) => t.run((ctx) => ctx.db.query("fileContents").collect());
@@ -256,5 +272,123 @@ describe("fileContents (#412)", () => {
       ).toBeNull();
     }
     await expect(bob.query(api.files.getFilesWithUrls, { projectId })).rejects.toThrow();
+  });
+
+  test("a project with more text than one transaction can read is read in parts, by its owner only", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId } = await seedProject(t, alice);
+    const text = await addLargeText(t, projectId);
+    await alice.mutation(api.files.createFile, { projectId, name: ".env", content: "KEY=secret" });
+    const key = { internalKey: INTERNAL_KEY, projectId };
+
+    await expect(alice.query(api.files.getFilesWithUrls, { projectId })).rejects.toThrow("LIMIT_EXCEEDED");
+    const owner = await readAllFiles(
+      () => alice.query(api.files.getFilesWithUrls, { projectId }),
+      (cursor) => alice.query(api.files.getFilesPart, { projectId, cursor }),
+    );
+    const build = await readAllFiles(
+      () => t.query(api.files.getBuildFiles, key),
+      (cursor) => t.query(api.files.getBuildFilesPart, { ...key, cursor }),
+    );
+    const scan = await readAllFiles(
+      () => t.query(api.system.getProjectFilesWithUrls, key),
+      (cursor) => t.query(api.system.getProjectFilesPart, { ...key, cursor }),
+    );
+    for (const files of [owner, build, scan]) {
+      const texts = new Map(files.map((file) => [file.name, file.content]));
+      expect(texts.get("legacy.ts")).toBe("// legacy");
+      expect(texts.get("moved.ts")).toBe("// moved");
+      for (let batch = 0; batch < 4; batch++) {
+        for (let i = 0; i < 5; i++) expect(texts.get(`big${batch}${i}.txt`) === `${batch}${i}${text}`).toBe(true);
+      }
+    }
+    // Secrets stay out of a build, in the texts as well as in the list.
+    expect(build.some((file) => file.name === ".env")).toBe(false);
+    expect(scan.find((file) => file.name === ".env")?.content).toBe("KEY=secret");
+    const secretId = scan.find((file) => file.name === ".env")!._id;
+
+    let cursor: string | null = null;
+    let parts = 0;
+    do {
+      await expect(bob.query(api.files.getFilesPart, { projectId, cursor })).rejects.toThrow();
+      await expect(t.query(api.files.getFilesPart, { projectId, cursor })).rejects.toThrow();
+      await expect(t.query(api.files.getBuildFilesPart, { ...key, internalKey: "wrong", cursor })).rejects.toThrow();
+      await expect(t.query(api.system.getProjectFilesPart, { ...key, internalKey: "wrong", cursor })).rejects.toThrow();
+      const part: FunctionReturnType<typeof api.files.getBuildFilesPart> = await t.query(api.files.getBuildFilesPart, { ...key, cursor });
+      expect(part.texts.some(({ fileId }) => fileId === secretId)).toBe(false);
+      cursor = part.next;
+      parts++;
+    } while (cursor !== null);
+    expect(parts).toBeGreaterThan(3);
+  }, 30_000);
+
+  describe("a project too large for one query, on its way to GitHub or a host", () => {
+    const send = (t: T, projectId: Id<"projects">, afterPart: (read: number) => Promise<unknown> = async () => {}, withFolderRepo?: boolean) => {
+      let read = 0;
+      const args = { internalKey: INTERNAL_KEY, projectId, withFolderRepo };
+      return readFilesAtOneMoment(
+        () => t.query(api.files.getTransferFiles, args),
+        async (cursor) => {
+          const part = await t.query(api.files.getTransferFilesPart, { ...args, cursor });
+          await afterPart(++read);
+          return part;
+        },
+      );
+    };
+    const large = async () => {
+      const { t, alice } = setup();
+      const ids = await seedProject(t, alice);
+      return { t, alice, ...ids, text: await addLargeText(t, ids.projectId) };
+    };
+
+    test("is whole, without secrets and the second repository's files", async () => {
+      const { t, alice, projectId, srcId, text } = await large();
+      const add = (name: string, parentId?: Id<"files">) => alice.mutation(api.files.createFile, { projectId, name, parentId, content: `in ${name}` });
+      const secretId = await add(".env");
+      const folderId = await t.run((ctx) => ctx.db.insert("files", { projectId, name: "api", type: "folder", updatedAt: 0 }));
+      const otherId = await add("server.ts", folderId);
+      await t.run((ctx) => ctx.db.patch("projects", projectId, {
+        folderRepo: { folderId, path: "api", ready: true, sync: { repo: "octocat/api", branch: "main", lastSyncedSha: "a0", lastSyncedAt: 1 } },
+      }));
+      await expect(t.query(api.files.getTransferFiles, { internalKey: INTERNAL_KEY, projectId })).rejects.toThrow("LIMIT_EXCEEDED");
+
+      const files = await send(t, projectId);
+      const big = files.filter(({ name }) => name.startsWith("big"));
+      expect(big).toHaveLength(20);
+      expect(big.every(({ name, content }) => content === `${name.slice(3, 5)}${text}`)).toBe(true);
+      expect(files.map(({ name }) => name).filter((name) => !name.startsWith("big")).sort()).toEqual(["legacy.ts", "moved.ts", "src"]);
+      expect(files.find(({ name }) => name === "moved.ts")).toMatchObject({ parentId: srcId, content: "// moved" });
+      const published = (await send(t, projectId, undefined, true)).map(({ name }) => name);
+      expect(published).toEqual(expect.arrayContaining(["api", "server.ts"]));
+      expect(published).not.toContain(".env");
+
+      let cursor: string | null = null;
+      do {
+        await expect(t.query(api.files.getTransferFilesPart, { internalKey: "wrong", projectId, cursor })).rejects.toThrow();
+        const part: FunctionReturnType<typeof api.files.getTransferFilesPart> =
+          await t.query(api.files.getTransferFilesPart, { internalKey: INTERNAL_KEY, projectId, cursor });
+        expect(part.texts.filter(({ fileId }) => fileId === secretId || fileId === otherId)).toEqual([]);
+        cursor = part.next;
+      } while (cursor !== null);
+    }, 30_000);
+
+    test("is read again when files change between two parts", async () => {
+      const { t, alice, projectId, movedId, legacyId } = await large();
+      // After the first part, which already has moved.ts's text.
+      const files = await send(t, projectId, async (read) => {
+        if (read !== 1) return;
+        await alice.mutation(api.files.updateFile, { id: movedId, content: "// v2" });
+        await alice.mutation(api.files.deleteFile, { id: legacyId });
+        await alice.mutation(api.files.createFile, { projectId, name: "new.ts", content: "// new" });
+      });
+      const small = files.filter(({ name }) => name.endsWith(".ts")).map(({ name, content }) => [name, content]);
+      expect(small.sort()).toEqual([["moved.ts", "// v2"], ["new.ts", "// new"]]);
+    }, 30_000);
+
+    test("is refused while files keep changing", async () => {
+      const { t, alice, projectId, movedId } = await large();
+      await expect(send(t, projectId, (read) => alice.mutation(api.files.updateFile, { id: movedId, content: `// v${read}` })))
+        .rejects.toMatchObject({ data: { code: "CONFLICT" } });
+    }, 30_000);
   });
 });

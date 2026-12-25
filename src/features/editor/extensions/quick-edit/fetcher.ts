@@ -4,8 +4,10 @@ import { toast } from "sonner";
 
 import { PROVIDER_KEY_ERROR_CODE } from "@/features/ai-providers/registry";
 import { AI_PROVIDERS_SETTINGS_URL } from "@/features/settings/nav";
+import { QUICK_EDIT_TIMEOUT_MS } from "@/lib/request-timeouts";
 
 const editRequestSchema = z.object({
+  fileName: z.string(),
   selectedCode: z.string(),
   fullCode: z.string(),
   instruction: z.string(),
@@ -29,7 +31,7 @@ export const fetcher = async (
       .post("/api/quick-edit", {
         json: validatedPayload,
         signal,
-        timeout: 30_000,
+        timeout: QUICK_EDIT_TIMEOUT_MS,
         retry: 0,
       })
       .json<EditResponse>();

@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_INSTALL_COMMAND, MAX_LIVE_SANDBOXES, atLiveSandboxCap, killProjectPreviews } from "./project-sandbox";
+import { DEFAULT_INSTALL_COMMAND, MAX_LIVE_SANDBOXES, atLiveSandboxCap, killProjectPreviews, removeProjectFiles } from "./project-sandbox";
 import { createProviderCooldown, createWithFailover } from "./provider/failover";
 import { FALLBACK_LIST_TIMEOUT_MS, listAll } from "./provider/fanout";
 import { selectProviders } from "./provider/select";
@@ -133,7 +133,7 @@ describe("previews across providers", () => {
 
 describe("an E2B boot while a fallback provider's list fails", () => {
   const fallback = "test-fallback" as ProviderId;
-  const config = { primary: "e2b" as const, fallbacks: [fallback], configured: { e2b: true, ...Object.fromEntries([[fallback, true]]) } };
+  const config = { primary: "e2b" as const, fallbacks: [fallback], configured: { e2b: true, [fallback]: true } as Record<ProviderId, boolean> };
   const listed = (id: string): ListedSandbox => ({ id, metadata: {}, endAt: new Date(0) });
   const sandbox = { id: "new", provider: "e2b" } as Sandbox;
   const fakeProvider = (id: ProviderId, list: SandboxProvider["list"]) =>
@@ -154,7 +154,7 @@ describe("an E2B boot while a fallback provider's list fails", () => {
     const e2b = fakeProvider("e2b", async () => [listed("a1")]);
     const failing = fakeProvider(fallback, failingList);
     const providers = [e2b, failing];
-    const health = { primary: "e2b" as ProviderId, cooldown: createProviderCooldown() };
+    const health = { primary: "e2b" as ProviderId, fallbacks: [fallback], cooldown: createProviderCooldown() };
 
     expect(await settled(killProjectPreviews(providers, "u1", "p1", health))).toEqual(["e2b:a1"]);
     expect(e2b.kill).toHaveBeenCalledWith("a1");
@@ -174,7 +174,7 @@ describe("an E2B boot while a fallback provider's list fails", () => {
     const e2b = fakeProvider("e2b", async () => [listed("a1")]);
     const failing = fakeProvider(fallback, async () => [listed("x1")]);
     vi.mocked(failing.kill).mockImplementation(failingKill);
-    const health = { primary: "e2b" as ProviderId, cooldown: createProviderCooldown() };
+    const health = { primary: "e2b" as ProviderId, fallbacks: [fallback], cooldown: createProviderCooldown() };
 
     expect(await settled(killProjectPreviews([e2b, failing], "u1", "p1", health))).toEqual(["e2b:a1"]);
     expect(failing.kill).toHaveBeenCalledWith("x1", { requestTimeoutMs: FALLBACK_LIST_TIMEOUT_MS });
@@ -186,7 +186,33 @@ describe("an E2B boot while a fallback provider's list fails", () => {
     const error = new Error("e2b delete failed");
     const e2b = fakeProvider("e2b", async () => [listed("a1")]);
     vi.mocked(e2b.kill).mockRejectedValue(error);
-    const health = { primary: "e2b" as ProviderId, cooldown: createProviderCooldown() };
+    const health = { primary: "e2b" as ProviderId, fallbacks: [fallback], cooldown: createProviderCooldown() };
     await expect(killProjectPreviews([e2b, fakeProvider(fallback, async () => [])], "u1", "p1", health)).rejects.toBe(error);
+  });
+});
+
+describe("removeProjectFiles", () => {
+  /** The seam's two calls against the local disk and shell. */
+  const local = {
+    writeFiles: async (files: { path: string; data: string }[]) =>
+      files.forEach(({ path, data }) => writeFileSync(path, data)),
+    run: async (command: string, opts: { cwd: string; envs: Record<string, string> }) => {
+      execFileSync("sh", ["-c", command], { cwd: opts.cwd, env: { ...process.env, ...opts.envs } });
+      return { exitCode: 0, stdout: "", stderr: "" };
+    },
+  } as unknown as Sandbox;
+
+  it("removes exactly the named files and the folders they emptied", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "remove-"));
+    for (const folder of ["a/b", "keep/sub", "folder"]) mkdirSync(join(dir, folder), { recursive: true });
+    const odd = "it's $(touch pwned) *.ts";
+    for (const path of ["a/b/c.ts", "keep/gone.ts", "keep/stays.ts", "folder/inside.ts", "-rf", odd]) {
+      writeFileSync(join(dir, path), "x");
+    }
+
+    await removeProjectFiles(local, ["a/b/c.ts", "keep/gone.ts", "-rf", odd, "folder", "never/was.ts"], dir);
+
+    for (const path of ["a", "keep/gone.ts", "-rf", odd, "pwned"]) expect(existsSync(join(dir, path))).toBe(false);
+    for (const path of ["keep/stays.ts", "keep/sub", "folder/inside.ts"]) expect(existsSync(join(dir, path))).toBe(true);
   });
 });

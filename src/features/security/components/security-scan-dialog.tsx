@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ShieldAlertIcon } from "lucide-react";
 
@@ -30,6 +30,7 @@ export const SecurityScanDialog = ({ pending, onDismiss }: SecurityScanDialogPro
   const queueChatMessage = useQueueChatMessage();
   const [acknowledged, setAcknowledged] = useState(false);
   const checkboxId = useId();
+  const opener = useRef<HTMLElement | null>(null);
 
   const close = () => {
     setAcknowledged(false);
@@ -54,16 +55,27 @@ export const SecurityScanDialog = ({ pending, onDismiss }: SecurityScanDialogPro
 
   return (
     <Dialog open={pending !== null} onOpenChange={(open) => !open && close()}>
-      <DialogContent className="sm:max-w-lg max-h-[85vh] flex flex-col">
+      <DialogContent
+        className="sm:max-w-lg max-h-[85vh] flex flex-col"
+        // Opened without a DialogTrigger, so the dialog doesn't know where focus came from.
+        onOpenAutoFocus={() => {
+          opener.current = document.activeElement as HTMLElement | null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!opener.current?.isConnected) return;
+          event.preventDefault();
+          opener.current.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ShieldAlertIcon className="size-4 text-destructive" />
-            {pending?.failed ? "Security check didn't run" : "Possible security issues found"}
+            {pending?.title ?? (pending?.failed ? "Security check didn't run" : "Possible security issues found")}
           </DialogTitle>
           <DialogDescription>
-            {pending?.failed
+            {pending?.description ?? (pending?.failed
               ? "We couldn't check this project for exposed keys. You can try again later or continue without the check."
-              : "This code may expose keys or data to anyone who gets a copy. Fix these before sharing it."}
+              : "This code may expose keys or data to anyone who gets a copy. Fix these before sharing it.")}
           </DialogDescription>
         </DialogHeader>
 

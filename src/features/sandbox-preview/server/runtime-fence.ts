@@ -1,10 +1,13 @@
 import { convex } from "@/lib/convex-client";
+import { errorLabel } from "@/lib/convex-error";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { getOwnedConnection, killConnected, KILL_TIMEOUT_MS, openConnection } from "./connected-accounts";
 import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull, toPublicSandboxId } from "./provider/ids";
+import { BLAXEL_MAX_SESSION_MS, isProviderConfigured } from "./provider/config";
 import { getProvider } from "./provider/registry";
-import type { Sandbox } from "./provider/types";
+import type { AccountRef, Sandbox } from "./provider/types";
 
 const KILL_CONCURRENCY = 5;
 
@@ -42,18 +45,60 @@ export async function admitSecretRuntime(args: {
   const handleId = await convex.mutation(api.runtimeHandles.registerRuntime, {
     internalKey,
     ...rest,
-    sandboxId: toPublicSandboxId(sandbox.provider, sandbox.id),
+    sandboxId: toPublicSandboxId(sandbox),
   });
   const admission = await convex.mutation(api.runtimeHandles.admitRuntime, { internalKey, handleId });
   if (admission !== "admitted") throw new RuntimeAdmissionError(admission);
 }
 
-/** Kills one sandbox by public id. A sandbox already gone counts as killed. */
-const killSandbox = async (publicId: string) => {
+/** A Blaxel sandbox's maximum life, plus a margin for clock skew and a late delete. */
+const BLAXEL_EXPIRED_MS = BLAXEL_MAX_SESSION_MS + 5 * 60_000;
+
+/**
+ * Kills one sandbox by public id. A sandbox already gone counts as killed, and so does a
+ * Blaxel one of ours past its maximum life once the keys are removed: no kill can reach it
+ * then, and its handle would block the project's secret previews for good. `killConnected`
+ * has the like for a user's account. Any other id that can't be read or opened throws,
+ * since what it names may still be running.
+ */
+const killSandbox = async (internalKey: string, publicId: string, registeredAt: number) => {
   const parsed = parsePublicSandboxIdOrNull(publicId);
-  // Registered from a live sandbox's own id, so a malformed one never booted.
-  if (parsed) await getProvider(parsed.provider).kill(parsed.nativeId);
+  if (!parsed) throw new Error("Unreadable sandbox id");
+  const { provider, account, nativeId } = parsed;
+  if (account !== undefined) return killConnected(internalKey, { provider, account, nativeId }, registeredAt);
+  const unkeyed = provider === "blaxel" && !isProviderConfigured("blaxel");
+  // Registered after the create, so the sandbox is at least as old as its handle.
+  if (unkeyed && Date.now() - registeredAt > BLAXEL_EXPIRED_MS) return;
+  await getProvider(provider).kill(nativeId, { requestTimeoutMs: KILL_TIMEOUT_MS });
 };
+
+/**
+ * Has the sweep retry the kill of a sandbox on a user's account, where nothing else ends it
+ * early. The caller has checked whose account it is. Never throws; ours is left to expire.
+ */
+export async function retryKillLater(sandbox: AccountRef & { id: string }) {
+  const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
+  if (sandbox.account === undefined || !internalKey) return;
+  await convex.mutation(api.runtimeHandles.recordUnkilled, { internalKey, sandboxId: toPublicSandboxId(sandbox) }).catch((error: unknown) => {
+    console.error("[runtime-fence] could not record a failed kill", errorLabel(error));
+  });
+}
+
+/**
+ * Kills a sandbox on `userId`'s own connected account. False when it is gone, or the
+ * connection isn't theirs; a kill that fails throws, and the sweep retries it.
+ */
+export async function killOwnConnected(target: AccountRef & { account: string; nativeId: string }, userId: string) {
+  const connection = await getOwnedConnection(target, userId);
+  if (!connection) return false;
+  // Only from here on: recording a kill for someone else's id would stop their sandbox.
+  try {
+    return await (await openConnection(connection)).kill(target.nativeId, { requestTimeoutMs: KILL_TIMEOUT_MS });
+  } catch (error) {
+    await retryKillLater({ ...target, id: target.nativeId });
+    throw error;
+  }
+}
 
 /**
  * Kills the sandboxes of revoked handles (outdated by an env change, or whose
@@ -77,11 +122,13 @@ export async function killRevokedRuntimes(
   for (let i = 0; i < handles.length; i += KILL_CONCURRENCY) {
     outcomes.push(
       ...(await Promise.all(
-        handles.slice(i, i + KILL_CONCURRENCY).map(async ({ _id, sandboxId }) => {
-          const killed = await killSandbox(sandboxId).then(
+        handles.slice(i, i + KILL_CONCURRENCY).map(async ({ _id, _creationTime, sandboxId }) => {
+          const killed = await killSandbox(internalKey, sandboxId, _creationTime).then(
             () => true,
             (error: unknown) => {
-              console.error("[runtime-fence] could not kill a revoked runtime", sandboxId, error);
+              // On a user's account the text is E2B's own, which could echo their key.
+              const isOnConnection = parsePublicSandboxIdOrNull(sandboxId)?.account !== undefined;
+              console.error("[runtime-fence] could not kill a revoked runtime", sandboxId, isOnConnection ? errorLabel(error) : error);
               return false;
             },
           );

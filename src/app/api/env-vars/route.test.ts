@@ -17,6 +17,7 @@ vi.mock("@/features/integrations/server/crypto", () => ({
 }));
 
 import { resetRateLimits } from "@/lib/rate-limit";
+import { appError } from "../../../../convex/errors";
 import { DELETE, POST } from "./route";
 
 const call = (handler: typeof POST, body: unknown) =>
@@ -44,7 +45,7 @@ describe.each([
     expect(res.status).toBe(200);
     expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ internalKey: "internal", projectId: "proj_1", ownerId: "user_1", key: "API_KEY" });
     expect(mocks.query).toHaveBeenLastCalledWith(expect.anything(), { internalKey: "internal", projectId: "proj_1", sandboxId: undefined });
-    expect(mocks.kill).toHaveBeenCalledWith("sbx_running");
+    expect(mocks.kill).toHaveBeenCalledWith("sbx_running", { requestTimeoutMs: 15_000 });
     expect(mocks.mutation).toHaveBeenLastCalledWith(expect.anything(), { internalKey: "internal", handleId: "handle_1", killed: true });
   });
 
@@ -75,5 +76,26 @@ describe("DELETE /api/env-vars", () => {
 
     expect(res.status).toBe(400);
     expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+});
+
+describe("DELETE /api/env-vars, repeated", () => {
+  const body = { projectId: "proj_1", key: "API_KEY" };
+
+  it("succeeds for a key that is already gone, and still kills old previews", async () => {
+    mocks.mutation.mockRejectedValueOnce(appError("NOT_FOUND", "Environment variable not found"));
+
+    const res = await call(DELETE, body);
+
+    expect(res.status).toBe(200);
+    expect(mocks.kill).toHaveBeenCalledWith("sbx_running", { requestTimeoutMs: 15_000 });
+  });
+
+  it("still fails on any other error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.mutation.mockRejectedValueOnce(new Error("Convex down"));
+
+    expect((await call(DELETE, body)).status).toBe(500);
+    expect(mocks.kill).not.toHaveBeenCalled();
   });
 });

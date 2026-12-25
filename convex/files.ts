@@ -1,7 +1,7 @@
 import { buildPathIndex, lockedPathMessage } from "../src/features/conversations/agent-steps";
 import { compilePathGlob, compileSearch, MAX_SEARCH_RESULTS, SEARCH_BYTE_BUDGET, REGEX_SEARCH_BYTE_BUDGET, MAX_SEARCH_CONTENT_LOOKUPS, SEARCH_TRUNCATED } from "../src/features/conversations/file-search";
 import { validateInternalKey } from "./internalKey";
-import { v } from "convex/values";
+import { getConvexSize, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import {
@@ -14,20 +14,20 @@ import {
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
 import {
+  filesPart,
+  filesPartValidator,
   insertFileContent,
   readFileContent,
+  transferFileValidator,
   withContents,
   withoutContent,
   writeFileContent,
 } from "./fileContents";
-import {
-  CASCADE_BATCH_SIZE,
-  releaseStorageIfUnreferenced,
-} from "./projectCascade";
-import { getOwnedProject } from "./projects";
+import { readBatch, releaseStorageIfUnreferenced } from "./projectCascade";
+import { getOwnedProject, touchProject } from "./projects";
 import { isSecretPath, withoutSecretFiles } from "./secretFiles";
 import schema from "./schema";
-import { transferableTree } from "./projectTransfer";
+import { isPrivatePath, splitFolderRepo, transferableTree } from "./projectTransfer";
 import { recordPackageJsonReady } from "./activationEvents";
 import { Doc, Id } from "./_generated/dataModel";
 
@@ -151,10 +151,14 @@ export const findSibling = async (
  * inside one transaction's limits (#212). Root removal is the logical delete:
  * checkpoints exclude orphan descendants and restore reconciles their rows
  * before recreating the tree with new ids, safe from these queued batches.
+ * Returns the bytes of text it had to read to delete the file.
  */
-export const deleteFileTree = async (ctx: MutationCtx, file: Doc<"files">) => {
+export const deleteFileTree = async (
+  ctx: MutationCtx,
+  file: Doc<"files">,
+): Promise<number> => {
   // Any file can hold a row (updateFile doesn't check the type), so always look.
-  await writeFileContent(ctx, file, undefined);
+  const content = await writeFileContent(ctx, file, undefined);
   await ctx.db.delete("files", file._id);
 
   // Then its blob, unless another file or checkpoint still uses it
@@ -168,6 +172,7 @@ export const deleteFileTree = async (ctx: MutationCtx, file: Doc<"files">) => {
       parentId: file._id,
     });
   }
+  return content ? getConvexSize(content) : 0;
 };
 
 /** One batch of a deleted folder's children; reschedules itself until done. */
@@ -175,18 +180,15 @@ export const deleteFolderContents = internalMutation({
   args: { projectId: v.id("projects"), parentId: v.id("files") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const children = await ctx.db
+    const children = ctx.db
       .query("files")
       .withIndex("by_project_and_parent_and_name", (q) =>
         q.eq("projectId", args.projectId).eq("parentId", args.parentId)
-      )
-      .take(CASCADE_BATCH_SIZE);
+      );
+    // Each child's text is read to delete it, so it counts toward the batch.
+    const { more } = await readBatch(children, (child) => deleteFileTree(ctx, child));
 
-    for (const child of children) {
-      await deleteFileTree(ctx, child);
-    }
-
-    if (children.length === CASCADE_BATCH_SIZE) {
+    if (more) {
       await ctx.scheduler.runAfter(0, internal.files.deleteFolderContents, args);
     }
     return null;
@@ -207,35 +209,59 @@ export const getFiles = query({
   },
 });
 
-const transferFileValidator = v.object({
-  ...schema.tables.files.validator.fields,
-  _id: v.id("files"),
-  _creationTime: v.number(),
-  storageUrl: v.union(v.string(), v.null()),
-});
+/** Sent nowhere until the owner decides: its files could be anywhere in the project. */
+export const FOLDER_REPO_GONE =
+  "The folder of your second repository is gone. Restore a checkpoint that has it, or remove the second repository in Source control.";
 
-/** Content and binary URLs for transfers, after the server file gate. */
-async function transferFiles(ctx: QueryCtx, projectId: Id<"projects">, forBuild = false, allowPartial = false) {
-  const files = await ctx.db.query("files")
+/** The files a transfer may have, after the server file gate. */
+async function filesToTransfer(ctx: QueryCtx, projectId: Id<"projects">, forBuild = false, allowPartial = false, without?: Doc<"projects">["folderRepo"]) {
+  const all = await ctx.db.query("files")
     .withIndex("by_project", q => q.eq("projectId", projectId))
     .take(MAX_PROJECT_FILES + (allowPartial ? 0 : 1));
-  if (files.length > MAX_PROJECT_FILES) throw appError("LIMIT_EXCEEDED", `Too many files and folders to export (maximum ${MAX_PROJECT_FILES}). Remove generated or unused files, or split this project before retrying.`);
+  if (all.length > MAX_PROJECT_FILES) throw appError("LIMIT_EXCEEDED", `Too many files and folders to export (maximum ${MAX_PROJECT_FILES}). Remove generated or unused files, or split this project before retrying.`);
+  const files = without ? splitFolderRepo(all, without)?.outside : all;
+  if (!files) throw appError("CONFLICT", FOLDER_REPO_GONE);
   // Only file basenames are secret-policy inputs; empty paths leave folders intact.
-  const selected = forBuild
+  return forBuild
     ? withoutSecretFiles(files.map(file => ({ file, path: file.type === "file" ? file.name : "" }))).map(({ file }) => file)
     : transferableTree(files);
+}
+
+/** Content and binary URLs for transfers. */
+async function transferFiles(ctx: QueryCtx, projectId: Id<"projects">, ...gate: [forBuild?: boolean, allowPartial?: boolean, without?: Doc<"projects">["folderRepo"]]) {
+  const selected = await filesToTransfer(ctx, projectId, ...gate);
   return await Promise.all((await withContents(ctx, projectId, selected)).map(async file => ({
     ...file, storageUrl: file.storageId ? await ctx.storage.getUrl(file.storageId) : null,
   })));
 }
 
-/** Server exports use this gate; raw project reads are for credential scanning. */
+/**
+ * Server exports use this gate; raw project reads are for credential scanning.
+ * The files of a second repository are left out, so they never reach the
+ * project's own one, unless the caller doesn't write to GitHub and asks for them.
+ */
 export const getTransferFiles = query({
-  args: { internalKey: v.string(), projectId: v.id("projects") },
+  args: { internalKey: v.string(), projectId: v.id("projects"), withFolderRepo: v.optional(v.boolean()) },
   returns: v.array(transferFileValidator),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
-    return await transferFiles(ctx, args.projectId);
+    const project = args.withFolderRepo ? null : await ctx.db.get("projects", args.projectId);
+    return await transferFiles(ctx, args.projectId, false, false, project?.folderRepo);
+  },
+});
+
+/** `getTransferFiles` in parts, for a project with too much text for one query. The same files are left out of each part. */
+export const getTransferFilesPart = query({
+  args: {
+    internalKey: v.string(), projectId: v.id("projects"), withFolderRepo: v.optional(v.boolean()),
+    cursor: v.union(v.string(), v.null()),
+  },
+  returns: filesPartValidator,
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    const project = args.withFolderRepo ? null : await ctx.db.get("projects", args.projectId);
+    const files = await filesToTransfer(ctx, args.projectId, false, false, project?.folderRepo);
+    return await filesPart(ctx, args.projectId, files, args.cursor);
   },
 });
 
@@ -246,6 +272,16 @@ export const getBuildFiles = query({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     return await transferFiles(ctx, args.projectId, true);
+  },
+});
+
+/** `getBuildFiles` in parts, for a project with too much text for one query. */
+export const getBuildFilesPart = query({
+  args: { internalKey: v.string(), projectId: v.id("projects"), cursor: v.union(v.string(), v.null()) },
+  returns: filesPartValidator,
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    return await filesPart(ctx, args.projectId, await filesToTransfer(ctx, args.projectId, true), args.cursor);
   },
 });
 
@@ -263,6 +299,17 @@ export const getFilesWithUrls = query({
   },
 });
 
+/** `getFilesWithUrls` in parts, for a project with too much text for one query. Used for: Download ZIP */
+export const getFilesPart = query({
+  args: { projectId: v.id("projects"), cursor: v.union(v.string(), v.null()) },
+  returns: filesPartValidator,
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, args.projectId, identity.subject);
+    return await filesPart(ctx, args.projectId, await filesToTransfer(ctx, args.projectId, false, true), args.cursor);
+  },
+});
+
 export const getFile = query({
   args: { id: v.id("files") },
   handler: async (ctx, args) => {
@@ -273,6 +320,34 @@ export const getFile = query({
     await getOwnedProject(ctx, file.projectId, identity.subject);
 
     return { ...file, content: await readFileContent(ctx, file) };
+  },
+});
+
+const filePathOf = async (ctx: QueryCtx, file: Doc<"files">) => {
+  const parts = [file.name];
+  let parentId = file.parentId;
+  while (parentId) {
+    const parent = await ctx.db.get("files", parentId);
+    if (!parent || parent.projectId !== file.projectId) break;
+    parts.unshift(parent.name);
+    parentId = parent.parentId;
+  }
+  return parts.join("/");
+};
+
+/** Download URL for one stored file the owner is viewing. Null when there is none. */
+export const getFileStorageUrl = query({
+  args: { id: v.id("files") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const file = await ctx.db.get("files", args.id);
+    if (!file) return null;
+    await getOwnedProject(ctx, file.projectId, identity.subject);
+    if (!file.storageId) return null;
+    // Same private-path gate as the transfer URLs.
+    if (isPrivatePath(await filePathOf(ctx, file), file.type)) return null;
+    return await ctx.storage.getUrl(file.storageId);
   },
 });
 
@@ -352,7 +427,7 @@ export const createFile = mutation({
   returns: v.id("files"),
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    await getOwnedProject(ctx, args.projectId, identity.subject);
+    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
 
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -371,10 +446,7 @@ export const createFile = mutation({
     });
     await insertFileContent(ctx, fileId, args.projectId, args.content);
     await recordPackageJsonReady(ctx, args);
-
-    await ctx.db.patch("projects", args.projectId, {
-      updatedAt: now,
-    });
+    await touchProject(ctx, project);
 
     return fileId;
   },
@@ -388,7 +460,7 @@ export const createFolder = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    await getOwnedProject(ctx, args.projectId, identity.subject);
+    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
 
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -406,9 +478,7 @@ export const createFolder = mutation({
       updatedAt: now,
     });
 
-    await ctx.db.patch("projects", args.projectId, {
-      updatedAt: now,
-    });
+    await touchProject(ctx, project);
   },
 });
 
@@ -419,7 +489,7 @@ export const renameFile = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    const { file } = await getOwnedFile(ctx, args.id, identity.subject);
+    const { file, project } = await getOwnedFile(ctx, args.id, identity.subject);
 
     // Check if a file with the new name already exists in the same parent folder
     if (await findSibling(ctx, { ...file, name: args.newName }, args.id)) {
@@ -437,9 +507,7 @@ export const renameFile = mutation({
       updatedAt: now,
     });
 
-    await ctx.db.patch("projects", file.projectId, {
-      updatedAt: now,
-    });
+    await touchProject(ctx, project);
   }
 });
 
@@ -449,13 +517,11 @@ export const deleteFile = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    const { file } = await getOwnedFile(ctx, args.id, identity.subject);
+    const { file, project } = await getOwnedFile(ctx, args.id, identity.subject);
 
     await deleteFileTree(ctx, file);
 
-    await ctx.db.patch("projects", file.projectId, {
-      updatedAt: Date.now(),
-    });
+    await touchProject(ctx, project);
   }
 });
 
@@ -468,7 +534,7 @@ export const updateFile = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    const { file } = await getOwnedFile(ctx, args.id, identity.subject);
+    const { file, project } = await getOwnedFile(ctx, args.id, identity.subject);
 
     if (args.expectedContent !== undefined && (
       file.type !== "file" || file.storageId ||
@@ -479,10 +545,7 @@ export const updateFile = mutation({
 
     // Doesn't touch the `files` doc, so file lists don't re-run on every autosave.
     await writeFileContent(ctx, file, args.content);
-
-    await ctx.db.patch("projects", file.projectId, {
-      updatedAt: Date.now(),
-    });
+    await touchProject(ctx, project);
     return null;
   },
 });

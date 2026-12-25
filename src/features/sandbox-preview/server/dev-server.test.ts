@@ -184,7 +184,9 @@ describe("fallbackDevStart (#774)", () => {
   it.each([
     [{ dependencies: { vite: "7" } }, undefined, "npm run dev -- --host 0.0.0.0", 5173],
     [{ dependencies: { next: "16" } }, undefined, "npm run dev -- -H 0.0.0.0", 3000],
-    [{ scripts: { dev: "next dev" } }, "npm run dev -- --host 0.0.0.0", "npm run dev -- -H 0.0.0.0", 3000],
+    [{ scripts: { dev: "next dev" } }, undefined, "npm run dev -- -H 0.0.0.0", 3000],
+    // A saved start command runs as it is.
+    [{ dependencies: { next: "16" } }, "node server.js", "node server.js", 3000],
   ])("starts %j like the boot and waits on the framework's port", (pkg, devCommand, command, readyPort) => {
     const files = [{ path: "package.json", content: JSON.stringify(pkg) }];
     expect(fallbackDevStart(files, devCommand, "/home/user/app")).toEqual({

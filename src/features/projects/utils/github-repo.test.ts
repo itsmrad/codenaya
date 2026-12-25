@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { githubRepoUrl, parseGithubRepo } from "./github-repo";
+import { githubRepoUrl, importBranchToSend, parseGithubBranch, parseGithubRepo } from "./github-repo";
 
 describe("parseGithubRepo", () => {
   it.each([
@@ -30,6 +30,15 @@ describe("parseGithubRepo", () => {
     ["HTTPS://WWW.GITHUB.COM/acme/widgets", "acme/widgets"],
     ["ssh://git@GitHub.com/acme/widgets.git", "acme/widgets"],
     ["ssh://git@WWW.GITHUB.COM/acme/widgets.git", "acme/widgets"],
+    ["github.com/acme/widgets", "acme/widgets"],
+    ["  www.github.com/acme/widgets  ", "acme/widgets"],
+    ["GitHub.com/Acme/Widgets", "Acme/Widgets"],
+    ["WWW.GITHUB.COM/acme/widgets", "acme/widgets"],
+    ["github.com/acme/widgets/", "acme/widgets"],
+    ["github.com/acme/widgets.git", "acme/widgets"],
+    ["github.com/vercel/next.js/tree/canary/packages/next", "vercel/next.js"],
+    ["github.com/acme/widgets?tab=readme-ov-file", "acme/widgets"],
+    ["github.com/acme/widgets#readme", "acme/widgets"],
   ])("normalises %j to %j", (input, slug) => {
     expect(parseGithubRepo(input)).toBe(slug);
   });
@@ -58,6 +67,20 @@ describe("parseGithubRepo", () => {
     "https://gitlab.com/octocat/repo",
     "https://evil.com/?x=https://github.com/octocat/repo",
     "https://github.com.evil.com/octocat/repo",
+    "github.com",
+    "github.com/",
+    "github.com/octocat",
+    "github.com/octocat/",
+    "www.github.com/octocat",
+    "github.com/octocat/..",
+    "github.com//octocat/repo",
+    "gitlab.com/octocat/repo",
+    "gist.github.com/octocat/repo",
+    "github.com.evil.com/octocat/repo",
+    "www.github.com.evil.com/octocat/repo",
+    "evilgithub.com/octocat/repo",
+    "github.com@evil.com/octocat/repo",
+    "evil.com/github.com/octocat/repo",
     `${"a".repeat(40)}/repo`,
     `octocat/${"r".repeat(101)}`,
   ])("rejects %j", (input) => {
@@ -66,5 +89,49 @@ describe("parseGithubRepo", () => {
 
   it("round-trips through githubRepoUrl", () => {
     expect(parseGithubRepo(githubRepoUrl("octocat/Hello-World"))).toBe("octocat/Hello-World");
+  });
+});
+
+describe("parseGithubBranch", () => {
+  it.each(["main", "feat/pick-import", "release-1.2", "  canary  "])("accepts %j", (input) => {
+    expect(parseGithubBranch(input)).toBe(input.trim());
+  });
+
+  it.each([
+    "",
+    "@",
+    "/main",
+    "main/",
+    "main.",
+    "feat//x",
+    "feat/../x",
+    "feat@{1}",
+    "feat\\x",
+    "feat x",
+    "feat~1",
+    "feat^1",
+    "feat:x",
+    "feat?x",
+    "feat*x",
+    "feat[x",
+    ".hidden",
+    "feat/.hidden",
+    "feat.lock",
+    "feat/x.lock",
+    `${"a".repeat(256)}`,
+  ])("rejects %j", (input) => {
+    expect(parseGithubBranch(input)).toBeNull();
+  });
+});
+
+describe("importBranchToSend", () => {
+  it("sends nothing while the default branch stays chosen", () => {
+    expect(importBranchToSend(undefined, undefined)).toBeUndefined();
+    expect(importBranchToSend("main", "main")).toBeUndefined();
+  });
+
+  it("sends a chosen branch that is not the default", () => {
+    expect(importBranchToSend("dev", "main")).toBe("dev");
+    expect(importBranchToSend("feat/x", undefined)).toBe("feat/x");
   });
 });

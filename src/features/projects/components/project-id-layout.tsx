@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { Allotment } from "allotment";
 
 import { useIsCompact } from "@/hooks/use-mobile";
-import { cn } from "@/lib/utils";
 import { useProjectCommands } from "@/lib/command-palette";
 import { ConversationSidebar } from "@/features/conversations/components/conversation-sidebar";
 import { ProjectIntegrationsProvider } from "@/features/integrations/components/project-integrations-context";
 
+import { useMarkProjectSeen } from "../hooks/use-project-marks";
+import { usePaneShare } from "../hooks/use-pane-share";
 import { useChatPanelStore } from "../store/use-chat-panel-store";
+import { loadIdeLayout, saveIdeLayout } from "../utils/ide-session";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 
@@ -18,7 +20,7 @@ import { Id } from "../../../../convex/_generated/dataModel";
 const MIN_SIDEBAR_WIDTH = 320;
 const MAX_SIDEBAR_WIDTH = 800;
 const DEFAULT_CONVERSATION_SIDEBAR_WIDTH = 400;
-const DEFAULT_MAIN_SIZE = 1000;
+const DEFAULT_MAIN_SIZE = 1040;
 
 export const ProjectIdLayout = ({
   children,
@@ -30,25 +32,28 @@ export const ProjectIdLayout = ({
   // Phones and tablets get a tabbed layout instead: ProjectIdView renders the
   // chat as one of its full-size tabs, so the side-by-side panes are skipped.
   const isCompact = useIsCompact();
+  useMarkProjectSeen(projectId);
   const { isHidden: isChatHidden, setHidden: setChatHidden } = useChatPanelStore();
   useProjectCommands({
     "toggle-chat": isCompact ? null : () => setChatHidden(!useChatPanelStore.getState().isHidden),
   });
-  // Every project opens with the chat showing.
-  useEffect(() => () => setChatHidden(false), [setChatHidden]);
+  // A project opens with the chat showing, unless the user closed it in this one.
+  // Before the first paint, so a closed panel doesn't flash.
+  useLayoutEffect(() => {
+    setChatHidden(loadIdeLayout(projectId).chatHidden ?? false);
+    return useChatPanelStore.subscribe(({ isHidden }) => saveIdeLayout(projectId, { chatHidden: isHidden }));
+  }, [projectId, setChatHidden]);
+  const chatPane = usePaneShare(projectId, "chatShare", [DEFAULT_CONVERSATION_SIDEBAR_WIDTH, DEFAULT_MAIN_SIZE]);
 
   return (
     <ProjectIntegrationsProvider projectId={projectId}>
       <div className="w-full h-dvh flex flex-col bg-background">
-        <div className="flex-1 p-2 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-h-0 flex overflow-hidden" onDoubleClick={chatPane.onDoubleClick}>
         {/* One tree at every width: swapping it for a plain div below the compact
             breakpoint remounted the project view, and its preview booted a new sandbox (#777). */}
         <Allotment
           className="flex-1"
-          defaultSizes={[
-            DEFAULT_CONVERSATION_SIDEBAR_WIDTH,
-            DEFAULT_MAIN_SIZE,
-          ]}
+          {...chatPane.panes}
           // Dragging the chat shut hides it like "Toggle chat panel" does.
           onVisibleChange={(index, visible) => {
             if (index === 0) setChatHidden(!visible);
@@ -61,15 +66,13 @@ export const ProjectIdLayout = ({
             maxSize={MAX_SIDEBAR_WIDTH}
             preferredSize={DEFAULT_CONVERSATION_SIDEBAR_WIDTH}
           >
-            <div className="h-full pr-1 box-border">
-              <div className="h-full rounded-xl bg-card border border-border/60 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_1px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] flex flex-col overflow-hidden relative">
-                {/* Compact widths show the chat as a tab inside ProjectIdView instead. */}
-                {!isCompact && <ConversationSidebar projectId={projectId} />}
-              </div>
+            <div data-chat-pane className="h-full bg-sidebar border-r flex flex-col overflow-hidden relative">
+              {/* Compact widths show the chat as a tab inside ProjectIdView instead. */}
+              {!isCompact && <ConversationSidebar projectId={projectId} />}
             </div>
           </Allotment.Pane>
           <Allotment.Pane>
-            <div className={cn("h-full box-border flex flex-col relative overflow-hidden", !isCompact && "pl-1")}>
+            <div className="h-full flex flex-col relative overflow-hidden">
               {children}
             </div>
           </Allotment.Pane>

@@ -2,7 +2,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import schema from "./schema";
 import { PREVIEW_IDLE_MS } from "../src/features/share/preview-policy";
 
@@ -95,6 +95,44 @@ describe("public preview reservations", () => {
     expect(await t.mutation(api.publicPreviews.update, { internalKey, token, lease: "first", heartbeat: true })).toBe(now + PREVIEW_IDLE_MS);
   });
 
+  test("a heartbeat writes only when it extends the deadline by a minute, or shortens it", async () => {
+    const { t, id } = await seed();
+    const start = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    const heartbeat = () => t.mutation(api.publicPreviews.update, { internalKey, token, lease: "first", heartbeat: true });
+    const stored = () => t.run(async ctx => (await ctx.db.get("projects", id))!.publicPreview!.until);
+    await t.mutation(api.publicPreviews.claim, args);
+
+    now.mockReturnValue(start + 59_999);
+    expect(await heartbeat()).toBe(start + PREVIEW_IDLE_MS);
+    expect(await stored()).toBe(start + PREVIEW_IDLE_MS);
+
+    now.mockReturnValue(start + 60_000);
+    expect(await heartbeat()).toBe(start + 60_000 + PREVIEW_IDLE_MS);
+    expect(await stored()).toBe(start + 60_000 + PREVIEW_IDLE_MS);
+
+    // A shorter keep-live choice applies at once, however small the change.
+    await t.run(ctx => ctx.db.patch("projects", id, { publicPreview: { lease: "first", revision: "v1", ready: true, until: start + 60_000 + PREVIEW_IDLE_MS + 1 } }));
+    expect(await heartbeat()).toBe(start + 60_000 + PREVIEW_IDLE_MS);
+    expect(await stored()).toBe(start + 60_000 + PREVIEW_IDLE_MS);
+  });
+
+  test.each([
+    { name: "that is the new deadline", heartbeatAt: 0, keepLiveAt: PREVIEW_IDLE_MS + 30_000 },
+    { name: "below the rolling deadline", heartbeatAt: 30_000, keepLiveAt: PREVIEW_IDLE_MS + 20_000 },
+  ])("a heartbeat always writes a later keep-live time $name", async ({ heartbeatAt, keepLiveAt }) => {
+    const { t, id } = await seed();
+    const start = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    await t.mutation(api.publicPreviews.claim, args);
+    await t.run(ctx => ctx.db.patch("projects", id, { shareKeepLiveUntil: start + keepLiveAt }));
+
+    now.mockReturnValue(start + heartbeatAt);
+    await t.mutation(api.publicPreviews.update, { internalKey, token, lease: "first", heartbeat: true });
+    const project = await t.run(ctx => ctx.db.get("projects", id));
+    expect(project!.publicPreview!.until).toBeGreaterThanOrEqual(start + keepLiveAt);
+  });
+
   test("missing, malformed, disabled and deleting links cannot boot, and internal key is enforced", async () => {
     const { t, id } = await seed();
     await expect(t.mutation(api.publicPreviews.claim, { ...args, internalKey: "wrong" })).rejects.toThrow();
@@ -160,6 +198,41 @@ test("replacing snapshots releases the old checkpoint; disabling retains the sha
   expect(await t.query(api.projects.getShared, { token })).toBeNull();
   expect(await owner.action(api.projects.createShareLink, { projectId: id })).toBe(token);
   expect(await t.query(api.projects.getShared, { token })).not.toBeNull();
+});
+
+test("a replaced snapshot frees only the blobs nothing else uses", async () => {
+  vi.useFakeTimers();
+  try {
+    const { t, id } = await seed();
+    const owner = t.withIdentity({ subject: "owner" });
+    const options = { projectId: id, mode: "snapshot" as const, minutes: 0 as const };
+    const { kept, dropped, droppedFile } = await t.run(async ctx => {
+      const kept = await ctx.storage.store(new Blob(["kept"]));
+      const dropped = await ctx.storage.store(new Blob(["dropped"]));
+      await ctx.db.insert("files", { projectId: id, name: "kept.png", type: "file", storageId: kept, updatedAt: 1 });
+      const droppedFile = await ctx.db.insert("files", { projectId: id, name: "dropped.png", type: "file", storageId: dropped, updatedAt: 1 });
+      return { kept, dropped, droppedFile };
+    });
+    await owner.mutation(api.projects.configureShare, options);
+    await t.run(ctx => ctx.db.delete("files", droppedFile));
+    await owner.mutation(api.projects.configureShare, { ...options, updateSnapshot: true });
+    // The visitor's site has the new version before the cleanup runs, and after it.
+    const paths = async () => (await t.query(api.publicPreviews.manifest, { internalKey, token }))!.files.map(file => [file.path, file.url !== null]);
+    expect(await paths()).toEqual([["kept.png", true]]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await paths()).toEqual([["kept.png", true]]);
+    expect(await t.run(ctx => ctx.db.system.get("_storage", kept))).not.toBeNull();
+    expect(await t.run(ctx => ctx.db.system.get("_storage", dropped))).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+test("the snapshot cleanup never touches a checkpoint that still exists", async () => {
+  const { t, id } = await seed();
+  await t.run(ctx => ctx.db.insert("files", { projectId: id, name: "index.html", type: "file", content: "site", updatedAt: 1 }));
+  await t.withIdentity({ subject: "owner" }).mutation(api.projects.configureShare, { projectId: id, mode: "snapshot", minutes: 0 });
+  const checkpointId = await t.run(async ctx => (await ctx.db.get("projects", id))!.shareCheckpointId!);
+  await t.mutation(internal.checkpoints.deleteCheckpointFiles, { checkpointId });
+  expect((await t.query(api.publicPreviews.manifest, { internalKey, token }))?.files).toHaveLength(1);
 });
 
 test("Generate/Update preserves the slug, snapshot and running lease for lifetime-only changes", async () => {

@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CopyIcon, PencilIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, CopyIcon, PencilIcon, Trash2Icon, XIcon } from "lucide-react";
 
 import {
   AlertDialog,
@@ -37,9 +37,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { cn } from "@/lib/utils";
+import { convexErrorMessage } from "@/lib/convex-error";
 
 import { Doc } from "../../../../convex/_generated/dataModel";
-import { useDuplicateProject, useRemoveProject, useRenameProject } from "../hooks/use-projects";
+import {
+  useArchiveProject,
+  useDuplicateProject,
+  useRemoveProject,
+  useRenameProject,
+  useUnarchiveProject,
+} from "../hooks/use-projects";
 import { PROJECT_NAME_MAX_LENGTH, validateProjectName } from "../utils/project-name";
 
 /**
@@ -64,9 +71,39 @@ export const ProjectActionsMenu = ({
 }) => {
   const router = useRouter();
   const duplicateProject = useDuplicateProject();
+  const archiveProject = useArchiveProject();
+  const unarchiveProject = useUnarchiveProject();
+  const archived = project.archivedAt !== undefined;
   // The menu returns focus to its trigger on close, which would blur (and so
   // submit) the rename input it just opened.
   const renaming = useRef(false);
+
+  const handleArchive = async () => {
+    try {
+      await archiveProject({ id: project._id });
+      toast.success(`Archived “${project.name}”`, {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            unarchiveProject({ id: project._id }).catch(() =>
+              toast.error(`Couldn't restore “${project.name}”`),
+            );
+          },
+        },
+      });
+    } catch (error) {
+      toast.error(convexErrorMessage(error, `Couldn't archive “${project.name}”`));
+    }
+  };
+
+  const handleUnarchive = async () => {
+    try {
+      await unarchiveProject({ id: project._id });
+      toast.success(`Restored “${project.name}”`);
+    } catch (error) {
+      toast.error(convexErrorMessage(error, `Couldn't restore “${project.name}”`));
+    }
+  };
 
   const handleDuplicate = async () => {
     const toastId = toast.loading("Duplicating…");
@@ -82,8 +119,11 @@ export const ProjectActionsMenu = ({
           },
         },
       });
-    } catch {
-      toast.error("Couldn't duplicate the project", { id: toastId, description: "Nothing was created. Try again." });
+    } catch (error) {
+      toast.error("Couldn't duplicate the project", {
+        id: toastId,
+        description: convexErrorMessage(error, "Nothing was created. Try again."),
+      });
     }
   };
 
@@ -102,7 +142,9 @@ export const ProjectActionsMenu = ({
           }
         }}
       >
-        <MenuHeader>Project</MenuHeader>
+        <MenuHeader>
+          <span className="truncate">{project.name}</span>
+        </MenuHeader>
         <div className="p-1">
           {children}
           {children && <DropdownMenuSeparator />}
@@ -120,6 +162,17 @@ export const ProjectActionsMenu = ({
             <CopyIcon />
             Duplicate
           </DropdownMenuItem>
+          {archived ? (
+            <DropdownMenuItem onSelect={handleUnarchive} className={MENU_ITEM}>
+              <ArchiveRestoreIcon />
+              Restore
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={handleArchive} className={MENU_ITEM}>
+              <ArchiveIcon />
+              Archive
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onSelect={onDelete} className={cn(MENU_ITEM, "focus:bg-destructive/10")}>
             <Trash2Icon />
@@ -156,14 +209,12 @@ export const DeleteProjectDialog = ({
   };
 
   return (
-    // The rename window's look: a `[ PROJECT ]` strip, a large title and a
+    // The rename window's look: a "Project" strip, a large title and a
     // tinted footer, with the destructive action in place of Save.
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className="gap-0 overflow-hidden rounded-lg p-0 sm:max-w-md">
-        <div className="flex h-10 items-center border-b border-border bg-muted/40 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          <span className="flex items-center gap-2.5">
-            <span aria-hidden className="h-3 w-0.5 bg-destructive" />[ Project ]
-          </span>
+        <div className="flex h-10 items-center border-b border-border bg-muted/40 px-4 text-xs text-muted-foreground">
+          Project
         </div>
         <AlertDialogHeader className="px-6 py-6 text-left sm:text-left">
           <AlertDialogTitle
@@ -178,7 +229,7 @@ export const DeleteProjectDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="items-center border-t border-border bg-muted/30 px-6 py-3.5 sm:justify-between">
-          <span className="hidden font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground sm:block">
+          <span className="hidden text-xs text-muted-foreground sm:block">
             Esc cancel
           </span>
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
@@ -213,6 +264,7 @@ export const RenameProjectDialog = ({
   const renameProject = useRenameProject();
   const [name, setName] = useState(project.name);
   const [touched, setTouched] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const trimmed = name.trim();
   const error = validateProjectName(trimmed);
   const showError = touched && error !== null;
@@ -231,11 +283,18 @@ export const RenameProjectDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="gap-0 overflow-hidden rounded-lg p-0 sm:max-w-md">
-        <div className="flex h-10 items-center justify-between border-b border-border bg-muted/40 pl-4 pr-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          <span className="flex items-center gap-2.5">
-            <span aria-hidden className="h-3 w-0.5 bg-brand" />[ Project ]
-          </span>
+      <DialogContent
+        showCloseButton={false}
+        className="gap-0 overflow-hidden rounded-lg p-0 sm:max-w-md"
+        // Not `autoFocus`: the menu this opens from takes the focus back while it closes.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          inputRef.current?.focus();
+          inputRef.current?.select();
+        }}
+      >
+        <div className="flex h-10 items-center justify-between border-b border-border bg-muted/40 pl-4 pr-1 text-xs text-muted-foreground">
+          <span>Project</span>
           <DialogClose className="grid size-8 place-items-center rounded-md transition-colors hover:bg-muted hover:text-foreground">
             <XIcon className="size-4" />
             <span className="sr-only">Close</span>
@@ -251,17 +310,16 @@ export const RenameProjectDialog = ({
                 Currently “{project.name}”.
               </DialogDescription>
             </DialogHeader>
-            <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+            <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
               <label htmlFor="rename-project">Project name</label>
               <span className={trimmed.length > PROJECT_NAME_MAX_LENGTH ? "text-destructive" : undefined}>
                 {trimmed.length} / {PROJECT_NAME_MAX_LENGTH}
               </span>
             </div>
             <Input
+              ref={inputRef}
               id="rename-project"
               value={name}
-              autoFocus
-              onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setName(e.target.value)}
               aria-invalid={showError}
               aria-describedby={showError ? "rename-project-error" : undefined}
@@ -274,7 +332,7 @@ export const RenameProjectDialog = ({
             )}
           </div>
           <DialogFooter className="items-center border-t border-border bg-muted/30 px-6 py-3.5 sm:justify-between">
-            <span className="hidden font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground sm:block">
+            <span className="hidden text-xs text-muted-foreground sm:block">
               ↵ Save · Esc cancel
             </span>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
@@ -284,7 +342,7 @@ export const RenameProjectDialog = ({
               <Button
                 type="submit"
                 disabled={showError}
-                className="sheen rounded-md bg-brand text-brand-foreground shadow-[inset_0_-4px_8px_rgb(0_0_0/0.12),0_1px_2px_rgb(232_130_79/0.4)] hover:bg-brand/90"
+                className="rounded-md"
               >
                 Save
               </Button>

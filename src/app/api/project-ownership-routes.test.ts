@@ -24,11 +24,12 @@ vi.mock("@clerk/nextjs/server", () => ({
   }),
 }));
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 vi.mock("@/inngest/client", () => ({
-  inngest: { send: mocks.inngestSend },
+  // The draft route imports the push job, which registers itself on load.
+  inngest: { send: mocks.inngestSend, createFunction: () => ({}) },
 }));
 vi.mock("e2b", () => ({
   Sandbox: { create: mocks.sandboxCreate, connect: mocks.sandboxConnect },
@@ -47,6 +48,14 @@ import { POST as messagesCancelPOST } from "./messages/cancel/route";
 import { POST as exportPOST } from "./github/export/route";
 import { POST as exportCancelPOST } from "./github/export/cancel/route";
 import { POST as exportResetPOST } from "./github/export/reset/route";
+import { POST as branchesPOST } from "./github/branches/route";
+import { POST as changesPOST } from "./github/changes/route";
+import { POST as fixChecksPOST } from "./github/checks/fix/route";
+import { POST as folderPOST } from "./github/folder/route";
+import { POST as commitsPOST } from "./github/commits/route";
+import { POST as pullRequestActionPOST } from "./github/pull-request/action/route";
+import { POST as pullRequestPOST } from "./github/pull-request/route";
+import { POST as draftPOST } from "./github/push/draft/route";
 import { POST as envVarsPOST } from "./env-vars/route";
 import { POST as connectPOST } from "./integrations/connect/route";
 import { POST as oauthStartPOST } from "./integrations/oauth/start/route";
@@ -94,6 +103,39 @@ const routes = [
   {
     name: "POST /api/github/export/reset",
     call: () => exportResetPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/push/draft",
+    call: () => draftPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/branches",
+    call: () => branchesPOST(request({ projectId: VICTIM_PROJECT, action: "create", name: "loot" })),
+  },
+  {
+    name: "POST /api/github/changes",
+    call: () => changesPOST(request({ projectId: VICTIM_PROJECT, discard: "index.html" })),
+  },
+  {
+    name: "POST /api/github/folder",
+    call: () => folderPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/commits",
+    call: () => commitsPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/checks/fix",
+    call: () => fixChecksPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/pull-request",
+    call: () => pullRequestPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/pull-request/action",
+    call: () =>
+      pullRequestActionPOST(request({ projectId: VICTIM_PROJECT, number: 1, action: { type: "comment", body: "Hi" } })),
   },
   {
     name: "POST /api/env-vars",

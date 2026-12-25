@@ -1,19 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const e2b = vi.hoisted(() => ({
-  create: vi.fn(), list: vi.fn(), connect: vi.fn(), kill: vi.fn(), deleteSnapshot: vi.fn(),
+  create: vi.fn(), list: vi.fn(), connect: vi.fn(), kill: vi.fn(), createSnapshot: vi.fn(), deleteSnapshot: vi.fn(),
 }));
-const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), verifyAndFix: vi.fn() }));
+const mocks = vi.hoisted(() => ({ seedSnapshot: vi.fn(), query: vi.fn(), mutation: vi.fn(), verifyAndFix: vi.fn() }));
 
 vi.mock("e2b", async (importOriginal) => ({
   ...(await importOriginal<typeof import("e2b")>()),
   Sandbox: e2b,
 }));
-vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
+vi.mock("@/lib/convex-client", () => ({
+  convex: {
+    query: async (...args: Parameters<typeof getFunctionName>) =>
+      getFunctionName(...args) === "agentTasks:getSeedSnapshot" ? mocks.seedSnapshot() : mocks.query(...args),
+    mutation: mocks.mutation,
+  },
+}));
 vi.mock("@/features/conversations/server/sandbox-repair", () => ({ verifyAndFix: mocks.verifyAndFix }));
 
 import { RateLimitError } from "e2b";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 
 import type { BuildError, VerifyAndFixOptions } from "./server/sandbox-repair";
 import { cleanupSwarmSandboxes, seedSwarmSnapshot, selfCheckStep, selfCheckWorker } from "./swarm-sandbox";
@@ -31,7 +38,6 @@ const fakeSandbox = () => ({
   getInfo: vi.fn(async () => ({ envdVersion: "0.5.2" })),
   files: { makeDir: vi.fn(async () => true), write: vi.fn(async () => ({})) },
   commands: { run: vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" })) },
-  createSnapshot: vi.fn(async () => ({ snapshotId: "snap" })),
   kill: vi.fn(async () => true),
 });
 const running = (...purposes: (string | undefined)[]) => ({
@@ -55,11 +61,13 @@ beforeEach(() => {
   vi.stubEnv("SWARM_MAX_WORKER_SANDBOXES", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
   step.run.mockImplementation(async (_id, fn) => fn());
+  mocks.seedSnapshot.mockResolvedValue(null);
   mocks.query.mockResolvedValue([]);
   mocks.mutation.mockImplementation(async (ref) =>
     getFunctionName(ref) === "agentTasks:claimSelfCheck" ? { seedSnapshotId: "snap" } : null);
   e2b.list.mockReturnValue(running());
   e2b.kill.mockResolvedValue(true);
+  e2b.createSnapshot.mockResolvedValue({ snapshotId: "snap" });
   e2b.deleteSnapshot.mockResolvedValue(undefined);
   mocks.verifyAndFix.mockResolvedValue({ ok: false, status: "scoped-ok", errors: [], filesChanged: [], attempts: 0 });
 });
@@ -85,7 +93,8 @@ describe("swarm sandboxes", () => {
       metadata: { projectId: "p1", messageId: "m1", purpose: "swarm-foundation" }, timeoutMs: 5 * 60_000,
     });
     expect(sandbox.commands.run).toHaveBeenCalledWith(expect.stringMatching(/^npm install/), expect.anything());
-    expect(sandbox.createSnapshot).toHaveBeenCalledTimes(1);
+    expect(e2b.createSnapshot).toHaveBeenCalledTimes(1);
+    expect(e2b.createSnapshot).toHaveBeenCalledWith("sbx", { apiKey: "e2b_key", requestTimeoutMs: expect.any(Number) });
     expect(sandbox.kill).toHaveBeenCalledTimes(1);
     expect(mutated("agentTasks:setSeedSnapshot")).toEqual([{ internalKey: "key", messageId: "m1", snapshotId: "snap" }]);
   });
@@ -110,7 +119,7 @@ describe("swarm sandboxes", () => {
     sandbox.getInfo.mockResolvedValue({ envdVersion: "0.4.9" });
     e2b.create.mockResolvedValue(sandbox);
     expect(await seedSwarmSnapshot(ids)).toBeNull();
-    expect(sandbox.createSnapshot).not.toHaveBeenCalled();
+    expect(e2b.createSnapshot).not.toHaveBeenCalled();
     expect(sandbox.kill).toHaveBeenCalledTimes(1);
   });
 
@@ -122,6 +131,32 @@ describe("swarm sandboxes", () => {
     expect(await seedSwarmSnapshot(ids)).toBeNull();
     expect(e2b.deleteSnapshot).toHaveBeenCalledWith("snap", { apiKey: "e2b_key" });
     expect(sandbox.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes the snapshot it just made when the run was stopped meanwhile, without an error log", async () => {
+    const sandbox = fakeSandbox();
+    e2b.create.mockResolvedValue(sandbox);
+    mocks.mutation.mockRejectedValue(new ConvexError({ code: "CONFLICT", message: "The run has ended" }));
+    expect(await seedSwarmSnapshot(ids)).toBeNull();
+    expect(e2b.deleteSnapshot).toHaveBeenCalledWith("snap", { apiKey: "e2b_key" });
+    expect(sandbox.kill).toHaveBeenCalledTimes(1);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stored snapshot when its step runs again", async () => {
+    mocks.seedSnapshot.mockResolvedValue("first");
+    expect(await seedSwarmSnapshot(ids)).toBe("first");
+    expect(e2b.create).not.toHaveBeenCalled();
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("kills a worker sandbox that started after its task was cancelled", async () => {
+    const sandbox = fakeSandbox();
+    e2b.create.mockResolvedValue(sandbox);
+    mocks.mutation.mockResolvedValueOnce({ seedSnapshotId: "snap" }).mockResolvedValueOnce({ skipped: "run stopped" });
+    expect(await selfCheck()).toEqual({ selfCheck: "skipped (run stopped)", filesChanged: [] });
+    expect(sandbox.kill).toHaveBeenCalledTimes(1);
+    expect(mocks.verifyAndFix).not.toHaveBeenCalled();
   });
 
   it("checks a worker in a sandbox from the snapshot, scoped to its owned files, then kills it", async () => {
@@ -154,8 +189,8 @@ describe("swarm sandboxes", () => {
   });
 
   it("asks for a slot under the per-swarm cap (at most 2) and skips when none is left", async () => {
-    mocks.mutation.mockResolvedValue({ skipped: "swarm sandbox cap reached" });
-    expect(await selfCheck()).toEqual({ selfCheck: "skipped (swarm sandbox cap reached)", filesChanged: [] });
+    mocks.mutation.mockResolvedValue({ skipped: "limit of 2 per run reached" });
+    expect(await selfCheck()).toEqual({ selfCheck: "skipped (limit of 2 per run reached)", filesChanged: [] });
     vi.stubEnv("SWARM_MAX_WORKER_SANDBOXES", "1");
     await selfCheck();
     vi.stubEnv("SWARM_MAX_WORKER_SANDBOXES", "99");

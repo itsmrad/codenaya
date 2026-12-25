@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
-import { LegalContact, LegalPage } from "@/components/legal-page";
+import { LegalContact, LegalEmail, LegalPage } from "@/components/legal-page";
+import { BILLING_RECORD_RETENTION_MONTHS } from "@/features/billing/retention";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Codenaya",
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
 // Public: Google OAuth consent and Clerk production need a reachable privacy URL.
 const PrivacyPage = () => {
   return (
-    <LegalPage title="Privacy Policy" lastUpdated="October 7, 2026">
+    <LegalPage title="Privacy Policy" lastUpdated="December 24, 2026">
       <section>
         <p>
           This policy explains what Codenaya (&ldquo;we&rdquo;, &ldquo;us&rdquo;) collects when you
@@ -34,7 +35,17 @@ const PrivacyPage = () => {
             <strong>Secrets</strong> — environment variables marked secret and integration tokens
             are encrypted before they are stored.
           </li>
+          <li>
+            <strong>Billing records</strong> — if you start a purchase: what you bought, amounts, dates,
+            the status of payments, subscriptions, refunds and disputes, and the matching Dodo Payments
+            reference numbers. We do not store your card details.
+          </li>
         </ul>
+        <p className="mt-3">
+          We may look at your account activity, projects, conversations and billing records to detect,
+          investigate and prevent fraud, abuse, security problems or breaches of our terms, and to
+          decide whether to act on an account.
+        </p>
       </section>
 
       <section>
@@ -49,8 +60,33 @@ const PrivacyPage = () => {
       <section>
         <h2>Sandboxes</h2>
         <p>
-          Live previews and the terminal run your project code in isolated sandboxes hosted by
-          E2B. Sandboxes are temporary and are shut down when they are no longer in use.
+          Live previews and the terminal run your project code in isolated sandboxes hosted by one
+          of our sandbox providers (E2B or Blaxel). Sandboxes are temporary and are shut down when
+          they are no longer in use.
+        </p>
+      </section>
+
+      <section>
+        <h2>Payments</h2>
+        <p>
+          Dodo Payments processes payments for us as merchant of record. When you start a purchase, we
+          send it your name (or your username, or the first part of your email address, if you have not
+          set a name), your email address, the product you chose and a reference number for the purchase.
+          You enter your payment details on Dodo Payments&apos; own checkout page, and it handles them
+          under its{" "}
+          <a href="https://dodopayments.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">
+            privacy policy
+          </a>
+          .
+        </p>
+      </section>
+
+      <section>
+        <h2>Billing records after you delete your account</h2>
+        <p>
+          We keep billing records for {BILLING_RECORD_RETENTION_MONTHS} months after your account is
+          deleted, then delete them. If a payment, refund, dispute or cancellation is still unresolved
+          at that point, we keep them until it is settled. Dodo Payments keeps its own records.
         </p>
       </section>
 
@@ -58,6 +94,20 @@ const PrivacyPage = () => {
         <h2>Other service providers</h2>
         <ul>
           <li>Sentry, to record errors so we can fix them.</li>
+          <li>Convex, for the database and, when streamed replies are on, those model calls.</li>
+          <li>
+            Inngest, to run the agent&apos;s jobs. Unless streamed replies are on, it also makes the model
+            calls. It receives your prompts, chat history, the project files the agent needs, the results of
+            the tools it runs (including data from services you connected) and the replies, with your account
+            ID and the API key for the AI provider being called, including your own key if you added one.
+            When streamed replies are on, Convex makes those model calls, and Inngest still receives the
+            request and the reply.
+          </li>
+          <li>
+            Vercel, to host the web app and measure its traffic. Requests to the web app, including your
+            messages, pass through it, and Vercel Analytics records which pages are viewed. If you connect your
+            own Vercel account to publish an app, we send the app&apos;s files and the variables you choose to that account.
+          </li>
           <li>GitHub, only when you import from or export to a repository.</li>
         </ul>
         <p className="mt-3">We do not sell your personal data.</p>
@@ -67,7 +117,7 @@ const PrivacyPage = () => {
         <h2>Your choices</h2>
         <p>
           You can delete projects and stored keys from the app at any time. To delete your account
-          or request a copy of your data, contact us at <LegalContact />.
+          or request a copy of your data, email us at <LegalEmail />.
         </p>
       </section>
 

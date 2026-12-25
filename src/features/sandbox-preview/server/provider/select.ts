@@ -1,8 +1,9 @@
 import type { SandboxProviderConfig } from "./config";
+import type { AccountKey } from "./ids";
 import type { ProviderId } from "./types";
 
 export interface CooldownView {
-  isCoolingDown(id: ProviderId): boolean;
+  isCoolingDown(id: AccountKey): boolean;
 }
 
 /** Sticky preference cannot enable an unconfigured or unlisted provider. */

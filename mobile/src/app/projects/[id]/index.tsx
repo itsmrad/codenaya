@@ -1,9 +1,9 @@
 import { useAuth } from "@clerk/expo";
-import { useConvex, useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQueries, useQuery } from "convex/react";
 import type { ImagePickerAsset } from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -16,19 +16,21 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from "react-native-reanimated";
 
-import type { Id } from "../../../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../../../convex/_generated/dataModel";
 import { confirm, toast } from "@/components/dialogs";
-import { ChatComposer } from "@/components/chat-composer";
+import { ChatComposer, type ChatComposerHandle } from "@/components/chat-composer";
 import { FilesPane } from "@/components/files-pane";
 import { PreviewPane } from "@/components/preview-pane";
 import { ChatEmptyState } from "@/components/chat-empty-state";
-import { AssistantMessage, UserMessage, useRunStalled } from "@/components/chat-message";
+import { AssistantMessage, UserMessage } from "@/components/chat-message";
 import { GithubExportSheet } from "@/components/github-export-sheet";
 import { GitHubIcon } from "@/components/github-icon";
+import { GoalRow } from "@/components/goal-row";
 import { DotGrid, HeaderFrame, monoLabel } from "@/components/grid";
 import {
   ChevronDown,
   CodeXml,
+  CornerLeftUp,
   Download,
   ExternalLink,
   Eye,
@@ -39,20 +41,40 @@ import {
   MoreHorizontal,
   Plug,
   Plus,
-  Sparkles,
+  ScrollText,
 } from "@/components/icons";
 import { Logo } from "@/components/logo";
+import { NeedsYouList } from "@/components/needs-you-list";
 import { Sheet, SheetRow } from "@/components/sheet";
 import { UserAvatar } from "@/components/user-avatar";
 import { useAgentModel } from "@/lib/agent-model";
+import { messagePreview } from "@/lib/attached-files";
 import { api } from "@/lib/api";
+import { chatDraftKey } from "@/lib/chat-drafts";
+import { continueModel, continueRequest, lastReplyId, retryRequest } from "@/lib/chat-reply";
+import type { BillingSummary } from "@/lib/credits-view";
 import { useUploadChatImages } from "@/lib/chat-images";
 import { useSandbox } from "@/lib/sandbox";
 import { takeFirstMessage } from "@/lib/create-project";
 import { timeAgo } from "@/lib/format";
 import { postApi, webUrl } from "@/lib/http";
 import { shareProjectZip } from "@/lib/project-zip";
-import { PLAN_MODE, buildPathIndex, buildPlanMessage, hasRootPackageJson } from "@/lib/shared";
+import { sendOutcome } from "@/lib/send-outcome";
+import {
+  type AgentModelChoice,
+  type EndingAction,
+  PLAN_MODE,
+  buildPathIndex,
+  buildPlanMessage,
+  creditsFor,
+  diagnoseStuckMessage,
+  hasRootPackageJson,
+  leadUsageLine,
+  stuckFilePath,
+  stuckStepUp,
+  usageView,
+  withLiveSteps,
+} from "@/lib/shared";
 import { font, useColors } from "@/lib/theme";
 
 /** Same title the web gives a new conversation (DEFAULT_CONVERSATION_TITLE). */
@@ -100,9 +122,21 @@ export default function ProjectChat() {
   const projects = useQuery(api.projects.get);
   const conversations = useQuery(api.conversations.getByProject, { projectId });
   const [selectedId, setSelectedId] = useState<Id<"conversations">>();
-  const conversationId = selectedId ?? conversations?.[0]?._id;
-  const conversation = conversations?.find((item) => item._id === conversationId);
-  const messages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
+  // Null once it is deleted, here or elsewhere: then the newest chat opens. A chat put away stays open.
+  const selected = useQuery(api.conversations.getById, selectedId ? { id: selectedId } : "skip");
+  const conversationId = (selected === null ? undefined : selectedId) ?? conversations?.[0]?._id;
+  const conversation = selected ?? conversations?.find((item) => item._id === conversationId);
+  // Null once the lead was deleted: then there is no way back to show.
+  const leadChat = useQuery(api.conversations.getById, conversation?.startedBy ? { id: conversation.startedBy } : "skip");
+  const savedMessages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
+  // Sent while a run was going, here or on the web: the server starts them one after another.
+  const queued = useQuery(api.messageQueue.list, conversationId ? { conversationId } : "skip");
+  // Loading until the running reply's steps are in too, so it never shows without them.
+  const activeRun = useQuery(api.conversations.getActiveRun, { projectId });
+  const messages = useMemo(
+    () => (activeRun === undefined ? undefined : savedMessages?.map((message) => withLiveSteps(message, activeRun))),
+    [savedMessages, activeRun],
+  );
   // The messages a conversation opened with: they are history and never
   // animate; anything that arrives later fades up (as on the web).
   const [history, setHistory] = useState<{ conversationId?: string; ids: Set<string> }>();
@@ -118,6 +152,11 @@ export default function ProjectChat() {
   const uploadImages = useUploadChatImages(projectId);
   const agent = useAgentModel();
   const convex = useConvex();
+  // For a run that ran out of credits: whether it can go on now. The server checks every send.
+  const [openedAt] = useState(() => Date.now());
+  const billingQuery = useMemo(() => ({ mine: { query: api.billingSummary.mine, args: { now: openedAt } } }), [openedAt]);
+  const billing = useQueries(billingQuery).mine;
+  const usage = billing && !(billing instanceof Error) ? usageView(billing as BillingSummary) : undefined;
 
   const [planMode, setPlanMode] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -155,24 +194,47 @@ export default function ProjectChat() {
     [checkpoints],
   );
 
-  // A stalled run doesn't count: the composer offers Send (which clears it).
-  const processing = messages?.findLast((message) => message.status === "processing");
-  const stalled = useRunStalled(processing);
-  const running = Boolean(processing) && !stalled;
+  // However quiet it is, until the server says it ended.
+  const running = Boolean(messages?.some((message) => message.status === "processing"));
+  // List still loading, or this conversation's messages not in yet: do not send, and do not show Stop.
+  // An empty loaded list (`[]`) has nothing to wait for; sending there still works.
+  const waitingForMessages =
+    conversations === undefined || (Boolean(conversationId) && messages === undefined);
 
   /** Sends to the active conversation, creating one first if there is none. */
-  const sendMessage = async (text: string, images?: string[], mode?: MessageMode) => {
+  const sendMessage = async (
+    text: string,
+    images?: string[],
+    mode?: MessageMode,
+    again?: Pick<NonNullable<ReturnType<typeof retryRequest>>, "elements" | "delivery">,
+    model: AgentModelChoice = agent.model,
+  ) => {
+    if (waitingForMessages) return "Wait until the chat has loaded.";
     const targetId = conversationId ?? (await createConversation({ projectId, title: NEW_CONVERSATION_TITLE }));
     setSelectedId(targetId);
-    const { ok, data } = await postApi(
-      "/api/messages",
-      { conversationId: targetId, message: text, model: agent.model, images, mode },
-      getToken,
+    const { saved, error } = sendOutcome(
+      await postApi(
+        "/api/messages",
+        {
+          conversationId: targetId,
+          message: text,
+          model,
+          images,
+          mode,
+          elements: again?.elements,
+          delivery: again?.delivery,
+        },
+        getToken,
+      ).catch(() => undefined),
     );
-    return ok ? undefined : (data.error ?? "Message failed to send");
+    if (!saved) return error;
+    // In the chat already, with a failed reply to retry there: not a message to send again.
+    if (error) toast.error(error);
+    return undefined;
   };
 
   const send = async (text: string, images: ImagePickerAsset[]) => {
+    if (waitingForMessages) return "Wait until the chat has loaded.";
     setPending({ text, imageUrls: images.map((image) => image.uri) });
     try {
       const uploaded = images.length ? await uploadImages(images) : { ids: [] };
@@ -187,18 +249,56 @@ export default function ProjectChat() {
 
   const report = (error: string | undefined) => error && toast.error(error);
   const unreachable = () => toast.error("Couldn't reach Codenaya. Is the server running?");
+  /** For a button under a reply: true once sent. */
+  const sent = (sending: ReturnType<typeof sendMessage>) =>
+    sending.then(
+      (error) => {
+        report(error);
+        return !error;
+      },
+      () => {
+        unreachable();
+        return false;
+      },
+    );
+
+  const platform = { models: agent.catalog.models, defaultModelId: agent.catalog.defaultModelId };
+  const isForgotten = (createdAt: number) =>
+    conversation?.contextStartsAt !== undefined && createdAt < conversation.contextStartsAt;
+  /** Resent as it was, in the reply's mode. */
+  const retry = async (reply: { _id: Id<"messages">; _creationTime: number; mode?: MessageMode }, model?: AgentModelChoice) => {
+    const prompt = retryRequest(messages ?? [], reply._id, isForgotten(reply._creationTime));
+    return prompt ? await sent(sendMessage(prompt.content, prompt.images, reply.mode, prompt, model)) : false;
+  };
+  const act = async (reply: Parameters<typeof retry>[0] & Pick<Doc<"messages">, "runModel">, action: EndingAction) => {
+    if (action.kind === "retry") return retry(reply);
+    if (action.kind === "send") return sent(sendMessage(action.message));
+    if (action.kind === "continue") {
+      const next = continueRequest(messages ?? [], reply._id);
+      if (!next) return false;
+      const model = continueModel(reply, agent, usage, platform);
+      return sent(sendMessage(next.content, next.images, next.mode, next, model));
+    }
+    if (action.kind === "model") composer.current?.pickModel();
+    else router.push("/settings/ai-providers");
+    return false;
+  };
 
   // A dashboard prompt with images: sent here, where images upload to the project.
+  // Through the message box, so it is still there if the send fails.
+  const composer = useRef<ChatComposerHandle>(null);
+  const projectLoaded = project !== undefined;
   useEffect(() => {
+    if (waitingForMessages || !projectLoaded || !composer.current) return;
     const first = takeFirstMessage(projectId);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- dispatch the pending prompt once when navigation opens the project
-    if (first) send(first.text, first.images).then(report, unreachable);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the project opens
-  }, [projectId]);
+    if (first) void composer.current.send(first.text, first.images);
+  }, [projectId, waitingForMessages, projectLoaded]);
 
   const stop = async () => {
     const failed = () => toast.error("Couldn't stop the run. Try again.");
-    await postApi("/api/messages/cancel", { projectId }, getToken).then(({ ok }) => !ok && failed(), failed);
+    // 504 is no answer in time, not a failure (as on the web): the message's status says whether it stopped.
+    await postApi("/api/messages/cancel", { projectId }, getToken)
+      .then(({ ok, status }) => !ok && status !== 504 && failed(), failed);
   };
 
   const newConversation = async () => {
@@ -229,6 +329,7 @@ export default function ProjectChat() {
 
   const ordered = [...(messages ?? [])].reverse();
   const lastId = messages?.at(-1)?._id;
+  const latestReplyId = lastReplyId(messages ?? []);
 
   return (
     <Animated.View style={[styles.flex, bottom]}>
@@ -261,102 +362,168 @@ export default function ProjectChat() {
         }}
       />
 
-      {tab === "chat" ? (
-        <>
-          {/* The chat's strip: the conversation's title, version history, past conversations and a new one. */}
-          <View style={[styles.strip, { borderColor: c.border }]}>
-            <View style={[styles.bar, { backgroundColor: c.brand }]} />
-            <Text style={[styles.conversationTitle, { color: c.foreground }]} numberOfLines={1}>
-              {conversation?.title ?? NEW_CONVERSATION_TITLE}
-            </Text>
-            <StripCell label="Version history" onPress={() => setSheet("versions")}>
-              <History size={17} color={c.foreground} />
-            </StripCell>
-            <StripCell label="Past conversations" onPress={() => setSheet("conversations")}>
-              <MessagesSquare size={17} color={c.foreground} />
-            </StripCell>
-            <StripCell label="New conversation" onPress={newConversation} wide>
-              <Plus size={16} color={c.foreground} />
-              <Text style={[monoLabel, { color: c.foreground }]}>New</Text>
-            </StripCell>
-          </View>
+      {/* Hidden, not unmounted, on the other tabs: a send still in flight must end in the box it came
+          from. `display: none` also keeps touch, focus and screen readers out. */}
+      <View style={tab === "chat" ? styles.flex : styles.hidden}>
+        {/* The chat's strip: the conversation's title, version history, past conversations and a new one. */}
+        <View style={[styles.strip, { borderColor: c.border }]}>
+          <View style={[styles.bar, { backgroundColor: c.brand }]} />
+          <Text style={[styles.conversationTitle, { color: c.foreground }]} numberOfLines={1}>
+            {conversation?.title ?? NEW_CONVERSATION_TITLE}
+          </Text>
+          <StripCell label="Version history" onPress={() => setSheet("versions")}>
+            <History size={17} color={c.foreground} />
+          </StripCell>
+          <StripCell label="Past conversations" onPress={() => setSheet("conversations")}>
+            <MessagesSquare size={17} color={c.foreground} />
+          </StripCell>
+          <StripCell label="New conversation" onPress={newConversation} wide>
+            <Plus size={16} color={c.foreground} />
+            <Text style={[monoLabel, { color: c.foreground }]}>New</Text>
+          </StripCell>
+        </View>
 
-          <View style={styles.flex}>
-            <DotGrid />
-            {messages === undefined && conversationId ? (
-              <ActivityIndicator style={styles.flex} color={c.mutedForeground} />
-            ) : !messages?.length && !pending ? (
-              <ChatEmptyState typing={typing} onSelect={(prompt) => send(prompt, []).then(report)} />
-            ) : (
-              <FlatList
-                // Inverted: the newest message sits at the bottom and new steps keep
-                // it in view without manual scrolling.
-                inverted
-                data={ordered}
-                keyExtractor={(message) => message._id}
-                contentContainerStyle={styles.list}
-                keyboardShouldPersistTaps="handled"
-                // The list is inverted, so its header sits below the newest message.
-                ListHeaderComponent={
-                  pending && (
-                    <View style={styles.pending}>
-                      <UserMessage content={pending.text} imageUrls={pending.imageUrls} skillNames={skillNames} animate />
-                    </View>
-                  )
-                }
-                renderItem={({ item, index }) => {
-                  if (item.role === "user") {
-                    return (
-                      <UserMessage
-                        content={item.content}
-                        time={item._creationTime}
-                        imageUrls={item.imageUrls}
-                        skillNames={skillNames}
-                        animate={Boolean(history && !history.ids.has(item._id)) && !pending}
-                      />
-                    );
-                  }
-                  const checkpoint = checkpointByMessage.get(item._id);
+        {leadChat && (
+          <Pressable
+            onPress={() => setSelectedId(leadChat._id)}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.leadRow, { borderColor: c.border }, pressed && { backgroundColor: c.muted }]}
+          >
+            <CornerLeftUp size={16} color={c.mutedForeground} />
+            <Text style={[styles.leadText, styles.flex, { color: c.mutedForeground }]} numberOfLines={1}>
+              Started by the lead chat “{leadChat.title}”
+            </Text>
+          </Pressable>
+        )}
+        {/* Read here; the limits are changed on the web. */}
+        {conversation?.lead && (
+          <View style={[styles.leadRow, { borderColor: c.border }]}>
+            <Text style={[styles.leadText, styles.flex, { color: c.mutedForeground }]}>{leadUsageLine(conversation.lead)}</Text>
+          </View>
+        )}
+
+        <View style={styles.flex}>
+          <DotGrid />
+          {messages === undefined && conversationId ? (
+            <ActivityIndicator style={styles.flex} color={c.mutedForeground} />
+          ) : !messages?.length && !pending ? (
+            <ChatEmptyState typing={typing} onSelect={(prompt) => send(prompt, []).then(report)} />
+          ) : (
+            <FlatList
+              // Inverted: the newest message sits at the bottom and new steps keep
+              // it in view without manual scrolling.
+              inverted
+              data={ordered}
+              keyExtractor={(message) => message._id}
+              contentContainerStyle={styles.list}
+              keyboardShouldPersistTaps="handled"
+              // The list is inverted, so its header sits below the newest message.
+              ListHeaderComponent={
+                pending && (
+                  <View style={styles.pending}>
+                    <UserMessage content={pending.text} imageUrls={pending.imageUrls} skillNames={skillNames} animate />
+                  </View>
+                )
+              }
+              renderItem={({ item }) => {
+                if (item.role === "user") {
                   return (
-                    <AssistantMessage
-                      message={item}
-                      isLast={item._id === lastId}
-                      pathOf={pathOf}
-                      onOpenFile={openFile}
-                      onRetry={() => {
-                        // The prompt before this reply, resent as-is in the reply's mode.
-                        const prompt = ordered.slice(index + 1).find((message) => message.role === "user");
-                        if (prompt) sendMessage(prompt.content, prompt.images, item.mode).then(report, unreachable);
-                      }}
-                      onBuildPlan={() => {
-                        setPlanMode(false);
-                        sendMessage(buildPlanMessage(item.content)).then(report, unreachable);
-                      }}
-                      onRestore={checkpoint && !running ? () => confirmRestore(checkpoint) : undefined}
+                    <UserMessage
+                      content={item.content}
+                      time={item._creationTime}
+                      imageUrls={item.imageUrls}
+                      skillNames={skillNames}
+                      animate={Boolean(history && !history.ids.has(item._id)) && !pending}
                     />
                   );
-                }}
-              />
-            )}
-          </View>
-          <View style={{ backgroundColor: c.background }}>
-            <ChatComposer
-              running={running}
-              agent={agent}
-              planMode={planMode}
-              onPlanModeChange={setPlanMode}
-              skills={enabledSkills}
-              onSend={send}
-              onStop={stop}
-              onFocusChange={setTyping}
+                }
+                const checkpoint = checkpointByMessage.get(item._id);
+                // A bot's chat is read only, as on the web.
+                const canSend = !conversation?.botId;
+                const step = canSend && item.stuck ? stuckStepUp(item.runModel, agent.keys, platform) : undefined;
+                const stuck = item.stuck;
+                return (
+                  <AssistantMessage
+                    message={item}
+                    isLast={item._id === lastId || item._id === latestReplyId}
+                    lead={Boolean(conversation?.lead)}
+                    pathOf={pathOf}
+                    onOpenFile={openFile}
+                    onRetry={canSend ? () => void retry(item) : undefined}
+                    credits={creditsFor(item, agent.model, usage, platform)}
+                    forgotten={isForgotten(item._creationTime)}
+                    running={running}
+                    onEnding={canSend ? (action) => act(item, action) : undefined}
+                    stuckRetry={
+                      step && {
+                        ...step,
+                        onRetry: () => {
+                          agent.setModel(step.choice);
+                          return retry(item, step.choice);
+                        },
+                      }
+                    }
+                    onDiagnose={
+                      canSend && stuck
+                        ? () => {
+                            setPlanMode(true);
+                            composer.current?.draft(diagnoseStuckMessage(stuck, stuckFilePath(stuck, pathOf)));
+                          }
+                        : undefined
+                    }
+                    onBuildPlan={() => {
+                      setPlanMode(false);
+                      sendMessage(buildPlanMessage(item.content)).then(report, unreachable);
+                    }}
+                    onRestore={checkpoint && !running ? () => confirmRestore(checkpoint) : undefined}
+                  />
+                );
+              }}
             />
-          </View>
-        </>
-      ) : tab === "code" ? (
-        <FilesPane projectId={projectId} />
-      ) : (
-        <PreviewPane sandbox={sandbox} hasPackageJson={hasPackageJson} />
-      )}
+          )}
+        </View>
+        <View style={{ backgroundColor: c.background }}>
+          <NeedsYouList projectId={projectId} bleed={false} />
+          {/* shortcut: shown, not changed here; add edit, remove and send with the phone's own queue job. */}
+          {conversationId && (
+            <GoalRow
+              key={conversationId}
+              conversationId={conversationId}
+              messages={messages?.filter((message) => !message.steeredInto)}
+              waiting={queued?.some((message) => message.goal) ?? false}
+              runningGoalId={messages?.find((message) => message.status === "processing" && !message.aside)?.goalId}
+            />
+          )}
+          {/* The goal's own row shows its next round. */}
+          {queued?.filter((message) => !message.goal).map((message) => (
+            <View key={message._id} style={[styles.queued, { borderColor: c.border }]}>
+              <Text style={[styles.queuedText, { color: c.foreground }]} numberOfLines={1}>
+                {messagePreview(message.content) || "Images"}
+              </Text>
+              <Text style={[styles.queuedState, { color: c.mutedForeground }]}>
+                {message.paused ? `Paused. ${message.paused} Send or remove it on the web.` : message.steer
+                    ? "Added to this work. The agent reads it at its next step."
+                    : "Queued. Starts when the run ends."}
+              </Text>
+            </View>
+          ))}
+          <ChatComposer
+            ref={composer}
+            draftKey={conversations === undefined ? undefined : chatDraftKey(projectId, conversationId)}
+            running={running}
+            waiting={waitingForMessages}
+            agent={agent}
+            planMode={planMode}
+            onPlanModeChange={setPlanMode}
+            skills={enabledSkills}
+            onSend={send}
+            onStop={stop}
+            onFocusChange={setTyping}
+          />
+        </View>
+      </View>
+      {tab === "code" && <FilesPane projectId={projectId} />}
+      {tab === "preview" && <PreviewPane sandbox={sandbox} hasPackageJson={hasPackageJson} />}
 
       {/* Chat, Code and Preview; hidden while typing, so the composer sits on the keyboard. */}
       {!typing && (
@@ -391,9 +558,10 @@ export default function ProjectChat() {
         <SheetRow
           label="Skills"
           detail={`${enabledSkills.length} enabled`}
-          icon={<Sparkles size={16} color={c.foreground} />}
+          icon={<ScrollText size={16} color={c.foreground} />}
           onPress={() => setSheet("skills")}
         />
+        <SheetRow label="What changed" detail="Files from a run" icon={<History size={16} color={c.foreground} />} onPress={() => { setSheet(undefined); router.push({ pathname: "/projects/[id]/changes", params: { id } }); }} />
         <SheetRow
           label="Integrations & env"
           detail="Connections and environment variables"
@@ -612,6 +780,7 @@ function StripCell({ label, onPress, wide, children }: { label: string; onPress:
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  hidden: { display: "none" },
   headerCell: { width: 44, alignItems: "center", justifyContent: "center" },
   wideCell: { width: 52 },
   ruleLeft: { borderLeftWidth: 1 },
@@ -630,7 +799,12 @@ const styles = StyleSheet.create({
   // The active tab's orange rule along its top edge.
   tabMark: { position: "absolute", top: -1, left: 0, right: 0, height: 2 },
   list: { padding: 16, gap: 24 },
+  leadRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1 },
+  leadText: { fontSize: 13, fontFamily: font.regular },
   pending: { opacity: 0.6, marginTop: 18 },
+  queued: { borderTopWidth: 1, paddingHorizontal: 16, paddingVertical: 8 },
+  queuedText: { fontSize: 14, fontFamily: font.medium },
+  queuedState: { marginTop: 2, fontSize: 12, fontFamily: font.regular },
   sheetEmpty: { textAlign: "center", paddingVertical: 24, fontSize: 14, fontFamily: font.regular },
   restore: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 12, paddingVertical: 8 },
   dim: { opacity: 0.5 },

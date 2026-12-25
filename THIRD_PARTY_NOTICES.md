@@ -6,8 +6,7 @@ notices to be kept with substantial copies.
 ## Beautiful UI
 
 Source: https://www.beautifului.dev/ (license: https://www.beautifului.dev/license)
-Used in: `src/features/conversations/components/run-loader.tsx` and the chat
-motion keyframes in `src/app/globals.css`.
+Used in: the chat motion keyframes in `src/app/globals.css`.
 
 MIT License
 

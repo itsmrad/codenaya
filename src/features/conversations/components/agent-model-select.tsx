@@ -37,6 +37,16 @@ import { cn } from "@/lib/utils";
 
 import type { AgentModelChoice } from "../agent-models";
 
+const TRIGGER_LABEL = "Agent model";
+
+/** Opens the picker inside `panel`, from a button elsewhere in it. */
+export const openModelPicker = (panel: HTMLElement | null) => {
+  const trigger = panel?.querySelector<HTMLElement>(`[aria-label="${TRIGGER_LABEL}"]`);
+  trigger?.focus();
+  // A key, not click(): Radix ignores a click once a mouse has pressed the trigger.
+  trigger?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+};
+
 /** Item with a muted tag on the right (the model's vendor or key). Drawn as
  *  `::after` so the trigger, which mirrors the item text, shows the name only. */
 const TAGGED_ITEM =
@@ -78,11 +88,14 @@ export const AgentModelSelect = ({
   const selectedKey = keys.find((key) => key._id === value.keyId);
   const platform = usePlatformModelsOrCatalog();
   const selectedPlatformModel = resolveCatalogModel(platform, value.modelId);
+  const isLocked = !value.keyId && platform.lockedModelIds.includes(value.modelId);
 
   return (
     <PromptInputSelect
-      value={toChoiceValue(value)}
-      onValueChange={(next) => onValueChange(fromChoiceValue(next))}
+      // Empty shows the placeholder: a saved pick the plan leaves out asks for another.
+      value={isLocked ? "" : toChoiceValue(value)}
+      // In a form, Radix also reports the switch to empty; that is not a pick.
+      onValueChange={(next) => next && onValueChange(fromChoiceValue(next))}
       disabled={disabled}
     >
       {/* A narrow panel truncates the name; the tooltip keeps it readable (#217). */}
@@ -90,19 +103,22 @@ export const AgentModelSelect = ({
         <TooltipTrigger asChild>
           <PromptInputSelectTrigger
             size="sm"
-            aria-label="Agent model"
+            aria-label={TRIGGER_LABEL}
+            aria-invalid={isLocked || undefined}
             className={cn(
               "h-7 w-56 min-w-0 max-w-full gap-1 rounded-md px-2 text-xs dark:bg-transparent dark:hover:bg-accent",
               triggerClassName,
             )}
           >
-            <PromptInputSelectValue />
+            <PromptInputSelectValue placeholder="Pick a model" />
           </PromptInputSelectTrigger>
         </TooltipTrigger>
         <TooltipContent>
-          {selectedKey
-            ? runModelLabel(value.modelId, selectedKey)
-            : runModelLabel({ id: selectedPlatformModel.id, label: selectedPlatformModel.name })}
+          {isLocked
+            ? "Your saved model isn't on your plan. Pick another one."
+            : selectedKey
+              ? runModelLabel(value.modelId, selectedKey)
+              : runModelLabel({ id: selectedPlatformModel.id, label: selectedPlatformModel.name })}
         </TooltipContent>
       </Tooltip>
       <PromptInputSelectContent position="popper" align="start" className={cn("max-h-80", contentClassName)}>

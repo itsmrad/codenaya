@@ -8,12 +8,14 @@ import { getAppError } from "@/lib/convex-error";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../../agent-models";
+import { runWrittenPaths } from "../../agent-steps";
 import {
   CHILD_WORKER_TIMEOUT_MS, MAX_SWARM_AGENTS, MAX_SWARM_DEPTH, SUBORCH_TIMEOUT_MS, type SwarmPlan,
-  WORKER_TIMEOUT_MS, capOriginalPrompt, swarmPlanSchema, validatePlan,
+  WORKER_TIMEOUT_MS, capOriginalPrompt, delegatePlanSchema, validatePlan,
 } from "../../swarm";
 import { cleanupSwarmSandboxes, seedSwarmSnapshot } from "../../swarm-sandbox";
 import { type SwarmWorkerEvent, type SwarmWorkerResult, swarmWorker } from "../swarm-worker";
+import type { RunCap } from "../lib/run-cap";
 import { folderEnsurer, folderPaths, getProjectFiles, indexProjectFiles, lockedPathError, splitPath } from "./paths";
 
 interface DelegateTasksToolOptions {
@@ -24,34 +26,53 @@ interface DelegateTasksToolOptions {
   model: AgentModelChoice;
   /** The user's request (`swarmRequest`), handed to each worker; capped by `capOriginalPrompt`. */
   originalPrompt?: string;
+  /** The project's instruction sections, handed to each worker as built (`processMessage`). */
+  projectGuidance?: string;
+  /** The owner is asked before files are deleted: the workers can't delete (`supervise.ts`). */
+  supervised?: boolean;
+  /** The project's limit per run, which its workers share. */
+  runCap?: RunCap;
   /** A sub-orchestrator's call (depth 1): its task, whose owned paths its workers split. */
   parent?: { taskId: string; agentTaskId: Id<"agentTasks">; ownedPaths: string[]; depth: number };
   /** Collects the paths its workers wrote, for the sub-orchestrator's own report. */
   writtenPaths?: string[];
   /** How deep this run's swarm may go (see `validatePlan`); Convex enforces it too. */
   maxDepth?: number;
-  /** Shared with the swarm gate (`swarmRun`), which reads `delegated`. */
-  state?: { delegated: boolean };
+  /** Shared with `swarmRun`: `delegated` opens its write gate, `workersWrote` lowers its step limit. */
+  state?: { delegated: boolean; workersWrote?: boolean };
   /** Set when the request must be split: a solo call is refused with this reason. */
   soloRefusal?: string;
 }
 
 type Task = SwarmPlan["tasks"][number];
 
-/** One task's section of the tool result, for the orchestrator to integrate. */
-const taskReport = (task: Task, settled: PromiseSettledResult<SwarmWorkerResult>) => {
+/** A task the user stopped (`agentTasks.stopTask`), and what it wrote. */
+interface StoppedTask { taskId: string; title: string; writtenPaths: string[] }
+
+const LEAVE_STOPPED = "Do NOT build or finish that part yourself. Only keep the app building without it: remove or stub imports, routes and links to files that don't exist.";
+
+/** One task's section of the tool result, for the orchestrator to integrate. `rowId` is the task's id on the board. */
+const taskReport = (task: Task, settled: PromiseSettledResult<SwarmWorkerResult>, stopped: StoppedTask[], rowId: string) => {
   const head = `## ${task.id}: ${task.title}`;
+  // The user's word, whatever the worker still returned.
+  const own = stopped.find(({ taskId }) => taskId === rowId);
+  if (own) {
+    const written = [...new Set([...(settled.status === "fulfilled" ? settled.value.writtenPaths : []), ...own.writtenPaths])];
+    return `${head} (stopped by the user)\nFiles written: ${written.join(", ") || "none"}\nThe user stopped this helper. ${LEAVE_STOPPED}`;
+  }
+  const workers = stopped.filter(({ taskId }) => taskId.startsWith(`${rowId}/`)).map(({ title }) => title);
+  const leave = workers.length ? `\nThe user stopped its helpers for: ${workers.join(", ")}. ${LEAVE_STOPPED}` : "";
   if (settled.status === "rejected" || settled.value.status === "error") {
     const reason = settled.status === "rejected"
       ? String((settled.reason as { message?: unknown })?.message ?? settled.reason)
       : settled.value.summary;
-    return `${head} (failed)\n${reason}\nFinish it yourself; it owned ${task.ownedPaths.join(", ")}.`;
+    return `${head} (failed)\n${reason}\nFinish it yourself; it owned ${task.ownedPaths.join(", ")}.${leave}`;
   }
   const { status, summary, writtenPaths, selfCheck } = settled.value;
   const files = writtenPaths.length ? writtenPaths.join(", ") : "none";
   const check = selfCheck ? `\nSelf-check (its files only, not the build): ${selfCheck}` : "";
   const finish = status === "unfinished" ? `\nFinish the rest yourself; it owned ${task.ownedPaths.join(", ")}.` : "";
-  return `${head} (${status})\nFiles written: ${files}${check}\n${summary}${finish}`;
+  return `${head} (${status})\nFiles written: ${files}${check}\n${summary}${finish}${leave}`;
 };
 
 /**
@@ -61,7 +82,7 @@ const taskReport = (task: Task, settled: PromiseSettledResult<SwarmWorkerResult>
  * gets it too (`parent`), for 2-3 workers inside its own paths (depth 2).
  */
 export const createDelegateTasksTool = ({
-  internalKey, projectId, messageId, ownerId, model, originalPrompt, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
+  internalKey, projectId, messageId, ownerId, model, originalPrompt, projectGuidance, supervised, runCap, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
   // Rebuilt on every replay: handlers re-run in order, so the first valid call sets it again.
   state = { delegated: false }, soloRefusal,
 }: DelegateTasksToolOptions) => {
@@ -74,7 +95,7 @@ export const createDelegateTasksTool = ({
       "Root config and the shared files (index.html, package.json, configs; Vite: src/App.tsx, src/main.tsx, src/index.css; Next.js: src/app/layout.tsx, src/app/globals.css, src/app/page.tsx, src/app/providers.tsx, src/middleware.ts) are yours: write them before delegating. Call it once, after writing the shared foundation. " +
       "Returns each task's report: done, unfinished or failed, the files it wrote, and its NEEDS: requests." +
       (subOrchestrators ? " A task with role \"sub-orchestrator\" (at most 2) splits its own paths among up to 3 workers." : ""),
-    parameters: swarmPlanSchema,
+    parameters: delegatePlanSchema,
     handler: async (input, { step }) => {
       if (state.delegated) return "Error: already delegated, integrate now.";
       if (depth >= MAX_SWARM_DEPTH) return "Error: Workers cannot delegate; build it yourself.";
@@ -159,8 +180,12 @@ export const createDelegateTasksTool = ({
               ownerId,
               model,
               planOverview,
+              ...(plan.design ? { design: plan.design } : {}),
               siblingOwnedPaths: plan.tasks.filter((other) => other.id !== task.id).flatMap((other) => other.ownedPaths),
               ...(originalPrompt ? { originalPrompt: capOriginalPrompt(originalPrompt) } : {}),
+              ...(projectGuidance ? { projectGuidance } : {}),
+              ...(supervised ? { supervised } : {}),
+              ...(runCap?.limit ? { runCreditLimit: runCap.limit } : {}),
               depth: depth + 1,
             } satisfies SwarmWorkerEvent,
             timeout: parent ? CHILD_WORKER_TIMEOUT_MS : task.role === "sub-orchestrator" ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS,
@@ -181,11 +206,17 @@ export const createDelegateTasksTool = ({
         });
       }
 
+      const stopped = await step.run("read-stopped-tasks", async (): Promise<StoppedTask[]> =>
+        (await convex.query(api.agentTasks.listStopped, { internalKey, messageId }))
+          .map(({ taskId, title, steps }) => ({ taskId, title, writtenPaths: runWrittenPaths(steps) })));
+      // What they used counts before this run's next model call.
+      if (runCap?.limit) runCap.note(await step.run("read-run-credits", runCap.read));
+
       const snapshotId = await foundation;
       if (snapshotId) await step.run("swarm-sandbox-cleanup", () => cleanupSwarmSandboxes({ messageId, snapshotId }));
 
       const reports = [
-        ...plan.tasks.map((task, i) => taskReport(task, settled[i])),
+        ...plan.tasks.map((task, i) => taskReport(task, settled[i], stopped, parent ? `${parent.taskId}/${task.id}` : task.id)),
         parent
           ? "Integrate now: apply the NEEDS: requests inside your owned paths, finish failed or unfinished tasks, and pass the rest on in your own NEEDS:."
           : "Integrate now: apply every NEEDS: request, finish failed or unfinished tasks, then run checkBuild.",
@@ -193,7 +224,9 @@ export const createDelegateTasksTool = ({
       // An error result is not a write, so a swarm that wrote nothing can't complete a first build (#338).
       // shortcut: a timed-out worker's partial writes are unknown here; the integrator rewrites its task.
       const wrote = settled.some((result) => result.status === "fulfilled" && result.value.writtenPaths.length > 0);
-      return wrote ? reports : `Error: No worker wrote any files; build these tasks yourself.\n\n${reports}`;
+      state.workersWrote = wrote;
+      const except = stopped.length ? ", except what the user stopped" : "";
+      return wrote ? reports : `Error: No worker wrote any files; build these tasks yourself${except}.\n\n${reports}`;
     },
   });
 };

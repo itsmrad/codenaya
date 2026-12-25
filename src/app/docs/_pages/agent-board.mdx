@@ -1,0 +1,44 @@
+import { MAX_SWARM_TASKS } from "@/features/conversations/swarm";
+
+The agent board shows who does what during a [Swarm](/docs/modes#swarm) run: one row for each worker, with its task and its state.
+
+## Open it
+
+During a Swarm run the board appears in the chat. For a larger view, choose **Agent board** as the workspace mode under **Settings**, **Workspace**. Your projects then have a **Board** tab. If it says **No agent tasks yet**, send a message in Swarm mode.
+
+## Read it
+
+| State | Meaning |
+| --- | --- |
+| **Queued** | The task waits, often for another one to finish. |
+| **Running** | A worker is on it. The clock shows for how long. |
+| **Done** | The worker finished and checked its part. |
+| **Error** | The worker could not finish. The first agent decides what to do about it. |
+| **Stopped** | You stopped this worker. |
+| **Cancelled** | The run was stopped. |
+
+Open a row to see the task the worker was given, the files that are its own, what it did and the result of its own check. In the chat, click a file to open it.
+
+If the board says that the work was **Built solo**, the job was too small to split, and one agent did it.
+
+## Stop one worker
+
+While the run goes on, open the row of a queued or running worker and choose **Stop this helper**. The step it is on still finishes, then the worker ends. If it leads other workers, they stop too. Files it already wrote stay. The first agent is told to leave that part out and only to keep the app working.
+
+## Repeat or correct one part
+
+When the run is over, open a worker's row and choose **Repeat or correct**. Say what should change, or leave the field empty to repeat the part as it was. This sends a **Build** message in the same chat and uses credits like any other message. The agent is asked to change only that part's files, but it can change others if the app needs it.
+
+## What you can't do here
+
+You can't choose the workers or change a task while its worker is on it. Stop that worker, or send a message with **Add to this work**.
+
+There are at most {MAX_SWARM_TASKS} tasks. For a longer list, send several messages.
+
+## Make the board your start view
+
+Under **Settings**, **Workspace**, set **Workspace mode** to **Agent board**. Projects then open on the board. The other choices are **Chat-first** and **IDE**, which is the default.
+
+## When a worker asks you
+
+A worker that can read its task in two very different ways can ask you one question. It shows above the message box, with the name of the task and the answer the worker recommends. The other workers go on. You have up to five minutes: without an answer the worker goes on with its recommendation, and its report says what it assumed.

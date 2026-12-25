@@ -17,7 +17,7 @@ test.describe("dashboard prompt composer", () => {
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
   });
 
-  test("the composer toolbar fits the card at 375 to 1700 px", async ({ page }) => {
+  test("the composer toolbar fits the card at 320 to 1700 px", async ({ page }) => {
     await expectToolbarFitsAtWidths(page, page.getByRole("main"), "Enhance prompt");
   });
 
@@ -56,8 +56,8 @@ test.describe("dashboard prompt composer", () => {
     await composer.press("Enter");
 
     await expect(page).toHaveURL(/\/projects\/[a-z0-9]+$/, { timeout: 30_000 });
-    // The prompt is the first message of the project's conversation.
-    await expect(page.getByText(SMOKE_PROMPT)).toBeVisible({ timeout: 30_000 });
+    // The prompt is the first message of the project's conversation. The hidden dashboard keeps a copy in the DOM.
+    await expect(page.getByTestId("chat-panel").getByText(SMOKE_PROMPT)).toBeVisible({ timeout: 30_000 });
   });
 
   test("the Swarm toggle starts the new project in swarm mode", async ({ page }) => {
@@ -102,7 +102,7 @@ test.describe("dashboard prompt composer", () => {
     await expectToolbarFits(dialog, "Enhance prompt");
 
     await input.fill(SMOKE_PROMPT);
-    await dialog.getByRole("button", { name: "Create project" }).click();
+    await dialog.getByRole("button", { name: "Start", exact: true }).click();
 
     await expect(page).toHaveURL(/\/projects\/[a-z0-9]+$/, { timeout: 30_000 });
   });
@@ -111,10 +111,12 @@ test.describe("dashboard prompt composer", () => {
     await page.waitForFunction(() => Boolean((window as { Clerk?: { session?: unknown } }).Clerk?.session));
     const client = await userConvexClient(page);
     const projects = await client.query(api.projects.get, {});
-    test.skip(projects.length > 0, "the e2e user already has projects");
+    test.skip(projects.length > 0, "needs E2E_EMAIL set to a user without projects: the setup gives everyone else a fixture");
 
     await expect(page.getByRole("button", { name: "Import from GitHub" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Start from a template" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Find a project" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Get started" })).toBeVisible();
     await expect(page.getByText("No projects yet")).toHaveCount(0);
   });
 });

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const e2b = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), connect: vi.fn() }));
 /** The project in Convex, by path: what the repair agent's file tools read and write. */
 const convexFiles = vi.hoisted(() => new Map<string, string>());
+/** The project's environment variables in Convex. */
+const convexVariables = vi.hoisted((): { rows: object[] } => ({ rows: [] }));
 
 vi.mock("e2b", async (importOriginal) => ({
   ...(await importOriginal<typeof import("e2b")>()),
@@ -11,8 +13,8 @@ vi.mock("e2b", async (importOriginal) => ({
 vi.mock("@/lib/convex-client", () => ({
   convex: {
     // getBuildFiles: root-level rows named by their whole path.
-    query: vi.fn(async () =>
-      [...convexFiles].map(([path, content], i) => ({ _id: `file_${i}`, name: path, type: "file", content })),
+    query: vi.fn(async (ref: Parameters<typeof getFunctionName>[0]) =>
+      getFunctionName(ref) === "system:getEnvVarsForSandbox" ? convexVariables.rows : [...convexFiles].map(([path, content], i) => ({ _id: `file_${i}`, name: path, type: "file", content })),
     ),
   },
 }));
@@ -61,8 +63,10 @@ vi.mock("@/features/conversations/inngest/tools/delete-files", () => ({
 
 import { createTool, openai } from "@inngest/agent-kit";
 import { CommandExitError, type Sandbox as E2bSandbox } from "e2b";
+import { getFunctionName } from "convex/server";
 import { z } from "zod";
 
+import { AccessUnconfirmedError } from "@/features/ai-providers/server/inference-gate";
 import { REDACTION_UNAVAILABLE_NOTICE } from "@/features/integrations/server/env/stream-redactor";
 import { fromE2bSandbox } from "@/features/sandbox-preview/server/provider/e2b";
 
@@ -118,11 +122,14 @@ const fakeSandbox = ({
       ? { exitCode: 2, stderr: `${dir}/${broken}(2,9): error TS2322: Type 'number' is not assignable to type 'string'.` }
       : { exitCode: 0 },
   find,
+  open,
   extra = {},
 }: {
   install?: (broken: string | undefined) => Answer;
   build?: (broken: string | undefined, dir: string, fs: Map<string, string>) => Answer;
   find?: () => Answer;
+  /** What opening the built app reports, from the check's own files. */
+  open?: (read: (path: string) => string | undefined) => object;
   extra?: Record<string, string>;
 } = {}) => {
   const project: Record<string, string> = {
@@ -210,6 +217,9 @@ const fakeSandbox = ({
           for (const path of [...fs.keys()]) if (path.startsWith(`${dir}/`)) fs.delete(path);
           return answer({ exitCode: 0 });
         }
+        if (open && command.includes("openApp({")) {
+          return answer({ exitCode: 0, stdout: JSON.stringify(open((path) => fs.get(`${cwd}/${path}`))) });
+        }
         throw new Error(`Unexpected command: ${command}`);
       }),
     },
@@ -292,6 +302,49 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("verifyAndFix on an app that builds but does not open", () => {
+  const CRASH = "TypeError: items.map is not a function";
+  const sandboxThatOpens = () => fakeSandbox({
+    build: () => ({ exitCode: 0 }),
+    open: (read) => ({
+      status: 200,
+      page: read("src/App.tsx")?.includes("BROKEN")
+        ? { exceptions: [{ text: CRASH, url: "" }], failedAssets: [], visible: false }
+        : { exceptions: [], failedAssets: [], visible: true },
+    }),
+  });
+  afterEach(() => {
+    convexVariables.rows = [];
+  });
+
+  it("repairs what the page threw and reports what the passing check looked at", async () => {
+    const requests = modelReplies(...fixApp());
+    const { result, events } = await run(sandboxThatOpens());
+    expect(result).toMatchObject({ status: "verified", attempts: 1, filesChanged: ["src/App.tsx"] });
+    expect(JSON.stringify(requests[0].messages)).toContain(CRASH);
+    expect(events.find(({ phase, status }) => phase === "verify" && status === "error")?.errors).toEqual([
+      { kind: "open", message: `The first page stays blank.\n${CRASH}` },
+    ]);
+    expect(events.at(-1)).toMatchObject({ status: "done", checks: { checked: expect.arrayContaining(["first page opens"]) } });
+  });
+
+  it("does not repair it in a project with variables", async () => {
+    convexVariables.rows = [{ key: "API_URL" }];
+    const requests = modelReplies();
+    const { result, events } = await run(sandboxThatOpens());
+    expect(result).toMatchObject({ status: "verified", attempts: 0 });
+    expect(requests).toEqual([]);
+    expect(events.at(-1)?.checks?.notChecked).toEqual(expect.arrayContaining(["whether the app opens", "environment variables"]));
+  });
+
+  it("never opens it for a worker, whose project is not whole yet", async () => {
+    const open = vi.fn(() => ({ status: 500 }));
+    const { result } = await run(fakeSandbox({ build: () => ({ exitCode: 0 }), open }), { filterErrors: (errors) => errors });
+    expect(result.status).toBe("verified");
+    expect(open).not.toHaveBeenCalled();
+  });
 });
 
 describe("verifyAndFix", () => {
@@ -385,6 +438,76 @@ describe("verifyAndFix", () => {
 
     expect(result).toMatchObject({ status: "unverified", attempts: 0, reason: expect.stringContaining("sandbox gone") });
     expect(requests).toHaveLength(0);
+  });
+
+  it("renames an invalid tool name in the next repair request", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies(toolCall("functions.readFiles", { paths: ["src/App.tsx"] }), ...fixApp());
+
+    const { result } = await run(sandbox);
+
+    expect(result).toMatchObject({ status: "verified", attempts: 1 });
+    const names = requests[1].messages.flatMap((message) =>
+      ((message as { tool_calls?: Array<{ function: { name: string } }> }).tool_calls ?? []).map((call) => call.function.name));
+    expect(names).toEqual(["unknown_functions_readFiles"]);
+  });
+
+  it("lets the repair continue after a known tool call whose arguments parse to a scalar", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies(
+      {
+        choices: [{
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [{ id: "call_writeFiles", type: "function", function: { name: "writeFiles", arguments: "5" } }],
+          },
+          finish_reason: "tool_calls",
+        }],
+      },
+      ...fixApp(),
+    );
+
+    const { result } = await run(sandbox);
+
+    expect(result).toMatchObject({ status: "verified", attempts: 1, filesChanged: ["src/App.tsx"] });
+    expect(JSON.stringify(requests[1].messages)).toContain("arguments must be an object");
+    expect(convexFiles.get("src/App.tsx")).toBe(FIXED_APP);
+  });
+
+  it("lets the repair continue after a known tool call whose arguments parse to null", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies(
+      {
+        choices: [{
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [{ id: "call_writeFiles", type: "function", function: { name: "writeFiles", arguments: "null" } }],
+          },
+          finish_reason: "tool_calls",
+        }],
+      },
+      ...fixApp(),
+    );
+
+    const { result } = await run(sandbox);
+
+    expect(result).toMatchObject({ status: "verified", attempts: 1, filesChanged: ["src/App.tsx"] });
+    expect(JSON.stringify(requests[1].messages)).toContain("Name the files to change by path");
+    expect(convexFiles.get("src/App.tsx")).toBe(FIXED_APP);
+  });
+
+  it("lets the repair continue after a call to a tool it does not have", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies(toolCall("missingTool", {}), ...fixApp());
+
+    const { result } = await run(sandbox);
+
+    expect(result).toMatchObject({ status: "verified", attempts: 1, filesChanged: ["src/App.tsx"] });
+    expect(JSON.stringify(requests[1].messages)).toContain("so nothing was done");
+    expect(JSON.stringify(requests[1].messages)).toContain("missingTool");
+    expect(convexFiles.get("src/App.tsx")).toBe(FIXED_APP);
   });
 
   it("mirrors a repair's deletes into the sandbox", async () => {
@@ -520,6 +643,15 @@ describe("verifyAndFix", () => {
         status: "error",
         reason: expect.stringContaining("Repair could not run"),
       });
+    });
+
+    it("hands unread account access to the run's retry instead of escalating", async () => {
+      const requests = modelReplies(() => {
+        throw new AccessUnconfirmedError("Could not confirm the account's access");
+      });
+
+      await expect(run(fakeSandbox(), { maxAttempts: 3, fallback: { model: main, after: 2 } })).rejects.toBeInstanceOf(AccessUnconfirmedError);
+      expect(modelsOf(requests)).toEqual(["stub-haiku"]);
     });
 
     it("fails once the fallback's own repair changes nothing", async () => {
@@ -795,6 +927,13 @@ describe("repairTools", () => {
     expect(result).toBe("Error: Name the files to change by path.");
     expect(convexFiles.has("src/a.ts")).toBe(true);
     expect(written).toEqual([]);
+  });
+
+  it("can't delete in a supervised run, where nobody would ask the owner", () => {
+    const names = (supervised?: boolean) =>
+      repairTools({ projectId: "proj_1" as Id<"projects">, internalKey: "internal", name: "w", written: [], supervised }).map(({ name }) => name);
+    expect(names()).toContain("deleteFiles");
+    expect(names(true)).toEqual(names().filter((name) => name !== "deleteFiles"));
   });
 
   it("checks JSON-string arrays against allowedPaths like real ones", async () => {

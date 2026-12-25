@@ -313,10 +313,10 @@ export const ConnectionScopeForm = ({
       </Field>
 
       {!readOnlyEnforced && (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5">
+        <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-surface p-2.5">
           <TriangleAlertIcon
             aria-hidden="true"
-            className="size-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
+            className="size-3.5 shrink-0 mt-0.5 text-warning"
           />
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             <span className="font-medium text-foreground">
@@ -444,7 +444,7 @@ export const ConnectionScopeForm = ({
                     >
                       {option.id}
                       {!option.enabledByDefault && (
-                        <span className="text-[10px] text-muted-foreground/70">
+                        <span className="text-[10px] text-muted-foreground">
                           off by default
                         </span>
                       )}

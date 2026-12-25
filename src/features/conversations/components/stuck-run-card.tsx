@@ -44,7 +44,7 @@ export const StuckRunCard = ({
   <div
     role="group"
     aria-label="The agent got stuck"
-    className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm"
+    className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm"
   >
     <p className="flex items-center gap-1.5 font-medium">
       <RepeatIcon className="size-3.5 text-amber-600 dark:text-amber-400" aria-hidden />

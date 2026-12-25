@@ -20,6 +20,7 @@ const ROUTES = [
   { path: "/showcase/not-a-real-id", current: "Showcase" },
   { path: "/terms", current: null },
   { path: "/privacy", current: null },
+  { path: "/refunds", current: null },
   { path: "/sign-in", current: null },
   { path: "/sign-up", current: null },
   { path: "/this-page-does-not-exist", current: null },
@@ -42,7 +43,8 @@ test.describe("marketing navbar (signed out)", () => {
         let firstBrandX: number | undefined;
 
         for (const { path, current } of ROUTES) {
-          await page.goto(path);
+          // A missing showcase project swaps in the not-found page, header included, once its stream ends.
+          await page.goto(path, { waitUntil: "networkidle" });
           const header = page.locator("header").first();
           await expect(header.getByRole("link", { name: "Codenaya" })).toBeVisible();
           const bar = await header.getByRole("navigation", { name: "Main" }).boundingBox();
@@ -55,7 +57,9 @@ test.describe("marketing navbar (signed out)", () => {
           firstBrandX ??= brand!.x;
           expect(brand!.x, `${path} logo position`).toBeCloseTo(firstBrandX, 0);
 
-          const content = path === "/" ? page.locator("main h1").first() : page.locator("main").first();
+          // The landing and auth pages run their picture under the header; their headline clears it.
+          const pictured = ["/", "/sign-in", "/sign-up"].includes(path);
+          const content = page.locator(pictured ? "main h1" : "main").first();
           await expect(content).toBeVisible();
           expect((await content.boundingBox())!.y, `${path} content clears the header`).toBeGreaterThanOrEqual(
             bar!.y + bar!.height,
@@ -71,7 +75,7 @@ test.describe("marketing navbar (signed out)", () => {
             if (name === current) await expect(link).toHaveAttribute("aria-current", "page");
             else await expect(link).not.toHaveAttribute("aria-current");
           }
-          await expect(scope.getByRole("link", { name: "Log in" })).toBeVisible();
+          await expect(scope.getByRole("link", { name: "Sign in" })).toBeVisible();
           await expect(scope.getByRole("link", { name: "Sign Up" })).toBeVisible();
 
           if (mobile) await page.keyboard.press("Escape");
@@ -106,7 +110,7 @@ test.describe("marketing navbar (signed in)", () => {
       await signIn(page);
       const errors = collectConsoleErrors(page);
 
-      for (const path of ["/pricing", "/docs", "/showcase", "/terms", "/privacy", "/this-page-does-not-exist"]) {
+      for (const path of ["/pricing", "/docs", "/showcase", "/terms", "/privacy", "/refunds", "/this-page-does-not-exist"]) {
         await page.goto(path);
         const header = page.locator("header").first();
         await expect(header.getByRole("button", { name: "Open user menu" })).toBeVisible();
@@ -115,7 +119,7 @@ test.describe("marketing navbar (signed in)", () => {
         const scope = mobile ? page.getByRole("dialog") : header;
         await expect(scope.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/");
         await expect(scope.getByRole("link", { name: "Dashboard" })).toBeVisible();
-        await expect(scope.getByRole("link", { name: "Log in" })).toHaveCount(0);
+        await expect(scope.getByRole("link", { name: "Sign in" })).toHaveCount(0);
         await expect(scope.getByRole("link", { name: "Sign Up" })).toHaveCount(0);
         if (mobile) await page.keyboard.press("Escape");
       }

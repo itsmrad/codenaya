@@ -1,0 +1,103 @@
+Codenaya can create a GitHub repository from your project and keep both in step. You decide when to push and when to pull.
+
+## Create a repository
+
+1. Link GitHub under **Settings**, in your account, if you have not done it yet.
+2. Press **Export** in the project bar (in a narrow window, under **More actions**).
+3. Fill in the name, choose **Private** or **Public** and add a description if you like.
+4. Press **Create Repository**.
+
+When it is done, **View on GitHub** opens it. The export always makes a new repository. A project that you imported stays separate from the repository it came from.
+
+Before anything leaves, Codenaya looks for keys and other risks in the code. If it finds some, press **Ask agent to fix**, or confirm that you want to go on.
+
+## Push, pull and pull requests
+
+Once a project is linked, **Export** shows **Sync with GitHub**.
+
+| Button | What it does |
+| --- | --- |
+| **Push changes** | Sends what changed since the last sync to the linked branch. If that branch moved on GitHub, your changes go to a branch named `codenaya-sync`. |
+| **Open pull request** | Puts your changes on a new branch and opens a pull request. Nothing is merged for you. |
+| **Pull from GitHub** | Brings changes made on GitHub into the project. |
+| **Review pull request** | Opens the pull request here, so you can look at it and merge it. |
+
+Wait until the agent has finished. You can't push or pull during a run.
+
+## Review and merge a pull request
+
+Press **Review pull request** in **Export** or in **Source control**. If your project has none open, the button reads **Pull requests** and shows the open ones of the linked repository.
+
+You see the state, the checks, the comments and the changed files. You can answer a comment, approve someone else's pull request, and merge. **Merge** asks first and names the branch your changes go into. You can't undo a merge in Codenaya.
+
+**Merge when checks pass** appears if the repository allows auto-merge and something is still missing. GitHub then merges by itself when it is ready. You can turn it off until then.
+
+Codenaya does all of this as your GitHub account, so the rules of the repository apply.
+
+## Fix failed checks
+
+If a check on GitHub fails for the last commit you sent, press **Fix the failed checks** in **Source control**. The end of the failed job's log goes to the agent as a chat message and costs credits like any other. Look at the fix, then push it.
+
+The agent can also do this by itself for the pull request you sent from the project. Choose **1 try per push** or **Up to 2 tries per push** under **Fix failed checks by itself**. It is off until you do. It waits for the checks for free, asks the agent if they fail and sends the fix to the same pull request. It never merges and never touches a pull request from a fork. If GitHub is set to merge when checks pass, the fix is merged too.
+
+It stops and says why when the tries are used up, when you have other new work in the project, or when you have too few credits.
+
+## Push some files, or undo one
+
+In **Source control**, press **Files, branches, commits**. **Not pushed** lists each file that differs from the last version you sent. Untick the files you want to keep back and press **Push**. The rest stays in the project for the next push. While a pull request is open, all changes go there together.
+
+The arrow beside a file discards its changes: the file goes back to the version you last sent. A checkpoint is saved first.
+
+## Branches and commits
+
+- **Create** makes a branch from the last version you sent and moves the project to it. Your files stay as they are, so changes you have not pushed come along.
+- **Switch** replaces the files here with the ones on another branch. It works only when all your changes are on GitHub and no pull request from the project is open. A checkpoint is saved first.
+- **Commits** shows the history of the linked branch. Open a commit to see what it changed.
+
+Codenaya never force-pushes and never rewrites history. To delete a branch, use GitHub.
+
+## A second repository
+
+If your app lives in two repositories, such as a site and its API, bring the second one into a folder. In **Source control**, press **Add a second repository**, enter its address and choose a folder name. Your GitHub account must be allowed to write to it.
+
+**Push this folder** sends the changes in that folder back to its own repository as one commit. If its branch moved on GitHub, they go to a branch named `codenaya-sync` there. **Push changes** and **Pull from GitHub** in **Export** leave the folder alone, and the agent can work on both sides in one run.
+
+You can't pull the second repository. To get newer commits, push your changes, press **Remove** and add it again. **Remove** deletes the folder here, after a checkpoint, and changes nothing on GitHub.
+
+## If both sides changed
+
+**Remote changed** means that there are new commits on GitHub and new edits here. Choose one:
+
+- **Overwrite local with GitHub** takes the version from GitHub. A checkpoint of your files is kept, so you can go back.
+- **Keep local and push to codenaya-sync** puts your version on a branch of that name, so you can merge it on GitHub.
+
+## See checks and changes
+
+In the **Code** tab, open **Source control** beside **Files**. It shows the linked branch, the last sync, the changes since a checkpoint and, after a push, whether the checks on GitHub passed. The history there lists checkpoints. For commits, press **Files, branches, commits**.
+
+## Start a chat from an issue
+
+In a new chat, press **Start from a GitHub issue**. In any chat, press `Ctrl K` (`⌘ K` on a Mac) and choose **Start from a task**.
+
+You see the newest open issues of the linked repository. Search finds the others, and **Use another repository** shows those of any repository that your GitHub account can read. That is what you need for a project that you imported, because it has no linked repository.
+
+Pick an issue, and its title, labels and text go into the message box of a new chat. Comments and pictures stay on GitHub. Read the text, change what you like, then press **Send**. It costs the same as any other message. Nothing changes on GitHub.
+
+Issues are often written by other people. The message tells the agent to use the text as a description only, but read it before you send it.
+
+Tasks in Linear and Jira are not in this list. [Connect the service](/docs/integrations#connect-a-service), then name the task in your message.
+
+## What is left out
+
+Exports and pushes leave out `.env` files and other files that hold secrets, `node_modules`, `.git` and build output such as `dist` and `.next`. If you saved instructions for the project, they are added as `AGENTS.md`, unless the project already has such a file.
+
+## If it fails
+
+| Message | What to do |
+| --- | --- |
+| **GitHub account not connected** | Press **Connect GitHub** and link the account. |
+| **GitHub didn't connect** | The last attempt to link the account failed. The message says why and what to do. |
+| **GitHub needs to be connected again** | GitHub no longer accepts the saved sign-in. Remove GitHub under **Connected accounts** in your account settings and connect it again. |
+| **You already have a repository named …** | Choose another name. |
+| **An agent run is in progress** | Wait, or stop the run. |
+| **Too many requests** | Wait for the time shown, then try again. |

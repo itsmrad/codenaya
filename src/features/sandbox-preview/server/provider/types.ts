@@ -1,11 +1,17 @@
 /**
  * The vendor-neutral sandbox seam (ADR 0015). Callers depend on these types;
- * only `e2b.ts` (and future adapters) import a vendor SDK.
+ * only the adapters (`e2b.ts`, `blaxel.ts`) import a vendor SDK.
  */
 
 /** Every provider with an adapter. A public sandbox id must name one of these. */
-export const PROVIDER_IDS = ["e2b"] as const;
+export const PROVIDER_IDS = ["e2b", "blaxel"] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
+
+/** An account at a provider: `account` is the id of a user's saved connection; absent means ours. */
+export interface AccountRef {
+  readonly provider: ProviderId;
+  readonly account?: string;
+}
 
 /**
  * Tags set at create and filtered on by `list` ({ userId, projectId, messageId, ... }).
@@ -43,6 +49,8 @@ export interface SandboxInfo {
 
 export interface ListedSandbox extends SandboxInfo {
   id: string;
+  /** The connection it runs on; absent means ours. */
+  account?: string;
 }
 
 /** A command started with `run` or `start` that is still running. */
@@ -55,9 +63,8 @@ export interface SandboxCommand {
   cwd?: string;
 }
 
-export interface Sandbox {
-  readonly provider: ProviderId;
-  /** The provider's own id; the public id is `toPublicSandboxId(provider, id)`. */
+export interface Sandbox extends AccountRef {
+  /** The provider's own id; the public id is `toPublicSandboxId(sandbox)`. */
   readonly id: string;
   /** Resolves with the exit code instead of throwing on a non-zero exit. */
   run(command: string, opts?: RunOptions): Promise<RunResult>;
@@ -92,6 +99,8 @@ export interface CreateOptions extends RequestOptions {
 
 export interface SandboxProvider {
   readonly id: ProviderId;
+  /** The connection whose account this opens; absent means ours. */
+  readonly account?: string;
   /** Longest sandbox lifetime the account allows. */
   readonly maxSessionMs: number;
   create(opts: CreateOptions): Promise<Sandbox>;
@@ -109,9 +118,79 @@ export interface SandboxProvider {
   deleteSnapshot?(snapshotId: string, opts?: RequestOptions): Promise<boolean>;
 }
 
+/**
+ * What `forAccount` needs to put a user's account behind the seam: the tags of a sandbox
+ * it knows only by id. Both reads leave the sandbox, and its expiration, as they are.
+ */
+export interface TaggedProvider extends SandboxProvider {
+  /** Running or paused; SandboxNotFoundError when there is none. */
+  readMetadata(id: string, opts?: RequestOptions): Promise<SandboxMeta>;
+  /** With the metadata the same request read. */
+  inspect(id: string, opts?: RequestOptions): Promise<Sandbox & { metadata: SandboxMeta }>;
+  /** Like `list`, but every page, and paused sandboxes too. */
+  listEvery(metadata: SandboxMeta, opts?: RequestOptions): Promise<ListedSandbox[]>;
+}
+
+/** A user's account behind the seam, as `forAccount` returns it. */
+export interface ConnectedProvider extends SandboxProvider {
+  readonly account: string;
+  /** Ids of all we started there, running or paused, on every page. The timeout covers all of them. */
+  listStarted(opts?: RequestOptions): Promise<string[]>;
+}
+
+export type ConnectedE2b = ConnectedProvider & { readonly templates: TemplateBuilder };
+
+/** A template and one build of it, as the provider names them. */
+export interface TemplateBuildRef {
+  templateId: string;
+  buildId: string;
+}
+
+/**
+ * Builds our template in a user's account. It may hold templates of their own, so pass only
+ * names and ids that we saved on the connection.
+ */
+export interface TemplateBuilder {
+  /** The template with this name, its newest build, and whether everyone can start it. Null when the name is free. */
+  find(name: string): Promise<{ templateId: string; buildId?: string; isPublic?: boolean } | null>;
+  /** Registers a template and a build, which stays "waiting" until `start`. */
+  create(name: string): Promise<TemplateBuildRef>;
+  start(build: TemplateBuildRef): Promise<void>;
+  /** "missing": the account has no such build. */
+  status(build: TemplateBuildRef): Promise<"waiting" | "building" | "ready" | "error" | "missing">;
+}
+
 /** Missing or rejected credentials; routes report it as the `config` failure. */
 export class SandboxConfigError extends Error {
   name = "SandboxConfigError";
+}
+
+// The next four are thrown only for a user's account. Our own accounts' errors, and what
+// routes and failover make of them, are unchanged.
+
+/** The provider refused the key itself (401), unlike a configuration mistake of ours. */
+export class SandboxKeyRejectedError extends SandboxConfigError {
+  name = "SandboxKeyRejectedError";
+}
+
+/** The key works but the account may not do this (403): blocked, or out of credit. */
+export class SandboxAccountBlockedError extends Error {
+  name = "SandboxAccountBlockedError";
+}
+
+/** The account has no template to create from yet: its build must be finished first. */
+export class SandboxTemplateNotReadyError extends SandboxConfigError {
+  name = "SandboxTemplateNotReadyError";
+}
+
+/** The account has no such image or snapshot to create from. */
+export class SandboxImageNotFoundError extends Error {
+  name = "SandboxImageNotFoundError";
+}
+
+/** No answer from the provider, or none that says the request worked: the network, its gateway or its API failed. */
+export class SandboxUnreachableError extends Error {
+  name = "SandboxUnreachableError";
 }
 
 /** The provider has no such sandbox: it expired, was killed or never existed. */

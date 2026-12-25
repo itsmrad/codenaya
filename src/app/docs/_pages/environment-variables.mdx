@@ -1,0 +1,50 @@
+import { PUBLIC_KEY_PREFIXES, MAX_ENV_VARS } from "@/features/integrations/env-keys";
+
+Environment variables give your app keys and settings without writing them into the code. Each project has its own.
+
+## Add a variable
+
+1. Press the key button **Environment variables** above the preview.
+2. Fill in **Key** and **Value**. A key holds letters, digits and underscores.
+3. Press **Save Variable**.
+4. Restart the preview, so the app gets the new value.
+
+To add many at once, choose **Paste a .env file** and paste the whole file. You see the list first, and nothing is saved until you press **Save variables**. Empty values are skipped. A project can hold {MAX_ENV_VARS} variables.
+
+## A key pasted into the chat
+
+Codenaya does not send a message that seems to hold a key. For most keys, a button above your text offers to store it, such as **Store as STRIPE_SECRET_KEY**. Press it once: the key becomes a secret variable, and only its name stays in your message. A variable you already have is never replaced. The agent never sees the value.
+
+If you paste several lines of an env file, use **Paste a .env file** as described above.
+
+## Public or secret
+
+The name decides which one it is.
+
+| | Public | Secret |
+| --- | --- | --- |
+| Name | Starts with a public prefix | Everything else |
+| Who can read it | Everyone who opens your app | Only your app's server code |
+| Shown again after saving | Yes | No |
+| Cloud sandbox | Yes | Yes |
+| In-browser preview | Yes | No |
+
+Public prefixes are {PUBLIC_KEY_PREFIXES.map((prefix, index) => <span key={prefix}>{index > 0 && ", "}<code>{prefix}</code></span>)}. Build tools copy these values into the code that runs in the browser.
+
+<Warning>
+Never give a secret a public prefix. A database password under a `VITE_` name can be read by anyone who opens the app.
+</Warning>
+
+Secrets are stored encrypted. To change one, save a new value under the same key. To turn a secret into a public variable, delete it first.
+
+## What the agent sees
+
+The agent sees the names of your variables, never the values. It uses the right name in the code and tells you which ones are missing.
+
+When the app needs a key while the agent works, a private card appears above the message box. It says what the key is for and where to get it. Paste the value there and press **Save**: it goes to your project's variables, and the agent is only told that it is saved. Press **Not now** to go on without it. The agent waits up to 15 minutes. Never paste a key into the chat itself.
+
+## What stays behind
+
+- [Share links](/docs/share-links) and copies made with **Remix** don't include secret values.
+- [GitHub](/docs/github) and [ZIP](/docs/download-zip) exports leave out `.env` files. Add the variables again at the host where you publish the app.
+- A duplicated or forked project starts without any variables.

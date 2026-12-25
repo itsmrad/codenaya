@@ -11,6 +11,7 @@ import { LabelStrip, TileRow, monoLabel } from "@/components/grid";
 import { ArrowUpRight, ExternalLink, LogOut, Pencil } from "@/components/icons";
 import { NameDialog } from "@/components/name-dialog";
 import { UserAvatar, useDisplayName } from "@/components/user-avatar";
+import { clearAllChatDrafts } from "@/lib/chat-drafts";
 import { webUrl } from "@/lib/http";
 import { font, useColors } from "@/lib/theme";
 
@@ -112,7 +113,10 @@ export default function AccountSettings() {
               confirmLabel: "Sign out",
               destructive: true,
             });
-            if (confirmed) signOut();
+            if (confirmed) {
+              await clearAllChatDrafts();
+              signOut();
+            }
           }}
         />
       </View>

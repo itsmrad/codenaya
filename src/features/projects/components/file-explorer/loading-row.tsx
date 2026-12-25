@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
 
-import { getItemPadding } from "./constants";
+import { getItemPadding, ROW } from "./constants";
 
 export const LoadingRow = ({
   className,
@@ -12,12 +12,12 @@ export const LoadingRow = ({
 }) => {
   return (
     <div className={cn(
-      "h-5.5 flex items-center text-muted-foreground",
+      ROW, "text-muted-foreground",
       className,
     )}
       style={{ paddingLeft: getItemPadding(level, true) }}
     >
-      <Spinner className="size-4 text-ring ml-0.5" />
+      <Spinner className="size-3.5 text-ring" />
     </div>
   );
 };

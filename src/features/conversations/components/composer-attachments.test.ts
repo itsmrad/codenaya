@@ -2,25 +2,25 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { ComposerImages } from "./composer-attachments";
+import { ComposerImageNotes } from "./composer-attachments";
 
 vi.mock("@/components/ai-elements/prompt-input", () => ({
   usePromptInputAttachments: () => ({ files: [{ id: "1" }] }),
-  PromptInputAttachments: () => null,
-  PromptInputAttachment: () => null,
   PromptInputButton: () => null,
 }));
 
 const render = () =>
   renderToStaticMarkup(
-    createElement(ComposerImages, {
+    createElement(ComposerImageNotes, {
+      draftKey: "draft",
+      lostImages: 0,
       acceptsImages: false,
       visionSwitch: { choice: { modelId: "m" }, name: "Sonnet", billing: "Uses your credits" },
       onSwitchModel: () => {},
     }),
   );
 
-describe("ComposerImages vision switch", () => {
+describe("ComposerImageNotes vision switch", () => {
   it("describes the Switch button by the billing note", () => {
     const html = render();
     const id = /aria-describedby="([^"]+)"/.exec(html)?.[1];

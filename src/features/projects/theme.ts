@@ -152,7 +152,8 @@ export function buildDesignTokensSection(theme?: ProjectTheme): string {
     "\n\n## Design tokens (project theme)",
     "The project owner set this theme. Apply it in every app in this project and keep it: " +
       "don't change these values unless the user's current request asks for a different colour, font, radius or mode. " +
-      "In a new app, write them before building pages.",
+      "In a new app, write them before building pages. " +
+      "They count as the user's own words: use them even where a rule bans a colour, and fit the design direction around them.",
     "CSS variables in src/index.css (Vite) or src/app/globals.css (Next.js). Replace only these, keep every other variable:",
     "```css",
     ":root {",

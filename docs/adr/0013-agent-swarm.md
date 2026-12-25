@@ -28,7 +28,7 @@ Constraints from the code:
 - **Swarm is a third message `mode`** (`"swarm"`, next to `"plan"`). It is still one
   `processMessage` run with one assistant message.
 - **The orchestrator is the run's model.** It is validated as today
-  (`validateModelChoice` → `resolveRunModel`: promo, spend caps, credits). Auto routes a
+  (`validateModelChoice` → `runStartRefusal`: promo, spend caps, credits). Auto routes a
   build to Sonnet 5.5. Workers are Haiku 5.5, resolved by `resolveWorkerModel` from the
   platform catalog (hidden entries allowed) or the user's key; otherwise the run's model.
 - **Planning is a tool, `delegateTasks`.** The orchestrator writes the shared foundation
@@ -71,8 +71,9 @@ Constraints from the code:
   (BYOK is unpriced, so only the step cap applies), and a 12-minute `step.invoke` timeout.
   Worker concurrency per owner is 16, that is 2 runs per owner × `MAX_SWARM_AGENTS`. The timeout counts
   queue time, so a second concurrent swarm's workers must never queue behind the first's.
-  The orchestrator plus integration share the existing `MAX_AGENT_STEPS=40`, to be tuned after
-  evals. Workers start no sandboxes in v1.
+  The orchestrator plus integration share `MAX_SWARM_ORCHESTRATOR_STEPS=40`, below the 100 of a
+  solo run because the workers do most of the work; to be tuned after evals. A swarm run that builds
+  solo keeps 100. Workers start no sandboxes in v1.
 - **Liveness.** Each worker turn upserts the parent's `turn-heartbeat` step, so the stalled
   and lost-run timers and the reaper work unchanged. Running tasks under a cancelled or
   finished parent show as cancelled; no extra row writes.
@@ -118,5 +119,6 @@ Constraints from the code:
   `SWARM_WORKER_SANDBOXES` (off by default), capped at 2 worker sandboxes per swarm
   (one constant, env-overridable, until the E2B plan is confirmed), and draws on a shared
   sandbox budget where previews always win.
+  A run that is stopped or fails is cleaned up by `stop-repair-sandboxes`: worker sandboxes killed, snapshot deleted.
   Filtered per-worker results can only be "scoped-ok" (the checks ignore sibling files);
   the integration verify is always unfiltered and stays the only "verified" signal.

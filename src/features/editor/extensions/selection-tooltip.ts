@@ -1,14 +1,17 @@
-import { Tooltip, showTooltip, EditorView } from "@codemirror/view";
+import { Tooltip, showTooltip, EditorView, keymap } from "@codemirror/view";
 import { StateField, EditorState } from "@codemirror/state";
+import { toast } from "sonner";
 import { showQuickEditEffect, quickEditState } from "./quick-edit";
-import { useChatStore } from "../../conversations/store/use-chat-store";
+import { addChatContext } from "../../conversations/store/chat-drafts";
 import { isMacPlatform } from "@/lib/hooks/use-is-mac";
+import { isSecretPath } from "../../../../convex/secretFiles";
 
 let editorView: EditorView | null = null;
 
 const createTooltipForSelection = (
   state: EditorState,
-  fileName: string
+  fileName: string,
+  onComment?: (view: EditorView) => void,
 ): readonly Tooltip[] => {
   const selection = state.selection.main;
 
@@ -26,7 +29,7 @@ const createTooltipForSelection = (
       pos: selection.to,
       above: false,
       strictSide: false,
-      create() {
+      create(view) {
         const dom = document.createElement("div");
         dom.className =
           "bg-popover text-popover-foreground z-50 rounded-sm border border-input p-1 shadow-md flex items-center gap-2 text-sm";
@@ -36,11 +39,16 @@ const createTooltipForSelection = (
         addToChatButton.className =
             "font-sans p-1 px-2 hover:bg-foreground/10 rounded-sm";
         addToChatButton.onclick = () => {
+          // The same files autocomplete skips.
+          if (isSecretPath(fileName)) {
+            toast.error("Files that hold secrets can't be added to chat.");
+            return;
+          }
           if (editorView) {
             const startLine = editorView.state.doc.lineAt(selection.from).number;
             const endLine = editorView.state.doc.lineAt(selection.to).number;
             const selectedText = editorView.state.doc.sliceString(selection.from, selection.to);
-            useChatStore.getState().addContext({
+            addChatContext({
               fileName,
               startLine,
               endLine,
@@ -75,6 +83,13 @@ const createTooltipForSelection = (
         };
 
         dom.appendChild(addToChatButton);
+        if (onComment) {
+          const commentButton = document.createElement("button");
+          commentButton.textContent = "Comment";
+          commentButton.className = addToChatButton.className;
+          commentButton.onclick = () => onComment(view);
+          dom.appendChild(commentButton);
+        }
         dom.appendChild(quickEditButton);
 
         return { dom };
@@ -83,18 +98,18 @@ const createTooltipForSelection = (
   ]
 }
 
-const selectionTooltipField = (fileName: string) => StateField.define<readonly Tooltip[]>({
+const selectionTooltipField = (fileName: string, onComment?: (view: EditorView) => void) => StateField.define<readonly Tooltip[]>({
   create(state) {
-    return createTooltipForSelection(state, fileName);
+    return createTooltipForSelection(state, fileName, onComment);
   },
 
   update(tooltips, transaction) {
     if (transaction.docChanged || transaction.selection) {
-      return createTooltipForSelection(transaction.state, fileName);
+      return createTooltipForSelection(transaction.state, fileName, onComment);
     }
     for (const effect of transaction.effects) {
       if (effect.is(showQuickEditEffect)) {
-        return createTooltipForSelection(transaction.state, fileName);
+        return createTooltipForSelection(transaction.state, fileName, onComment);
       }
     }
     return tooltips;
@@ -110,7 +125,9 @@ const captureViewExtension = EditorView.updateListener.of((update) => {
   editorView = update.view;
 });
 
-export const selectionTooltip = (fileName: string) => [
-  selectionTooltipField(fileName),
+/** `onComment` opens a comment on the selected lines; without it there is no such button. */
+export const selectionTooltip = (fileName: string, onComment?: (view: EditorView) => void) => [
+  selectionTooltipField(fileName, onComment),
   captureViewExtension,
+  onComment ? keymap.of([{ key: "Mod-j", run: (view) => { onComment(view); return true; } }]) : [],
 ];

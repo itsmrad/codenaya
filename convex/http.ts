@@ -1,9 +1,11 @@
 import { httpRouter } from "convex/server";
 import { Webhook } from "svix";
 
+import { MODEL_RELAY_PATH } from "../src/features/ai-providers/server/relay-claim";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { receiveDodoWebhook } from "./billingWebhook";
+import { relayModelCall } from "./modelRelay";
 
 const http = httpRouter();
 
@@ -12,6 +14,7 @@ type ClerkUserEvent =
       kind: "upsert";
       clerkUserId: string;
       email?: string;
+      emailVerified: boolean;
       name?: string;
       imageUrl?: string;
       updatedAt: number;
@@ -49,7 +52,7 @@ function parseClerkUserEvent(payload: unknown): ClerkUserEvent | null {
   const emails = Array.isArray(user.email_addresses) ? user.email_addresses : [];
   const primaryEmail = emails.find(
     (entry: { id?: unknown }) => entry?.id === user.primary_email_address_id,
-  ) as { email_address?: unknown } | undefined;
+  ) as { email_address?: unknown; verification?: { status?: unknown } | null } | undefined;
   const fullName = [user.first_name, user.last_name]
     .filter((part) => typeof part === "string" && part.length > 0)
     .join(" ");
@@ -58,6 +61,7 @@ function parseClerkUserEvent(payload: unknown): ClerkUserEvent | null {
     kind: "upsert",
     clerkUserId: user.id,
     email: optionalString(primaryEmail?.email_address),
+    emailVerified: primaryEmail?.verification?.status === "verified",
     name: optionalString(fullName) ?? optionalString(user.username),
     imageUrl: optionalString(user.image_url),
     updatedAt: user.updated_at,
@@ -109,6 +113,7 @@ http.route({
       await ctx.runMutation(internal.users.upsertFromClerk, {
         clerkUserId: event.clerkUserId,
         email: event.email,
+        emailVerified: event.emailVerified,
         name: event.name,
         imageUrl: event.imageUrl,
         updatedAt: event.updatedAt,
@@ -126,5 +131,8 @@ http.route({
 
 // Dodo Standard Webhooks receiver; see convex/billingWebhook.ts.
 http.route({ path: "/billing/webhook", method: "POST", handler: receiveDodoWebhook });
+
+// Streams a model reply for the run; see convex/modelRelay.ts.
+http.route({ path: MODEL_RELAY_PATH, method: "POST", handler: relayModelCall });
 
 export default http;

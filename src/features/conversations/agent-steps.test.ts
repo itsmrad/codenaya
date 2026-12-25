@@ -23,6 +23,7 @@ import {
   stepsFromResponse,
   toolResultError,
   turnHeartbeat,
+  withLiveSteps,
   writtenFilePaths,
 } from "./agent-steps";
 
@@ -51,6 +52,11 @@ describe("describeToolCall", () => {
         pathOf,
       ),
     ).toEqual(["src/App.jsx"]);
+  });
+
+  it("names the file a picture goes to, not its prompt", () => {
+    const input = { path: "./public/hero.png", prompt: "A kite", shape: "square" };
+    expect(describeToolCall({ name: "createImage", input }, pathOf)).toEqual(["public/hero.png"]);
   });
 
   it("joins created file names onto the parent folder path", () => {
@@ -186,6 +192,13 @@ describe("sanitizeAgentText", () => {
       "internationalization",
     );
   });
+
+  it("stays fast on a long run of whitespace", () => {
+    const text = `a${" ".repeat(32_000)}b`;
+    const start = performance.now();
+    expect(sanitizeAgentText(text)).toBe(text);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
 });
 
 describe("lastRunActivity", () => {
@@ -204,11 +217,11 @@ describe("lastRunActivity", () => {
 });
 
 describe("run stall thresholds (#493)", () => {
-  it("allow a long model turn before a run is called stalled", () => {
+  it("allow a long model turn before an old client calls a run stalled", () => {
     expect(STALLED_RUN_MS).toBeGreaterThanOrEqual(10 * 60_000);
   });
 
-  it("never fail a run server-side before the user is offered a retry", () => {
+  it("never fail a run server-side before an old client offers a retry", () => {
     expect(LOST_RUN_MS).toBeGreaterThan(STALLED_RUN_MS);
   });
 
@@ -224,15 +237,14 @@ describe("run stall thresholds (#493)", () => {
 
 describe("previewErrorsNote", () => {
   it("replaces the success summary when a finished run left the preview broken", () => {
-    expect(previewErrorsNote("completed", false, 1)).toBe("preview has 1 error");
-    expect(previewErrorsNote("completed", false, 2)).toBe("preview has 2 errors");
+    expect(previewErrorsNote("completed", 1)).toBe("preview has 1 error");
+    expect(previewErrorsNote("completed", 2)).toBe("preview has 2 errors");
   });
 
-  it("leaves running, stalled, stopped and clean runs alone", () => {
-    expect(previewErrorsNote("processing", false, 1)).toBeNull();
-    expect(previewErrorsNote("completed", true, 1)).toBeNull();
-    expect(previewErrorsNote("cancelled", false, 1)).toBeNull();
-    expect(previewErrorsNote("completed", false, 0)).toBeNull();
+  it("leaves running, stopped and clean runs alone", () => {
+    expect(previewErrorsNote("processing", 1)).toBeNull();
+    expect(previewErrorsNote("cancelled", 1)).toBeNull();
+    expect(previewErrorsNote("completed", 0)).toBeNull();
   });
 });
 
@@ -393,6 +405,48 @@ describe("writtenFilePaths", () => {
   });
 });
 
+it("gives a message the live steps only when it is the running reply", () => {
+  const live: AgentStep[] = [{ id: "write", kind: "tool", tool: "writeFiles", status: "running", startedAt: 1 }];
+  const running: { _id: string; steps?: AgentStep[] } = { _id: "m2" };
+  const finished = { _id: "m1", steps: [turnHeartbeat(1)] };
+  const run = { messageId: "m2", steps: live };
+  expect(withLiveSteps(running, run)).toEqual({ _id: "m2", steps: live });
+  expect(withLiveSteps(finished, run)).toBe(finished);
+  expect(withLiveSteps(running, null)).toBe(running);
+});
+
 it("describes search patterns as labels rather than file paths (#296)", () => {
   expect(describeToolCall({ name: "searchFiles", input: { pattern: "src/component", pathGlob: "**/*.ts" } }, () => undefined)).toEqual(["src/component"]);
+});
+
+describe("stepsFromResponse", () => {
+  const text = (content: string) => ({ type: "text", role: "assistant", content });
+  const calls = { type: "tool_call", role: "assistant", stop_reason: "tool", tools: [{ type: "tool", id: "c1", name: "listFiles", input: {} }] };
+  const steps = (output: object[], reasoning?: string) =>
+    stepsFromResponse(
+      { output, raw: JSON.stringify({ choices: [{ message: { reasoning } }] }) } as Parameters<typeof stepsFromResponse>[0], 3, 7, pathOf,
+    );
+  const call = expect.objectContaining({ id: "c1", kind: "tool", status: "running" });
+
+  it("records a turn's words apart from its reasoning, both still as thinking steps", () => {
+    expect(steps([text("I will list the files."), calls], "Hm")).toEqual([
+      { id: "words-c1", kind: "thinking", words: true, text: "I will list the files.", status: "done", startedAt: 7 },
+      { id: "thinking-c1", kind: "thinking", text: "Hm", status: "done", startedAt: 7 },
+      call,
+    ]);
+    expect(steps([calls], "Hm").map(({ id }) => id)).toEqual(["thinking-c1", "c1"]);
+    expect(steps([calls])).toEqual([call]);
+  });
+
+  it("cleans the words like the reply, and leaves a final turn's to the reply", () => {
+    expect(steps([text(`<think>See ${ID_A}.\n\n<suggestions>\nAdd a form\n</suggestions>`), calls])[0].text).toBe("See src/App.jsx.");
+    expect(steps([text("Done.")])).toEqual([]);
+    expect(steps([text("Done.")], "Hm")).toMatchObject([{ id: "thinking-final-3", text: "Hm" }]);
+  });
+
+  it("keeps the two within one step's cap, words first", () => {
+    const [words, thought] = steps([text("w".repeat(1_500)), calls], "r".repeat(5_000));
+    expect([words.text?.length, thought.text?.length]).toEqual([1_500, 500]);
+    expect(steps([text("w".repeat(3_000)), calls], "Hm")).toHaveLength(2);
+  });
 });

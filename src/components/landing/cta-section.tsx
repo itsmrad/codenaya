@@ -1,37 +1,26 @@
-"use client";
+import { StartLink } from "./start-link";
 
-import { motion } from "motion/react";
+import "./closing.css";
 
-import { GridCross } from "./section-header";
-import { LandingPromptComposer } from "./landing-prompt-composer";
-
-export const LandingCTA = () => {
-  return (
-    <section className="relative overflow-hidden border-b border-border">
-      {/* Dotted field, fading out from the centre */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(var(--color-foreground)_1px,transparent_1px)] [background-size:18px_18px] opacity-[0.12] [mask-image:radial-gradient(ellipse_55%_60%_at_50%_45%,black,transparent)]"
-      />
-      <GridCross className="-top-[5px] -left-[5px]" />
-      <GridCross className="-top-[5px] -right-[5px]" />
-
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.4 }}
-        transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-        className="relative mx-auto max-w-3xl px-6 py-24 text-center md:py-32"
-      >
-        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">[ Bring your own key ]</p>
-        <h2 className="mt-5 text-5xl font-medium leading-[1.04] tracking-[-0.03em] text-foreground md:text-7xl">
-          Build with <span className="text-brand">your model</span>
-        </h2>
-        <p className="mx-auto mt-5 max-w-lg text-lg leading-relaxed text-pretty text-muted-foreground">
-          BYOK runs use no credits. Import from GitHub, then export or download a ZIP.
-        </p>
-        <LandingPromptComposer className="mt-10 text-left" />
-      </motion.div>
-    </section>
-  );
-};
+/**
+ * The end of the page answers its start: the hero's land at night, in both
+ * themes, and one button back to the prompt box. The footer is set in the ink
+ * this drawing ends in.
+ */
+export const LandingCTA = () => (
+  <section className="close" aria-labelledby="close-title">
+    <picture>
+      <source media="(max-width: 1600px)" srcSet="/landing/v2/t1024-night.webp" />
+      {/* A plain img: re-encoding would blur the drawing's dots. */}
+      <img src="/landing/v2/d1440-night.webp" alt="" loading="lazy" decoding="async" />
+    </picture>
+    <div className="close-words">
+      <h2 id="close-title" className="section-title">
+        <span>Say </span>
+        <span>the word</span>
+      </h2>
+      <p>One sentence is enough to start.</p>
+      <StartLink />
+    </div>
+  </section>
+);

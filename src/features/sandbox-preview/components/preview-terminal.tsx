@@ -51,6 +51,8 @@ export const PreviewTerminal = ({ output, onClear }: PreviewTerminalProps) => {
     terminal.loadAddon(
       new WebLinksAddon((_event, uri) => window.open(uri, "_blank", "noopener,noreferrer")),
     );
+    // Logs take no input, so Tab moves on like anywhere else. xterm would cancel it.
+    terminal.attachCustomKeyEventHandler((event) => event.key !== "Tab");
     terminal.open(containerRef.current);
     terminal.onScroll(() => {
       const { viewportY, baseY } = terminal.buffer.active;

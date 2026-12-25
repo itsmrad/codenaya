@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { FileIcon, FolderIcon } from "@react-symbols/icons/utils";
-import { getItemPadding } from "./constants";
+import { cn } from "@/lib/utils";
+import { getItemPadding, ROW } from "./constants";
 import { onEntryKeyDown } from "./input-keys";
 
 export const CreateInput = ({
@@ -27,27 +27,17 @@ export const CreateInput = ({
   }
 
   return (
-    <div className="w-full flex items-center gap-1 h-5.5 bg-accent/30"
+    <div className={cn(ROW, "bg-accent")}
       style={{ paddingLeft: getItemPadding(level, type === "file") }}
     >
-      <div className="flex items-center gap-0.5">
-        {type === "folder" && (
-          <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-        )}
-        {type === "file" && (
-          <FileIcon fileName={value} autoAssign className="size-4" />
-        )}
-        {type === "folder" && (
-          <FolderIcon className="size-4" folderName={value} />
-        )}
-      </div>
+      {type === "folder" && <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />}
       <input
         autoFocus
         type="text"
         aria-label={`New ${type} name`}
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        className="flex-1 bg-transparent text-sm outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
+        className="min-w-0 flex-1 self-stretch rounded-[7px] bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
         onBlur={() => handleSubmit()}
         onKeyDown={(e) => onEntryKeyDown(e, handleSubmit, onCancel)}
       />

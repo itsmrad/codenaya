@@ -2,13 +2,12 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { readStoredAlerts } from "@/lib/push/stored-alerts";
+
 export type BuildSignalStatus = "idle" | "building" | "done";
 
-export interface ActiveRun {
-  steps?: unknown[];
-  status?: "processing" | "completed" | "cancelled" | string;
-  _id?: string;
-}
+/** The run going, whatever is known of it: only its presence counts. */
+export type ActiveRun = object;
 
 export const BUILD_SIGNAL_STORAGE_KEYS = {
   SOUND: "codenaya:build-sound-signal",
@@ -189,6 +188,30 @@ export const updateFaviconBadge = (status: BuildSignalStatus) => {
   };
 
   img.src = originalFaviconHref;
+};
+
+// ─── Browser Notification ──────────────────────────────────────────────
+
+/**
+ * Sends only if permission is already granted, and not where this device's own
+ * alerts are on: those tell the same, also without a tab. A click focuses the tab first.
+ */
+export const showBrowserNotification = (
+  title: string,
+  options: NotificationOptions,
+  onClick?: () => void,
+) => {
+  if (!("Notification" in window) || Notification.permission !== "granted" || readStoredAlerts()) return;
+  try {
+    const notif = new Notification(title, { icon: "/icon.svg", ...options });
+    notif.onclick = () => {
+      window.focus();
+      onClick?.();
+      notif.close();
+    };
+  } catch {
+    // Some browsers refuse a page-made notification.
+  }
 };
 
 // ─── Preferences Hook with Single Subscription & Snapshot Cache ────────
@@ -409,25 +432,12 @@ export const useBuildSignals = ({
       playBuildDoneChime();
     }
 
-    if (
-      notifEnabled &&
-      "Notification" in window &&
-      Notification.permission === "granted"
-    ) {
-      try {
-        const notif = new Notification("Your app is ready", {
-          body: "Open preview to see your changes",
-          icon: "/icon.svg",
-        });
-
-        notif.onclick = () => {
-          window.focus();
-          onOpenPreview?.();
-          notif.close();
-        };
-      } catch {
-        // Gracefully ignore notification dispatch errors
-      }
+    if (notifEnabled) {
+      showBrowserNotification(
+        "Your app is ready",
+        { body: "Open preview to see your changes" },
+        onOpenPreview,
+      );
     }
   }, [finishes, soundEnabled, notifEnabled, onOpenPreview]);
 

@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { getProvider, offeredAuthModes } from "../catalog";
 import type { CustomServerPrefill } from "../community-catalog";
 import {
@@ -163,7 +164,7 @@ const OAuthConnectPanel = ({
 
     if (state === "success") {
       return (
-        <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-emerald-600 dark:text-emerald-400">
+        <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-success">
           <CheckCircle2Icon
             aria-hidden="true"
             className="size-3 shrink-0 mt-0.5"
@@ -190,7 +191,7 @@ const OAuthConnectPanel = ({
 
     if (state === "error") {
       return (
-        <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-rose-600 dark:text-rose-400">
+        <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-destructive">
           <XCircleIcon aria-hidden="true" className="size-3 shrink-0 mt-0.5" />
           {error ?? FALLBACK_MESSAGE}
         </p>
@@ -213,7 +214,7 @@ const OAuthConnectPanel = ({
               Authorise with {displayName}
             </p>
             {isRecommended && (
-              <span className="inline-flex items-center rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+              <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                 Recommended
               </span>
             )}
@@ -311,6 +312,7 @@ export const ConnectApiKeyForm = ({
               serverUrl: isCustom ? value.serverUrl.trim() : undefined,
               projectId,
             },
+            timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<ConnectSuccess & { ok: true }>();
 
@@ -346,10 +348,10 @@ export const ConnectApiKeyForm = ({
 
     return (
       <div className="space-y-3">
-        <div className="flex items-start gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+        <div className="flex items-start gap-2.5 rounded-lg border border-success/30 bg-success-surface p-3">
           <CheckCircle2Icon
             aria-hidden="true"
-            className="size-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400"
+            className="size-4 shrink-0 mt-0.5 text-success"
           />
           <div className="space-y-1.5 min-w-0">
             <p className="text-xs font-medium text-foreground">
@@ -374,7 +376,7 @@ export const ConnectApiKeyForm = ({
                   </span>
                 ))}
                 {remaining > 0 && (
-                  <span className="inline-flex items-center px-1 py-0.5 text-[10px] text-muted-foreground/70">
+                  <span className="inline-flex items-center px-1 py-0.5 text-[10px] text-muted-foreground">
                     +{remaining} more
                   </span>
                 )}
@@ -428,8 +430,8 @@ export const ConnectApiKeyForm = ({
         : "We verify the key against the provider before saving it.";
 
   const communityNote = isCustom && prefill && !connection ? (
-    <div role="note" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5">
-      <InfoIcon aria-hidden="true" className="size-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
+    <div role="note" className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-surface p-2.5">
+      <InfoIcon aria-hidden="true" className="size-3.5 shrink-0 mt-0.5 text-warning" />
       <p className="text-[11px] leading-relaxed text-foreground">
         Community server — not reviewed by Codenaya. It connects as a custom server, so the agent asks for your
         approval before every tool call, including ones that claim to be read-only.

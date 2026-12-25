@@ -11,10 +11,20 @@
    theme inside the app's: a `.light` subtree of a dark app, or the reverse. */
 @custom-variant dark (&:is(.dark *):not(.dark .light *));
 
+/* Arial at Special Gothic's widths and line box, so the web font swaps in without a shift. */
+@font-face {
+  font-family: "Special Gothic Fallback";
+  src: local("Arial");
+  size-adjust: 94.86%;
+  ascent-override: 105.94%;
+  descent-override: 31.1%;
+  line-gap-override: 0%;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter);
+  --font-sans: var(--font-special-gothic);
   --font-mono: var(--font-plex-mono);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -52,41 +62,42 @@
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-text: var(--brand-text);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-surface: var(--destructive-surface);
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-well: var(--well);
+  /* The scrim behind dialogs and sheets, the same in both themes. */
+  --color-overlay: rgb(0 0 0 / 0.55);
+  --shadow-card: var(--elevation-card);
+  --shadow-float: var(--elevation-float);
 }
 
-/* Chat motion: the live-run pixel loader and the entry of newly arrived rows.
+/* Scene colours, the same in both themes: art, covers and glyph art only, never text or UI
+   state. `static` so canvas and SVG art can read the variables without a utility class. */
+@theme static {
+  --color-scene-sky: #3e8ede;
+  --color-scene-sky-high: #1f5fbf;
+  --color-scene-haze: #cfe4f5;
+  --color-scene-meadow: #7fa83b;
+  --color-scene-grass: #2f5d3a;
+  --color-scene-sun: #ffd23f;
+  --color-scene-poppy: #f2553d;
+  --color-scene-mauve: #8c6a8e;
+  --color-scene-rose: #e9a7a0;
+  --color-scene-night: #0d1730;
+  --color-scene-night-deep: #070d1e;
+  --color-scene-star: #dce8ff;
+}
+
+/* Chat motion: the entry of newly arrived rows.
    Adapted from Beautiful UI (beautifului.dev), MIT © 2026 Shane Levine — see
    THIRD_PARTY_NOTICES.md. */
 @theme {
-  --animate-pixel-on: pixel-on 650ms ease-in-out infinite;
   --animate-fade-up: fade-up 300ms cubic-bezier(0.23, 1, 0.32, 1) both;
-  /* "Building your app": a slow breath, not a ping (#478). */
-  --animate-build-glow: build-glow 2.6s ease-in-out infinite;
 
-  @keyframes pixel-on {
-    0%,
-    100% {
-      opacity: 0.15;
-    }
-    18%,
-    42% {
-      opacity: 1;
-    }
-    62% {
-      opacity: 0.15;
-    }
-  }
-  @keyframes build-glow {
-    0%,
-    100% {
-      opacity: 0.35;
-      transform: scale(0.9);
-    }
-    50% {
-      opacity: 0.8;
-      transform: scale(1.12);
-    }
-  }
   @keyframes fade-up {
     from {
       opacity: 0;
@@ -94,41 +105,8 @@
     }
   }
 
-  --animate-cursor-ripple: cursor-ripple 550ms cubic-bezier(0, 0.2, 0.8, 1) forwards;
-  --animate-cursor-pulse: cursor-pulse 1.2s ease-in-out infinite;
-  --animate-cursor-blink: cursor-blink 1.2s ease-in-out infinite;
   --animate-logo-cursor-blink: logo-cursor-blink 1.2s ease-in-out infinite;
 
-  @keyframes cursor-ripple {
-    0% {
-      scale: 0.8;
-      opacity: 0.9;
-    }
-    100% {
-      scale: 2.8;
-      opacity: 0;
-    }
-  }
-  @keyframes cursor-pulse {
-    0%, 100% {
-      scale: 1;
-      opacity: 0.85;
-    }
-    50% {
-      scale: 1.18;
-      opacity: 1;
-    }
-  }
-  @keyframes cursor-blink {
-    0%, 100% {
-      opacity: 1;
-      scale: 1;
-    }
-    50% {
-      opacity: 0.2;
-      scale: 0.8;
-    }
-  }
   @keyframes logo-cursor-blink {
     0%, 100% {
       opacity: 1;
@@ -139,53 +117,50 @@
   }
 }
 
-/* CustomCursor draws the pointer while it is on screen: hide the native one. */
-.custom-cursor-active,
-.custom-cursor-active * {
-  cursor: none !important;
-}
-
-/* 
- * Codenaya Design System
- * Dark Mode First — Cinematic Noir with Warm Amber Accent
- * Light Mode — Warm Ivory/Cream with Deep Contrast
- * 
- * Inspired by: Swiss/International, Japandi, Kinetic, Modernist
- */
+/* Day (`:root`, `.light`) and night (`.dark`). Every text pair is held to 4.5:1 by
+   theme-contrast.test.ts, so change a value here and run it. */
 
 :root,
 .light {
   --radius: 0.75rem;
-  --background: #faf8f5;
-  --foreground: #1a1a1a;
+  --background: #fbfcfd;
+  --foreground: #0e1526;
   --card: #ffffff;
-  --card-foreground: #1a1a1a;
+  --card-foreground: #0e1526;
   --popover: #ffffff;
-  --popover-foreground: #1a1a1a;
-  --primary: #1a1a1a;
-  --primary-foreground: #faf8f5;
-  --secondary: #f0ece6;
-  --secondary-foreground: #1a1a1a;
-  --muted: #f0ece6;
-  --muted-foreground: #6b6560;
-  --accent: #f0ece6;
-  --accent-foreground: #1a1a1a;
-  --destructive: #dc2626;
-  --border: rgba(26, 26, 26, 0.08);
-  --input: rgba(26, 26, 26, 0.08);
-  --ring: #e8824f;
-  --brand: #e8824f;
-  --brand-foreground: #1a1a1a;
-  /* Brand-coloured text: --brand is 2.56:1 on --background, this is 5.87:1 (#216). */
-  --brand-text: #a24415;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #1a1a1a;
-  --sidebar-border: rgba(26, 26, 26, 0.08);
-  --sidebar-primary: #1a1a1a;
-  --sidebar-primary-foreground: #faf8f5;
-  --sidebar-accent: #f0ece6;
-  --sidebar-accent-foreground: #1a1a1a;
-  --sidebar-ring: #e8824f;
+  --popover-foreground: #0e1526;
+  --primary: #0e1526;
+  --primary-foreground: #fbfcfd;
+  --secondary: #edf2f8;
+  --secondary-foreground: #0e1526;
+  --muted: #edf2f8;
+  --muted-foreground: #55617a;
+  --accent: #e1eaf4;
+  --accent-foreground: #0e1526;
+  --destructive: #c5331d;
+  --destructive-foreground: #ffffff;
+  --destructive-surface: #fde9e5;
+  --success: #2b7238;
+  --success-surface: #e6f3e3;
+  --warning: #8a5a00;
+  --warning-surface: #fff3cc;
+  --border: rgb(14 21 38 / 0.1);
+  --input: rgb(14 21 38 / 0.14);
+  --ring: #3e8ede;
+  --brand: #1f6fd0;
+  --brand-foreground: #ffffff;
+  --brand-text: #1b5db8;
+  --well: #f4f7fb;
+  --sidebar: #f4f7fb;
+  --sidebar-foreground: #0e1526;
+  --sidebar-border: rgb(14 21 38 / 0.1);
+  --sidebar-primary: #0e1526;
+  --sidebar-primary-foreground: #fbfcfd;
+  --sidebar-accent: #e1eaf4;
+  --sidebar-accent-foreground: #0e1526;
+  --sidebar-ring: #3e8ede;
+  --elevation-card: 0 1px 2px rgb(14 21 38 / 0.05), 0 4px 16px -8px rgb(14 21 38 / 0.12);
+  --elevation-float: 0 2px 6px rgb(14 21 38 / 0.08), 0 16px 40px -16px rgb(14 21 38 / 0.28);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -194,35 +169,44 @@
 }
 
 .dark {
-  --background: #09090b;
-  --foreground: #f0ece6;
-  --card: #131316;
-  --card-foreground: #f0ece6;
-  --popover: #131316;
-  --popover-foreground: #f0ece6;
-  --primary: #f0ece6;
-  --primary-foreground: #09090b;
-  --secondary: #1c1c20;
-  --secondary-foreground: #f0ece6;
-  --muted: #1c1c20;
-  --muted-foreground: #8a8580;
-  --accent: #252529;
-  --accent-foreground: #f0ece6;
-  --destructive: #ef4444;
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.08);
-  --ring: #e8824f;
-  --brand: #e8824f;
-  --brand-foreground: #09090b;
-  --brand-text: var(--brand);
-  --sidebar: #131316;
-  --sidebar-foreground: #f0ece6;
-  --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-primary: #f0ece6;
-  --sidebar-primary-foreground: #09090b;
-  --sidebar-accent: #252529;
-  --sidebar-accent-foreground: #f0ece6;
-  --sidebar-ring: #e8824f;
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  --card: #111111;
+  --card-foreground: #ededed;
+  --popover: #171717;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1f1f1f;
+  --secondary-foreground: #ededed;
+  --muted: #1a1a1a;
+  --muted-foreground: #a1a1a1;
+  --accent: #262626;
+  --accent-foreground: #ededed;
+  --destructive: #ff6b6b;
+  --destructive-foreground: #0a0a0a;
+  --destructive-surface: #2a1314;
+  --success: #62c073;
+  --success-surface: #0f2415;
+  --warning: #f5b83d;
+  --warning-surface: #2a2009;
+  --border: rgb(255 255 255 / 0.1);
+  --input: rgb(255 255 255 / 0.16);
+  --ring: #52a8ff;
+  --brand: #52a8ff;
+  --brand-foreground: #0a0a0a;
+  --brand-text: #6cb6ff;
+  --well: #050505;
+  --sidebar: #050505;
+  --sidebar-foreground: #ededed;
+  --sidebar-border: rgb(255 255 255 / 0.1);
+  --sidebar-primary: #ededed;
+  --sidebar-primary-foreground: #0a0a0a;
+  --sidebar-accent: #262626;
+  --sidebar-accent-foreground: #ededed;
+  --sidebar-ring: #52a8ff;
+  --elevation-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 4px 16px -8px rgb(0 0 0 / 0.6);
+  --elevation-float: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 16px 40px -16px rgb(0 0 0 / 0.8);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -236,6 +220,15 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Special Gothic's space is narrow, so words run together in small bold labels. */
+    word-spacing: 0.8px;
+  }
+  /* Browsers reset it on form controls. */
+  button, input, select, textarea {
+    word-spacing: inherit;
+  }
+  pre, code, kbd, samp, .font-mono, .cm-editor, .xterm {
+    word-spacing: normal;
   }
 }
 
@@ -302,10 +295,28 @@ html.lenis, html.lenis body {
   opacity: 0.45;
 }
 
+/* What "Find in this chat" found, and the one it is at. */
+::highlight(chat-find) {
+  background-color: var(--warning-surface);
+  color: var(--foreground);
+}
+::highlight(chat-find-current) {
+  background-color: var(--warning);
+  color: var(--background);
+}
+
+/* The marks behind the chat's text box (composer-text-marks.tsx): the layer's text is unseen until one colours it. */
+::highlight(composer-code) {
+  background-color: var(--muted);
+}
+::highlight(composer-bold) {
+  color: var(--foreground);
+}
+
 /* Assistant replies in the chat panel: compact prose sized for a side panel.
    Unlayered so it overrides Streamdown's utility classes. */
 .chat-prose {
-  @apply text-sm leading-6 text-foreground;
+  @apply text-sm/[23px] text-foreground;
   overflow-wrap: anywhere;
 }
 .chat-prose :is([data-streamdown="heading-1"], [data-streamdown="heading-2"]) {
@@ -331,6 +342,10 @@ html.lenis, html.lenis body {
 .chat-prose :is(.task-list-item > input, .task-list-item > p:first-child > input) {
   @apply absolute top-[0.3em] left-0 m-0;
 }
+/* A table scrolls sideways, so its columns stay as wide as their longest word. */
+.chat-prose [data-streamdown="table"] {
+  overflow-wrap: break-word;
+}
 .chat-prose [data-streamdown="inline-code"] {
   @apply rounded bg-muted px-1 py-0.5 font-mono text-[12.5px];
 }
@@ -355,8 +370,13 @@ html.lenis, html.lenis body {
 .chat-prose [data-streamdown="code-block-body"] {
   @apply overflow-x-auto rounded-none border-0 bg-transparent p-3 font-mono text-[12.5px] leading-5;
 }
+/* As wide as its longest line, so that a change of that is a change of size (wide-blocks.ts). */
 .chat-prose [data-streamdown="code-block-body"] pre {
-  @apply bg-transparent;
+  @apply w-max min-w-full bg-transparent;
+}
+/* An outline inside the box: the block cuts off what is around it. */
+.chat-prose :is([data-streamdown="code-block-body"], :has(> [data-streamdown="table"])):focus-visible {
+  @apply outline-2 -outline-offset-2 outline-ring;
 }
 /* After the block rules above, which otherwise beat Streamdown's layered
    first/last-child resets and pad the reply box (#467). */
@@ -367,80 +387,16 @@ html.lenis, html.lenis body {
   @apply mb-0;
 }
 
-/* Chat composer: raised rounded box with a soft focus ring. Unlayered so it
+/* Chat composer: one solid raised box, with a clear focus ring. Unlayered so it
    overrides the shared InputGroup's utility classes. */
 .chat-composer [data-slot="input-group"] {
-  @apply rounded-xl! border-input bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_16px_-8px_rgb(0_0_0/0.08)] transition-[box-shadow,border-color] duration-150 dark:bg-card dark:shadow-none;
+  @apply rounded-2xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none dark:bg-card;
 }
-.chat-composer [data-slot="input-group"]:focus-within {
-  @apply border-ring/40 ring-2 ring-ring/15;
+.chat-composer [data-slot="input-group"]:has(textarea:focus) {
+  @apply border-ring ring-[3px] ring-ring/20;
 }
 .chat-composer [data-slot="input-group-control"] {
   @apply resize-none bg-transparent outline-none dark:bg-transparent;
-}
-
-/* While the prompt box has focus, a light orbits its border and an ambient
-   orange glow turns behind it. */
-@property --composer-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-@keyframes composer-orbit {
-  to {
-    --composer-angle: 360deg;
-  }
-}
-.composer-orbit {
-  position: relative;
-}
-.composer-orbit::before,
-.composer-orbit::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 400ms ease;
-  background: conic-gradient(
-    from var(--composer-angle),
-    transparent 0%,
-    var(--brand) 10%,
-    color-mix(in oklab, var(--brand) 45%, white) 16%,
-    transparent 30%,
-    transparent 50%,
-    color-mix(in oklab, var(--brand) 70%, transparent) 62%,
-    transparent 78%
-  );
-  animation: composer-orbit 4s linear infinite;
-}
-/* The orbiting light: a 1.5px ring over the border. */
-.composer-orbit::before {
-  inset: -1px;
-  z-index: 2;
-  padding: 1.5px;
-  border-radius: inherit;
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
-}
-/* The ambient light: the same gradient, blurred out behind the box. */
-.composer-orbit::after {
-  inset: -10px;
-  z-index: -1;
-  border-radius: 1rem;
-  filter: blur(22px);
-}
-.composer-orbit:focus-within::before {
-  opacity: 1;
-}
-.composer-orbit:focus-within::after {
-  opacity: 0.55;
-}
-@media (prefers-reduced-motion: reduce) {
-  .composer-orbit::before,
-  .composer-orbit::after {
-    animation: none;
-  }
 }
 
 /* The prompt box's model menu (Radix Select): a plain scrollbar instead of
@@ -461,8 +417,8 @@ html.lenis, html.lenis body {
   padding: 0.25rem;
 }
 
-/* The prompt box window (PromptComposer): the shared InputGroup flattened
-   into it, so the window draws the border and focus ring. */
+/* The prompt box (PromptComposer): the shared InputGroup flattened into it,
+   so the box draws the border and focus ring. */
 .composer-window [data-slot="input-group"] {
   /* Visible overflow, so a toolbar menu can open up over the prompt. */
   @apply overflow-visible! rounded-none! border-0! bg-transparent! shadow-none! ring-0!;
@@ -484,7 +440,7 @@ html.lenis, html.lenis body {
   @apply flex;
 }
 .templates-grid button[aria-label^="Use the"] {
-  @apply flex flex-col rounded-none! border-border bg-transparent shadow-none! transition-colors hover:bg-brand/[0.04] sm:border-0 sm:border-r sm:border-b;
+  @apply flex flex-col rounded-none! p-4 sm:p-6 border-border bg-transparent shadow-none! transition-colors hover:bg-brand/[0.04] sm:border-0 sm:border-r sm:border-b;
 }
 /* The frame's rails close the last column. */
 @media (min-width: 40rem) and (max-width: 63.99rem) {
@@ -497,18 +453,15 @@ html.lenis, html.lenis body {
     border-right-width: 0;
   }
 }
-.templates-grid button[aria-label^="Use the"] > div:first-child {
-  @apply border-b border-border;
-}
 /* Tags sit on the bottom edge, so a one-line description doesn't misalign the row. */
 .templates-grid button[aria-label^="Use the"] > div:last-child {
-  @apply flex flex-1 flex-col p-6;
+  @apply flex flex-1 flex-col pt-5;
 }
 .templates-grid button[aria-label^="Use the"] > div:last-child > div:last-child {
   @apply mt-auto pt-3;
 }
 .templates-grid button[aria-label^="Use the"] [data-slot="badge"] {
-  @apply rounded-sm bg-muted font-mono text-[9px] tracking-[0.08em] text-muted-foreground uppercase;
+  @apply rounded-sm bg-muted text-[11px] text-muted-foreground;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -516,23 +469,6 @@ html.lenis, html.lenis body {
   [class*="animate-[landing-"] {
     animation: none !important;
   }
-}
-
-/* Generated project covers (ProjectCover): a two-hue gradient picked from the
-   project id, light or deep to match the theme. */
-.project-cover {
-  --cover-accent: oklch(0.62 0.17 var(--cover-h));
-  background:
-    radial-gradient(at 15% 10%, oklch(0.92 0.025 var(--cover-h)) 0, transparent 60%),
-    radial-gradient(at 90% 95%, oklch(0.91 0.025 var(--cover-h2)) 0, transparent 55%),
-    oklch(0.96 0.008 var(--cover-h));
-}
-.dark .project-cover {
-  --cover-accent: oklch(0.7 0.15 var(--cover-h));
-  background:
-    radial-gradient(at 15% 10%, oklch(0.3 0.03 var(--cover-h)) 0, transparent 60%),
-    radial-gradient(at 90% 95%, oklch(0.28 0.03 var(--cover-h2)) 0, transparent 55%),
-    oklch(0.2 0.008 var(--cover-h));
 }
 
 /* ─── Finishing touches ─── */
@@ -560,24 +496,6 @@ html.lenis, html.lenis body {
   opacity: 1;
 }
 
-/* A light sweep across a brand button on hover. */
-@utility sheen {
-  position: relative;
-  overflow: hidden;
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    transform: translateX(-120%);
-    background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.35) 50%, transparent 65%);
-    transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  &:hover::after {
-    transform: translateX(120%);
-  }
-}
-
 /* The theme switch grows as a circle (revealTheme), so no cross-fade. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -586,8 +504,7 @@ html.lenis, html.lenis body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spotlight::before,
-  .sheen::after {
+  .spotlight::before {
     display: none;
   }
 }

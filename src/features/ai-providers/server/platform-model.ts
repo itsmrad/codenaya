@@ -9,6 +9,8 @@ import {
 } from "../platform";
 import { buildAgentKitModel } from "./agentkit-model";
 import { buildAiSdkModel } from "./ai-sdk-model";
+import { RELAY_FAILED } from "./relay-claim";
+import { KEY_REFUSED_STATUSES, keyRefusalStatus } from "./test-connection";
 import { api } from "../../../../convex/_generated/api";
 import { AI_NOT_CONFIGURED_MESSAGE } from "@/features/conversations/failed-run-reply";
 
@@ -17,7 +19,8 @@ import { AI_NOT_CONFIGURED_MESSAGE } from "@/features/conversations/failed-run-r
  * admin's catalog in /admin, else `NEXT_PUBLIC_AI_PROVIDER`'s curated one
  * (ADR 0005). Every run takes its provider from the route it resolved, never
  * the env alone. Server only: this is the one place that reads the platform keys.
- * They never reach the client, Convex, a step result or a log.
+ * They never reach the client, a step result or a log. Through Convex they only pass, as the
+ * header of a call the model relay makes (ADR 0019).
  *
  * Keys are read at call time, not module load, so importing this file never
  * fails when one is absent (that would break `next build`).
@@ -53,6 +56,35 @@ export function isPlatformConfigured(provider: PlatformProviderId): boolean {
     `[ai-provider] ${PLATFORM_KEY_ENV[provider]} is not set, so platform AI on ${provider} is unavailable.`,
   );
   return false;
+}
+
+/** For the operator only: users get `AI_NOT_CONFIGURED_MESSAGE`. */
+const logRefusal = (status: number) =>
+  console.error(`[ai-provider] The provider refused the platform's own key with HTTP ${status}. Check the key's limit and the account behind it.`);
+
+/**
+ * Whether the provider refuses the platform's key now. Inngest retries a failed
+ * inference for minutes whatever its status and only then tells the run, so a
+ * run asks here: at its start for free (OpenRouter only), and before a retry with
+ * `probeModel`, which costs the platform one token. False without a clear refusal.
+ */
+export async function platformKeyRefused(provider: PlatformProviderId, probeModel?: string): Promise<boolean> {
+  const apiKey = platformKeyOrNull(provider);
+  const status = apiKey && (await keyRefusalStatus({ provider, apiKey, model: probeModel }));
+  if (!status) return false;
+  logRefusal(status);
+  return true;
+}
+
+const REFUSED_CALL = new RegExp(`(?:status code|${RELAY_FAILED}): (${KEY_REFUSED_STATUSES.join("|")})\\b`);
+
+/** Whether a call on the platform's key failed because the provider refuses the key: the AI SDK's error, Inngest's or the relay's. */
+export function isPlatformKeyRefusal(error: unknown): boolean {
+  const { statusCode, message } = (error ?? {}) as { statusCode?: unknown; message?: unknown };
+  const status = Number(statusCode ?? REFUSED_CALL.exec(String(message))?.[1]);
+  if (!KEY_REFUSED_STATUSES.includes(status)) return false;
+  logRefusal(status);
+  return true;
 }
 
 /** The provider's key. Throws, naming the variable to set. */

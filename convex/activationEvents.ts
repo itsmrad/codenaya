@@ -82,12 +82,22 @@ export async function recordSignedUp(ctx: MutationCtx, userId: string, at: numbe
   }
 }
 
+/** Whether the project still has no first build among its events of this name. */
+const noFirstBuildYet = async (ctx: QueryCtx, projectId: Id<"projects">, name: "run_started" | "run_finished") =>
+  !(await ctx.db
+    .query("activationEvents")
+    .withIndex("by_projectId_and_name_and_firstBuild", (q) =>
+      q.eq("projectId", projectId).eq("name", name).eq("props.firstBuild", true),
+    )
+    .first());
+
 /**
  * `run_started` for a new assistant placeholder. `firstBuild` (here and on
- * `run_finished`) means the project's first run to start (or finish).
+ * `run_finished`) means the first run its user started (or that finished): a
+ * bot's run is never the first build and doesn't take it from the user's.
  */
-export async function recordRunStarted(ctx: MutationCtx, projectId: Id<"projects">) {
-  const firstBuild = !(await earliestProjectEvent(ctx, projectId, "run_started"));
+export async function recordRunStarted(ctx: MutationCtx, projectId: Id<"projects">, { byBot = false } = {}) {
+  const firstBuild = !byBot && (await noFirstBuildYet(ctx, projectId, "run_started"));
   await recordProjectEvent(ctx, projectId, { name: "run_started", props: { firstBuild } });
   // A separate indexed name keeps later runs out of the report's cohort limit.
   if (firstBuild) await recordProjectEvent(ctx, projectId, { name: "first_build_started" });
@@ -102,12 +112,13 @@ export async function recordRunFinished(
   ctx: MutationCtx,
   message: Doc<"messages"> | null,
   outcome: "ok" | "error" | "cancelled",
+  { byBot = false, quiet = false } = {},
 ) {
   if (!message || message.role !== "assistant" || message.status !== "processing") return;
-  const firstBuild = !(await earliestProjectEvent(ctx, message.projectId, "run_finished"));
+  const firstBuild = !byBot && (await noFirstBuildYet(ctx, message.projectId, "run_finished"));
   await recordProjectEvent(ctx, message.projectId, {
     name: "run_finished",
-    props: { outcome, firstBuild },
+    props: { outcome, firstBuild, ...(quiet ? { quiet: true as const } : {}) },
   });
 }
 

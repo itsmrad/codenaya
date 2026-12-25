@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { badgeSnippets } from "@/lib/badge-snippets";
 import { copyToClipboard } from "@/lib/clipboard";
+import { convexErrorMessage } from "@/lib/convex-error";
 import { ProjectCover } from "@/components/project-cover";
 import { SIGN_IN_URL } from "@/features/auth/constants";
 
@@ -104,8 +105,8 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
     }
     try {
       await vote({ showcaseProjectId: displayProject._id, vote: direction });
-    } catch {
-      toast.error("Failed to vote");
+    } catch (error) {
+      toast.error(convexErrorMessage(error, "Failed to vote"));
     }
   };
 
@@ -154,6 +155,7 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
               variant={userVote === "up" ? "default" : "ghost"}
               className="h-8 px-3 gap-1.5"
               aria-label={`Upvote (${displayProject.upvotes})`}
+              aria-pressed={userVote === "up"}
               onClick={() => handleVote("up")}
             >
               <ArrowUpIcon className="size-3.5" />
@@ -165,6 +167,7 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
               variant={userVote === "down" ? "default" : "ghost"}
               className="h-8 px-3 gap-1.5"
               aria-label={`Downvote (${displayProject.downvotes})`}
+              aria-pressed={userVote === "down"}
               onClick={() => handleVote("down")}
             >
               <ArrowDownIcon className="size-3.5" />
@@ -201,7 +204,7 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
             <Button
               onClick={remix}
               disabled={isRemixing || isAuthLoading}
-              className="gap-2 bg-brand text-brand-foreground hover:bg-brand/90"
+              className="gap-2"
             >
               <GitForkIcon className="size-4" />
               {isRemixing ? "Remixing..." : "Remix"}
@@ -218,7 +221,7 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
         <div className="space-y-3">
           {displayProject.techStack.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Tech Stack
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -232,7 +235,7 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
           )}
           {displayProject.designStyle.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Design Style
               </p>
               <div className="flex flex-wrap gap-1.5">

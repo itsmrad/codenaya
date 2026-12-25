@@ -301,3 +301,85 @@ describe("aiProviders", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("pictures per run", () => {
+  const seedRun = (t: TestConvex, ownerId = ALICE) =>
+    t.run(async (ctx) => {
+      const projectId = await ctx.db.insert("projects", { name: "App", ownerId, updatedAt: 0 });
+      const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 0 });
+      const messageId = await ctx.db.insert("messages", {
+        projectId, conversationId, role: "assistant", content: "", status: "processing",
+      });
+      return { projectId, messageId };
+    });
+  const claimer = (t: TestConvex, ids: Awaited<ReturnType<typeof seedRun>>) => (claimId: string) =>
+    t.mutation(api.aiProviders.claimImage, { internalKey: INTERNAL_KEY, ...ids, claimId });
+
+  test("is off until the owner sets it, and off again with 0", async () => {
+    const t = setup();
+    const keyId = await createKey(t, ALICE);
+    const { projectId } = await seedRun(t);
+    const perRun = () => t.query(api.aiProviders.getImagesPerRun, { internalKey: INTERNAL_KEY, projectId });
+    expect(await perRun()).toBe(0);
+
+    await as(t, ALICE).mutation(api.aiProviders.setImagesPerRun, { keyId, imagesPerRun: 3 });
+    expect(await perRun()).toBe(3);
+    expect((await as(t, ALICE).query(api.aiProviders.list, {}))[0].imagesPerRun).toBe(3);
+
+    await as(t, ALICE).mutation(api.aiProviders.setImagesPerRun, { keyId, imagesPerRun: 0 });
+    expect(await perRun()).toBe(0);
+  });
+
+  test("refuses another user, a signed-out one, an unlisted number and a provider without pictures", async () => {
+    const t = setup();
+    const keyId = await createKey(t, ALICE);
+    const anthropicId = await createKey(t, ALICE, { provider: "anthropic" });
+    const set = (user: Pick<TestConvex, "mutation">, id: typeof keyId, imagesPerRun: number) =>
+      user.mutation(api.aiProviders.setImagesPerRun, { keyId: id, imagesPerRun });
+
+    await expect(set(as(t, BOB), keyId, 3)).rejects.toMatchObject({ data: { code: "NOT_FOUND" } });
+    await expect(set(t, keyId, 3)).rejects.toThrow();
+    await expect(set(as(t, ALICE), keyId, 1000)).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+    await expect(set(as(t, ALICE), anthropicId, 3)).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+    expect((await t.run((ctx) => ctx.db.get("aiProviderKeys", keyId)))?.imagesPerRun).toBeUndefined();
+  });
+
+  test("a run claims up to the limit, each claim once, also at the same moment", async () => {
+    const t = setup();
+    const keyId = await createKey(t, ALICE);
+    await as(t, ALICE).mutation(api.aiProviders.setImagesPerRun, { keyId, imagesPerRun: 3 });
+    const claim = claimer(t, await seedRun(t));
+
+    expect(await claim("a")).toMatchObject({ refused: null, left: 2, key: { _id: keyId } });
+    expect(await claim("a")).toEqual({ refused: "repeated" });
+    const results = await Promise.all(["b", "c", "d"].map(claim));
+    expect(results.filter(({ refused }) => refused === null)).toHaveLength(2);
+    expect(results.filter(({ refused }) => refused === "limit")).toHaveLength(1);
+    // The next run starts from zero.
+    expect(await claimer(t, await seedRun(t))("e")).toMatchObject({ refused: null, left: 2 });
+  });
+
+  test("a claim never uses another user's key, a rejected one, or one switched off", async () => {
+    const t = setup();
+    const keyId = await createKey(t, ALICE);
+    await as(t, ALICE).mutation(api.aiProviders.setImagesPerRun, { keyId, imagesPerRun: 3 });
+    expect(await claimer(t, await seedRun(t, BOB))("a")).toEqual({ refused: "off" });
+
+    await t.mutation(api.system.updateAiProviderKeyStatus, { internalKey: INTERNAL_KEY, keyId, userId: ALICE, status: "invalid" });
+    expect(await claimer(t, await seedRun(t))("a")).toEqual({ refused: "off" });
+  });
+
+  test("a stopped run, another project and a wrong internal key can't claim", async () => {
+    const t = setup();
+    const keyId = await createKey(t, ALICE);
+    await as(t, ALICE).mutation(api.aiProviders.setImagesPerRun, { keyId, imagesPerRun: 3 });
+    const run = await seedRun(t);
+    const other = await seedRun(t);
+
+    await expect(claimer(t, { ...run, projectId: other.projectId })("a")).rejects.toMatchObject({ data: { code: "CONFLICT" } });
+    await expect(t.mutation(api.aiProviders.claimImage, { ...run, internalKey: "wrong", claimId: "a" })).rejects.toThrow();
+    await expect(t.query(api.aiProviders.getImagesPerRun, { projectId: run.projectId, internalKey: "wrong" })).rejects.toThrow();
+    await t.run((ctx) => ctx.db.patch("messages", run.messageId, { status: "cancelled" }));
+    await expect(claimer(t, run)("a")).rejects.toMatchObject({ data: { code: "CONFLICT" } });
+  });
+});

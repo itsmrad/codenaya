@@ -1,0 +1,43 @@
+Codenaya saves a copy of your files before each run that may change them. If you don't like what the agent did, go back.
+
+## Undo one run
+
+1. Find the reply in the chat.
+2. Press **Restore to before this run** and confirm.
+3. Look at the preview. If it was a mistake, press **Undo** in the message that appears.
+
+<Warning>
+Everything after the checkpoint is undone, not only that run. That includes edits you made yourself.
+</Warning>
+
+## Change a request and run it again
+
+1. Press **Edit and run again** under a message you sent. Under the last reply you can also press **Try again with another model**.
+2. Change the text or pick a model. The window lists the files that go back.
+3. Press **Run again**.
+
+The new run takes the place of the old request and everything after it, in the chat and in your files. To get the files back, restore the checkpoint **Before running again** in **Version history**. It costs credits like any other run.
+
+If the checkpoint from before the request is gone, only the chat goes back and your files stay as they are. You can't do this during a run, or when a lot happened after the request.
+
+## Go back further
+
+Press **Version history** at the top of the chat. It lists the checkpoints, each named after the message that started the run. Press **Restore** on one. You can't restore while the agent works.
+
+A restore changes files only. Your chat, your environment variables and anything in a connected service, such as a database, stay as they are.
+
+## Fork from a checkpoint
+
+**Fork from here** makes a new project from an old checkpoint and leaves this one alone. Use it to try a second idea next to the first. It also works during a run.
+
+The fork gets the files, the instructions, the design and the project's skills. It does not get chats, environment variables or integrations.
+
+## What is kept
+
+- The last 20 checkpoints of a project. Older ones are removed.
+- Checkpoints from before a restore, from before a pull from GitHub and from before you delete a file, too. They count towards the 20.
+- Runs of your bots have room of their own, for 5 more.
+- None for **Ask / Plan**, because it changes nothing.
+- None for projects with more than 2,000 files. Push those to [GitHub](/docs/github) often.
+
+To keep a version for good, push it to GitHub or download a [ZIP](/docs/download-zip).

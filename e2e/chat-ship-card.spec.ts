@@ -84,6 +84,8 @@ test.describe("after a run", () => {
         content: "",
         status: "processing",
       });
+      // Verdicts need a recorded trail: a completed reply with no steps is treated as legacy.
+      await system.mutation(api.system.upsertMessageSteps, { internalKey, messageId, steps: [] });
       await system.mutation(api.system.updateMessageContent, { internalKey, messageId, content, ...fields });
     };
     await reply("- A landing page is running in the preview.", { suggestions: [OLD_CHIP], firstBuild: true });
@@ -106,7 +108,7 @@ test.describe("after a run", () => {
     // One card, under the first build's reply. Each button opens the IDE's own UI.
     const card = page.getByRole("group", { name: "Share your app" });
     await expect(card).toHaveCount(1);
-    await expect(card).toContainText("Your app is running in the preview");
+    await expect(card).toContainText("Your app is running");
     await page.screenshot({ path: testInfo.outputPath("ship-card.png") });
     await card.getByRole("button", { name: "Publish to showcase" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();

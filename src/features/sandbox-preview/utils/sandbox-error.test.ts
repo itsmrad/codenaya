@@ -6,6 +6,7 @@ describe("classifySandboxError", () => {
   it("uses the code the route sends", () => {
     expect(classifySandboxError({ code: "config", status: 200 })).toBe("config");
     expect(classifySandboxError({ code: "rate_limit" })).toBe("rate_limit");
+    expect(classifySandboxError({ code: "account", status: 503 })).toBe("account");
     expect(classifySandboxError({ code: "transient", status: 503 })).toBe(
       "transient",
     );
