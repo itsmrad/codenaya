@@ -6,6 +6,7 @@ import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { CopyIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { PanelDialog, type PanelDialogState } from "@/components/panel-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -41,8 +42,19 @@ const reviewText = (tooLarge: boolean, snapshot: boolean, savedVersion: boolean)
   ].join(" "),
 });
 
-/** Share only the running website, with owner-selected version and lifetime. */
-export const SharePopover = ({ projectId, trigger, className }: { projectId: Id<"projects">; trigger?: React.ReactNode; className?: string }) => {
+/** Around the panel: a dialog that is opened from outside, or a popover under its own button. */
+const ShareFrame = ({ inDialog, className, children, ...state }: PanelDialogState & { inDialog: boolean; className?: string; children: React.ReactNode }) =>
+  inDialog ? <PanelDialog title="Share" {...state}>{children}</PanelDialog> : (
+    <Popover {...state}>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label="Share" title="Share" className={className}>Share</button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80 max-w-[calc(100vw-1.5rem)]" align="end">{children}</PopoverContent>
+    </Popover>
+  );
+
+/** Share only the running website, with owner-selected version and lifetime. `dialog`: see `ShareFrame`. */
+export const SharePopover = ({ projectId, dialog, className }: { projectId: Id<"projects">; dialog?: PanelDialogState; className?: string }) => {
   const project = useProject(projectId);
   const revokeShareLink = useMutation(api.projects.revokeShareLink);
   const [mode, setMode] = useState<"snapshot" | "latest" | null>(null);
@@ -52,7 +64,8 @@ export const SharePopover = ({ projectId, trigger, className }: { projectId: Id<
   const [refreshSnapshot, setRefreshSnapshot] = useState(false);
   const [saving, setSaving] = useState(false);
   const [review, setReview] = useState<SecurityGateState | null>(null);
-  const [open, setOpen] = useState(false);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const { open, onOpenChange } = dialog ?? { open: popoverOpen, onOpenChange: setPopoverOpen };
 
   const token = project?.shareToken;
   // Only set client side: the token arrives with the live project query.
@@ -122,18 +135,8 @@ export const SharePopover = ({ projectId, trigger, className }: { projectId: Id<
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        {trigger ?? <button
-          type="button"
-          aria-label="Share"
-          title="Share"
-          className={className}
-        >
-          Share
-        </button>}
-      </PopoverTrigger>
-      <PopoverContent className="w-80 max-w-[calc(100vw-1.5rem)] flex flex-col gap-4" align="end">
+    <ShareFrame inDialog={dialog !== undefined} open={open} onOpenChange={onOpenChange} className={className}>
+      <div className="flex flex-col gap-4">
         <SecurityScanDialog pending={review} onDismiss={() => setReview(null)} />
         <label className="flex items-center justify-between gap-3 text-sm">
           <span>
@@ -216,7 +219,7 @@ export const SharePopover = ({ projectId, trigger, className }: { projectId: Id<
         )}
         <Separator />
         <PublishSiteRow projectId={projectId} />
-      </PopoverContent>
-    </Popover>
+      </div>
+    </ShareFrame>
   );
 };

@@ -11,6 +11,7 @@ import {
   XCircleIcon,
 } from "lucide-react";
 
+import { PanelDialog, type PanelDialogState } from "@/components/panel-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -83,13 +84,16 @@ interface ExportPopoverProps {
   /** Where the palette's command opens the panel while the trigger is hidden: the first one on screen. */
   fallbackAnchorRefs?: React.RefObject<HTMLButtonElement | null>[];
   className?: string;
-  /** The sheet reuses this popover without replacing the navbar command. */
+  /** Shows the panel in a dialog, opened from outside, instead of under a button. */
+  dialog?: PanelDialogState;
+  /** The menus reuse this panel without replacing the navbar command. */
   registerCommands?: boolean;
 }
 
-export const ExportPopover = ({ projectId, trigger, fallbackAnchorRefs, className, registerCommands = true }: ExportPopoverProps) => {
+export const ExportPopover = ({ projectId, trigger, dialog, fallbackAnchorRefs, className, registerCommands = true }: ExportPopoverProps) => {
   const project = useProject(projectId);
-  const [open, setOpen] = React.useState(false);
+  const [shown, setShown] = React.useState(false);
+  const { open, onOpenChange: setOpen } = dialog ?? { open: shown, onOpenChange: setShown };
   const [commandAnchor, setCommandAnchor] = React.useState<HTMLButtonElement | null>(null);
   const [githubNotLinked, setGithubNotLinked] = React.useState(false);
   // Why the last pull needs a choice: local changes, or pushed ones not merged yet.
@@ -107,6 +111,10 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRefs, classNam
   const pullRequestButton = React.useRef<HTMLButtonElement>(null);
   // The draft can answer after Escape closed the popover.
   const popoverOpen = React.useRef(false);
+  // A dialog is opened from outside.
+  React.useEffect(() => {
+    popoverOpen.current = open;
+  }, [open]);
   const panel = React.useRef<HTMLDivElement>(null);
   const noteId = React.useId();
 
@@ -676,40 +684,18 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRefs, classNam
   const hasUnpushed = !!unpushed && unpushed.count > 0;
   const triggerLabel = hasUnpushed ? "Export (unpushed changes)" : "Export";
 
-  return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      {commandAnchor && <PopoverAnchor virtualRef={{ current: commandAnchor }} />}
-      <PopoverTrigger asChild>
-        {trigger ?? <button
-          type="button"
-          aria-label={triggerLabel}
-          title={triggerLabel}
-          className={cn("relative gap-1.5", className)}
-        >
-          {getStatusIcon()}
-          Export
-          {hasUnpushed && (
-            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
-          )}
-        </button>}
-      </PopoverTrigger>
-      <PopoverContent
-        ref={panel}
-        // Scrolls on short screens instead of running off the top.
-        className="w-80 max-h-(--radix-popover-content-available-height) overflow-y-auto"
-        collisionPadding={8}
-        align="start"
-        onCloseAutoFocus={commandAnchor ? (event) => {
-          event.preventDefault();
-          commandAnchor.focus();
-        } : undefined}
-      >
-        {renderContent()}
-        {open && scanDialogs}
-        <div className="mt-4 border-t pt-4">
-          <DownloadZipButton zip={zip} />
-        </div>
-      </PopoverContent>
+  const content = (
+    <>
+      {renderContent()}
+      {open && scanDialogs}
+      <div className="mt-4 border-t pt-4">
+        <DownloadZipButton zip={zip} />
+      </div>
+    </>
+  );
+  // On top of the panel, or alone while it is closed.
+  const dialogs = (
+    <>
       {!open && scanDialogs}
       {githubSync && (
         <PullConflictDialog
@@ -749,6 +735,49 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRefs, classNam
           handleOpenChange(true);
         }}
       />
+    </>
+  );
+
+  if (dialog) {
+    return (
+      <>
+        <PanelDialog ref={panel} title="Export" open={open} onOpenChange={handleOpenChange}>{content}</PanelDialog>
+        {dialogs}
+      </>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      {commandAnchor && <PopoverAnchor virtualRef={{ current: commandAnchor }} />}
+      <PopoverTrigger asChild>
+        {trigger ?? <button
+          type="button"
+          aria-label={triggerLabel}
+          title={triggerLabel}
+          className={cn("relative gap-1.5", className)}
+        >
+          {getStatusIcon()}
+          Export
+          {hasUnpushed && (
+            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+          )}
+        </button>}
+      </PopoverTrigger>
+      <PopoverContent
+        ref={panel}
+        // Scrolls on short screens instead of running off the top.
+        className="w-80 max-h-(--radix-popover-content-available-height) overflow-y-auto"
+        collisionPadding={8}
+        align="start"
+        onCloseAutoFocus={commandAnchor ? (event) => {
+          event.preventDefault();
+          commandAnchor.focus();
+        } : undefined}
+      >
+        {content}
+      </PopoverContent>
+      {dialogs}
     </Popover>
   );
 };

@@ -342,6 +342,11 @@ export const ProjectIdView = ({
   const [publishDialogOpen, setPublishDialogOpen] = useState(false);
   const [skillsDialogOpen, setSkillsDialogOpen] = useState(false);
   const skillsDialogOpened = useOpenedOnce(skillsDialogOpen);
+  // Dialogs of the phone menu. Wider screens have both under their buttons.
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportOpened = useOpenedOnce(exportOpen);
+  const [shareOpen, setShareOpen] = useState(false);
+  const shareOpened = useOpenedOnce(shareOpen);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const actionsTrigger = useRef<HTMLButtonElement>(null);
@@ -452,6 +457,10 @@ export const ProjectIdView = ({
           onOpenChange={setEnvVarsOpen}
         />
       )}
+      {exportOpened && (
+        <ExportPopover projectId={projectId} registerCommands={false} dialog={{ open: exportOpen, onOpenChange: setExportOpen }} />
+      )}
+      {shareOpened && <SharePopover projectId={projectId} dialog={{ open: shareOpen, onOpenChange: setShareOpen }} />}
       {uploads.conflict && (
         <UploadConflictDialog
           name={uploads.conflict.name}
@@ -673,9 +682,9 @@ export const ProjectIdView = ({
                 <Button variant="ghost" className={SHEET_ROW} onClick={() => closeForAction(() => setSkillsDialogOpen(true))}>
                   <Glyph name="skills" size={20} /> Skills
                 </Button>
-                <ExportPopover projectId={projectId} registerCommands={false} trigger={
-                  <Button variant="ghost" className={SHEET_ROW}><Glyph name="github" size={20} /> Export</Button>
-                } />
+                <Button variant="ghost" className={SHEET_ROW} onClick={() => closeForAction(() => setExportOpen(true))}>
+                  <Glyph name="github" size={20} /> Export
+                </Button>
                 <Button variant="ghost" className={SHEET_ROW} disabled={!commands["version-history"]} onClick={() => closeForAction(() => commands["version-history"]?.())}>
                   <Glyph name="checkpoint" size={20} /> Version history
                 </Button>
@@ -685,7 +694,9 @@ export const ProjectIdView = ({
                   </Button>
                 )}
                 <Separator className={SHEET_LINE} />
-                <SharePopover projectId={projectId} trigger={<Button variant="ghost" className={SHEET_ROW}><Share2Icon aria-hidden="true" /> Share</Button>} />
+                <Button variant="ghost" className={SHEET_ROW} onClick={() => closeForAction(() => setShareOpen(true))}>
+                  <Share2Icon aria-hidden="true" /> Share
+                </Button>
                 {entry && (
                   <PublishedMenu showcaseId={entry._id} changed={entry.changed} unreadComments={entry.unreadComments} onUpdate={() => closeForAction(() => setPublishDialogOpen(true))} trigger={<Button variant="ghost" className={SHEET_ROW}><Glyph name="publish" size={20} /> Showcase</Button>} />
                 )}

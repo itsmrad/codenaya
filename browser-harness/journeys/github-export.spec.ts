@@ -19,6 +19,8 @@ test("export to GitHub: a wrong name, not connected, then done", async ({ app })
   const name = page.getByLabel("Repository name");
   const create = page.getByRole("button", { name: "Create repository" });
   await expect(name).toHaveValue("Bakery-shop");
+  if (app.phone) await expect(page.getByRole("dialog"), "alone, without the menu").toHaveAccessibleName("Export");
+  await app.shot("export");
   await name.fill("my shop!");
   await create.click();
   await expect(page.getByText("Only alphanumeric characters, hyphens, underscores, and dots are allowed")).toBeVisible();
