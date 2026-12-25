@@ -60,6 +60,7 @@ import { openProviderKey } from "./sealed-key";
 import { OUT_OF_CREDIT_PATTERN, isOutOfCredit, testConnection } from "./test-connection";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import { IMAGES_UNREADABLE_CODE } from "@/features/conversations/chat-images";
 import { KEY_FAILURE_SUFFIX, RUN_IMAGES_REFUSED_MESSAGE } from "@/features/conversations/failed-run-reply";
 
 /**
@@ -196,6 +197,7 @@ const visionRequired = (label: string) =>
   new ModelChoiceError(
     `${label} can't read images. Pick a vision model to send them.`,
     400,
+    IMAGES_UNREADABLE_CODE,
   );
 
 /** Platform models are labelled as the platform's, whichever provider serves them. */

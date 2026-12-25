@@ -32,6 +32,9 @@ type Seed = Partial<
 async function seed(t: T, entries: Seed[]) {
   return await t.run(async (ctx) => {
     const ids: Id<"showcaseProjects">[] = [];
+    if (!(await ctx.db.query("users").first())) {
+      await ctx.db.insert("users", { clerkUserId: "user_alice", name: "Alice", updatedAt: 0 });
+    }
     for (const entry of entries) {
       const projectId = await ctx.db.insert("projects", {
         name: entry.title,
@@ -575,7 +578,7 @@ describe("showcase.incrementView (#269)", () => {
     expect(await viewsOf(t, id)).toBe(2);
   });
 
-  test("publish names an email-only author by their email's local part", async () => {
+  test("an author without an account name is Anonymous, or goes by their handle", async () => {
     const t = convexTest(schema, modules);
     const user = t.withIdentity({ subject: "user_ada", email: "ada.l@example.com" });
     const projectId = await t.run((ctx) =>
@@ -589,7 +592,24 @@ describe("showcase.incrementView (#269)", () => {
       designStyle: [],
       category: "tool",
     });
-    expect(await t.run(async (ctx) => (await ctx.db.get(id))?.ownerName)).toBe("ada.l");
+    const shown = async () => {
+      const [entry, creators] = await Promise.all([
+        t.query(api.showcase.getById, { id }),
+        t.query(api.showcase.getTopCreators, { now: Date.now() }),
+      ]);
+      return [entry?.ownerName, ...creators.map(({ name }) => name)];
+    };
+    await t.run((ctx) =>
+      ctx.db.insert("showcaseEvents", { showcaseProjectId: id, kind: "upvote", createdAt: Date.now(), userId: "voter" }));
+    expect(await t.run(async (ctx) => (await ctx.db.get(id))?.ownerName)).toBe("Anonymous");
+    expect(await shown()).toEqual(["Anonymous", "Anonymous"]);
+
+    // A username can be an email address.
+    await t.run((ctx) => ctx.db.patch(id, { ownerName: "ada.l@example.com" }));
+    expect(await shown()).toEqual(["Anonymous", "Anonymous"]);
+
+    await user.mutation(api.creatorProfiles.setHandle, { handle: "ada" });
+    expect(await shown()).toEqual(["ada", "ada"]);
   });
 });
 
@@ -863,7 +883,7 @@ describe("weekly showcase", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ showcaseProjectId: id, kind: "upvote", userId: "user_bob", createdAt: now });
     expect(await t.query(api.showcase.getTopCreators, { now })).toEqual([
-      { name: "Alice", avatarUrl: null, score: 1 },
+      { name: "Alice", avatarUrl: null, score: 1, handle: null },
     ]);
   });
 
@@ -927,7 +947,8 @@ describe("weekly showcase", () => {
     expect((await t.query(api.showcase.list, { sortBy: "week", now, techStack: ["react"], paginationOpts: page(10) })).page).toEqual([]);
     const creators = await t.query(api.showcase.getTopCreators, { now, limit: 100 });
     expect(creators.map((creator) => creator.score)).toEqual([2, 1]);
-    expect(Object.keys(creators[0]).sort()).toEqual(["avatarUrl", "name", "score"]);
+    expect(Object.keys(creators[0]).sort()).toEqual(["avatarUrl", "handle", "name", "score"]);
+    expect(creators.map((creator) => creator.handle)).toEqual([null, null]); // Nobody chose one.
   });
 
   test("returns an empty weekly page and creators for legacy entries with no events", async () => {
