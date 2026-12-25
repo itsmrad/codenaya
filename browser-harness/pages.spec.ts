@@ -170,7 +170,7 @@ test("publish to the showcase, with the upload from the keyboard", async ({ app 
   await app.refresh();
   await page.getByRole("button", { name: "Published, changed since" }).click();
   await expect(page.getByRole("menuitem", { name: "Update" })).toBeVisible();
-  await app.look("published-changed");
+  await app.look("published-changed", "[role=menu]");
   await page.getByRole("menuitem", { name: "Update" }).click();
   await expect(dialog.getByLabel("Title")).toHaveValue("Bakery shop");
   await expect(dialog.getByLabel("Category")).toHaveText("Blog");
