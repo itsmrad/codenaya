@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Search } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,8 @@ import {
   DESIGN_STYLE_OPTIONS,
   CATEGORY_OPTIONS,
 } from "../constants/tags";
+import { profilePath } from "../handle";
+import { ProfileButton } from "./profile-button";
 import { ShowcaseCard } from "./showcase-card";
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -97,6 +100,7 @@ export const ShowcaseFeed = () => {
           >
             Filters{hasActiveFilters ? " ●" : ""}
           </button>
+          <ProfileButton />
         </div>
 
         {/* Filter panel */}
@@ -216,7 +220,13 @@ export const ShowcaseFeed = () => {
           <ol className="mt-3 space-y-3">
             {creators.map((creator, index) => (
               <li key={index} className="flex items-center justify-between gap-2 text-sm">
-                <span className="truncate">{creator.name}</span>
+                {creator.handle ? (
+                  <Link href={profilePath(creator.handle)} className="truncate underline underline-offset-4 hover:text-foreground">
+                    {creator.name}
+                  </Link>
+                ) : (
+                  <span className="truncate">{creator.name}</span>
+                )}
                 <span className="text-xs text-muted-foreground" aria-label={`${creator.score} weekly points`}>{creator.score}</span>
               </li>
             ))}
