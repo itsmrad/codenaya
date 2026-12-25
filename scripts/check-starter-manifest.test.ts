@@ -7,7 +7,7 @@ describe("checkStarterManifest", () => {
   it("covers every starter and the WebContainer fallback with exact pins", () => {
     const pins = starterPins();
     const users = new Set(pins.flatMap((pin) => pin.users));
-    expect([...users].sort()).toEqual(["next", "start", "vite", "webcontainer"]);
+    expect([...users].sort()).toEqual(["expo", "next", "start", "vite", "webcontainer"]);
     expect(pins).toContainEqual({ name: "next", version: expect.any(String), users: ["next"] });
     expect(pins).toContainEqual({ name: "vite", version: WEBCONTAINER_VITE_PINS.vite, users: ["webcontainer"] });
 
@@ -15,7 +15,8 @@ describe("checkStarterManifest", () => {
     // vite/plugin-react pins see the starters' newer ones as info, not failures.
     const result = checkStarterManifest((name) => pins.filter((pin) => pin.name === name).map((pin) => pin.version));
     expect(result.failures).toEqual([]);
-    expect(result.info.every((line) => line.includes("(webcontainer)"))).toBe(true);
+    // Expo sets its own React and TypeScript versions, so they differ from the web starters' too.
+    expect(result.info.filter((line) => !/\(webcontainer\)|^info: (?:react|react-dom|typescript)@/.test(line))).toEqual([]);
     expect(result.summary).toContain(`${pins.length} exact pins; 0 failures`);
   });
 

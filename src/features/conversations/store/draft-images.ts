@@ -124,6 +124,34 @@ const setDraftImages = (draftKey: string, update: (previous: PromptInputFile[]) 
 export const leavingDraftImages = (draftKey: string, sent: { id?: string }[]) =>
   readChatDraft(draftKey).imageIds.filter((id) => isLost(id) || sent.some((file) => file.id === id));
 
+/** Takes a sent message's pictures out of its draft, and deletes them. */
+export const dropDraftImages = (draftKey: string, sent: { id?: string }[]) => {
+  const leaving = leavingDraftImages(draftKey, sent);
+  updateChatDraft(draftKey, { imageIds: readChatDraft(draftKey).imageIds.filter((id) => !leaving.includes(id)) });
+  forgetDraftImages(leaving);
+};
+
+/**
+ * Makes `files` a draft's only pictures, for the next page to read. False when
+ * this browser can't keep them; then it has none of them.
+ */
+export const keepDraftImages = async (draftKey: string, files: File[]) => {
+  const before = readChatDraft(draftKey).imageIds;
+  updateChatDraft(draftKey, { imageIds: [] });
+  forgetDraftImages(before);
+  if (!files.length) return true;
+
+  const images = files.map((file): SavedImage => ({ id: crypto.randomUUID(), file, savedAt: Date.now() }));
+  const ids = images.map(({ id }) => id);
+  const saved = await transact((store) => images.forEach((image) => store.put(image)));
+  if (saved) updateChatDraft(draftKey, { imageIds: ids });
+  // The list goes to localStorage, which can refuse it on its own.
+  if (saved && ids.every((id) => savedDraftImageIds().has(id))) return true;
+  updateChatDraft(draftKey, { imageIds: [] });
+  forgetDraftImages(ids);
+  return false;
+};
+
 let swept = false;
 /** Once per page: deletes pictures that are too old or that no saved draft has, such as after a closed tab. */
 const sweep = () => {
@@ -156,6 +184,13 @@ const load = async (imageIds: string[]) => {
   }
   setState({ images });
   giveUp();
+};
+
+/** A draft's pictures outside a component, read back first if this page hasn't yet. */
+export const loadDraftImages = async (draftKey: string) => {
+  const { imageIds } = readChatDraft(draftKey);
+  await load(imageIds);
+  return { files: imageIds.flatMap((id) => state.images.get(id) ?? []), lost: imageIds.some(isLost) };
 };
 
 onClearChatDrafts(() => {

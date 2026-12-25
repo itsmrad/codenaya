@@ -101,7 +101,7 @@ export type PromptInputFile = FileUIPart & {
   file?: File;
 };
 
-type PromptInputFileState = readonly [
+export type PromptInputFileState = readonly [
   PromptInputFile[],
   (update: (previous: PromptInputFile[]) => PromptInputFile[]) => void,
 ];

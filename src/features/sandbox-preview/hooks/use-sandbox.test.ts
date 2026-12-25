@@ -114,6 +114,34 @@ it("boots and syncs files without manual command settings", async () => {
   });
 });
 
+it("sends what the agent wrote while the sandbox was starting, once it runs (#338)", async () => {
+  const boot = deferred<Response>();
+  // By method: the restart also sends a DELETE for the old sandbox.
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (init?.method === "POST") return boot.promise;
+    return init?.method === "PATCH" ? patch(url, init) : Response.json({ success: true });
+  });
+  render().restart();
+  files = [file("starter")];
+  render();
+  await vi.advanceTimersByTimeAsync(0);
+  edit("first page");
+  await vi.advanceTimersByTimeAsync(5_000);
+  edit("second page");
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(patch).not.toHaveBeenCalled();
+
+  boot.resolve(new Response(`${JSON.stringify({ type: "ready", sandboxId: "sbx_2", previewUrl: "https://preview.test" })}\n`));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render().status).toBe("running");
+  await vi.advanceTimersByTimeAsync(1_000);
+
+  const posts = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).files).toEqual([{ path: "App.tsx", content: "starter" }]);
+  expect(patch.mock.calls[0]![0]).toBe("/api/sandbox/sbx_2");
+  expect(payloads()).toEqual([[{ path: "App.tsx", content: "second page" }]]);
+});
+
 describe("sandbox dev server recovery (#776)", () => {
   it("waits for the current package sync before restarting and serializes the next edit", async () => {
     const inflight = deferred<Response>();
@@ -701,5 +729,52 @@ describe("a preview that ended", () => {
     render();
     await vi.advanceTimersByTimeAsync(0);
     expect(render()).toMatchObject({ status: "running", previewUrl: "https://preview.test", sandboxId: "sbx_1" });
+  });
+});
+
+describe("a preview the server can pause (#361)", () => {
+  const calls = (method: string) => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === method);
+  const stream = (...events: object[]) => new Response(events.map((event) => `${JSON.stringify(event)}\n`).join(""));
+  const ready = (sandboxId: string, bootId?: string) => ({ type: "ready", sandboxId, previewUrl: "https://preview.test", bootId });
+  /** Restarts, with `answers` for the boots after it. */
+  const restartWith = async (...answers: Response[]) => {
+    vi.mocked(fetch).mockImplementation(async (_url, init) =>
+      init?.method === "POST" ? answers.shift()! : Response.json({ success: true }));
+    render().restart();
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    return render();
+  };
+
+  it("names its boot when it leaves, on unmount and on tab close, but not on a Restart", async () => {
+    expect((await restartWith(stream(ready("sbx_2", "boot_2")))).status).toBe("running");
+    expect(calls("DELETE").map(([url]) => url)).toEqual(["/api/sandbox/sbx_1"]);
+
+    const sendBeacon = vi.fn();
+    vi.stubGlobal("navigator", { sendBeacon });
+    const [, onUnload] = vi.mocked(window.addEventListener).mock.calls.filter(([type]) => type === "beforeunload").at(-1)!;
+    (onUnload as () => void)();
+    expect(sendBeacon).toHaveBeenCalledWith("/api/sandbox/sbx_2?_method=DELETE&leave=boot_2");
+
+    enabled = false;
+    render();
+    expect(calls("DELETE").at(-1)?.[0]).toBe("/api/sandbox/sbx_2?leave=boot_2");
+  });
+
+  it("leaves as before when the server gave no boot id", () => {
+    enabled = false;
+    render();
+    expect(calls("DELETE").map(([url]) => url)).toEqual(["/api/sandbox/sbx_1"]);
+  });
+
+  it("a Restart asks for a new sandbox, the first boot doesn't", async () => {
+    await restartWith(stream(ready("sbx_2")));
+    expect(calls("POST").map(([, init]) => JSON.parse(String(init?.body)).fresh)).toEqual([undefined, true]);
+  });
+
+  it("asks once more when a paused preview could not be woken, and shows no error", async () => {
+    const result = await restartWith(stream({ type: "retry" }), stream(ready("sbx_3", "boot_3")));
+    expect(result).toMatchObject({ status: "running", error: null, sandboxId: "sbx_3" });
+    expect(calls("POST")).toHaveLength(3);
   });
 });

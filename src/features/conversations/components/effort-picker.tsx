@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
-import { TOOL_BUTTON } from "./composer-attachments";
+import { TOOL_BUTTON } from "./composer-attach-button";
 
 /** The project's `thinkingEffort`; "normal" stands for its absence. */
 type Choice = "normal" | ThinkingEffort;

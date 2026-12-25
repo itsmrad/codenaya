@@ -43,3 +43,24 @@ test("refuses a caller without the internal key", async () => {
   await expect(start(["mine"], "wrong")).rejects.toThrow();
   expect(await points()).toBeUndefined();
 });
+
+test("gives the reply the points as they stand, after a later write too", async () => {
+  const t = convexTest(schema, modules);
+  const messageId = await t.run(async (ctx) => {
+    const projectId = await ctx.db.insert("projects", { name: "App", ownerId: "alice", updatedAt: 1 });
+    const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
+    return ctx.db.insert("messages", {
+      projectId, conversationId, role: "assistant", content: "", status: "processing",
+      proofPoints: [{ text: "A", status: "verified" }], proofCheckedAt: 50,
+      steps: [{ id: "1", kind: "tool", tool: "checkBuild", status: "done", startedAt: 10 }],
+    });
+  });
+  const standing = () => t.query(api.proofPoints.standing, { internalKey: "key", messageId });
+  expect(await standing()).toEqual([{ text: "A", status: "verified" }]);
+  await t.run(async (ctx) => {
+    const message = (await ctx.db.get("messages", messageId))!;
+    await ctx.db.patch("messages", messageId, { steps: [...message.steps!, { id: "2", kind: "tool", tool: "editFile", status: "done", startedAt: 60 }] });
+  });
+  expect(await standing()).toEqual([{ text: "A", status: "unchecked" }]);
+  await expect(t.query(api.proofPoints.standing, { internalKey: "no", messageId })).rejects.toThrow();
+});

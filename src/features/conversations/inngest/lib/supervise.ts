@@ -31,6 +31,7 @@ const FIRST_CHANGE: Record<string, string> = {
   delegateTasks: "First, work for its helpers:",
   renameFile: "First, a new name for a file or folder:",
   scaffoldViteApp: "First, the starter files of a new app",
+  scaffoldExpoApp: "First, the starter files of a new phone app",
   setEnvVarFromRef: "First, an environment variable:",
   trySetup: "First, the commands that install and start the app",
 };

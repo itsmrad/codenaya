@@ -45,7 +45,7 @@ export const runProgress = (steps: readonly AgentStep[] = []): RunProgress | und
     else {
       // A single target is the reason why the work was not split.
       if (tool === "delegateTasks" && targets.length > 1) tasks.push(...targets);
-      else if (!FILE_WRITE_TOOLS.has(tool) && tool !== "scaffoldViteApp") continue;
+      else if (!FILE_WRITE_TOOLS.has(tool) && tool !== "scaffoldViteApp" && tool !== "scaffoldExpoApp") continue;
       if (build) build.outdated = true;
     }
     worked = true;

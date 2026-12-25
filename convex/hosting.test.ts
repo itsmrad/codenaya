@@ -126,3 +126,14 @@ test("nothing is saved for a deleted account, and free text is refused as an err
   await expect(advance("a", { errorCode: "Bad token vcp_123" })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
 });
 
+
+test("knows whether one of the caller's own apps is live at their address", async () => {
+  const { t, alice, bob, connect, begin, advance } = await setup();
+  await expect(t.query(api.hosting.hasLiveSite, {})).rejects.toThrow();
+  await connect();
+  await begin("a");
+  expect(await alice.query(api.hosting.hasLiveSite, {})).toBe(false);
+  await advance("a", { hostProjectId: "prj_1", state: "ready", address: "https://shop.vercel.app" });
+  expect(await alice.query(api.hosting.hasLiveSite, {})).toBe(true);
+  expect(await bob.query(api.hosting.hasLiveSite, {})).toBe(false);
+});

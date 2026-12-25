@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useConvexAuth } from "convex/react";
 import { toast } from "sonner";
@@ -30,6 +31,7 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import { ProjectCover } from "@/components/project-cover";
 import { SIGN_IN_URL } from "@/features/auth/constants";
 
+import { profilePath } from "../handle";
 import type { ShowcaseProject } from "../types";
 import {
   useShowcaseById,
@@ -144,7 +146,19 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
                 className="size-5 rounded-full"
               />
             )}
-            <span>by {displayProject.ownerName}</span>
+            <span>
+              by{" "}
+              {displayProject.ownerHandle ? (
+                <Link
+                  href={profilePath(displayProject.ownerHandle)}
+                  className="underline underline-offset-4 transition-colors hover:text-foreground"
+                >
+                  {displayProject.ownerName}
+                </Link>
+              ) : (
+                displayProject.ownerName
+              )}
+            </span>
           </div>
         </div>
 

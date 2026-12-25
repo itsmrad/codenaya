@@ -294,6 +294,9 @@ const e2bProvider = ({ connection, call, imageFor, isSnapshot }: E2bAccount): Ta
       return found;
     },
     kill: (id, opts) => call(() => E2bSandbox.kill(id, { ...opts, ...connection }), "kill"),
+    pause: async (id, opts) => {
+      await call(() => E2bSandbox.pause(id, { ...opts, ...connection }), "sandbox");
+    },
     // By id, not through the handle E2B gave us: `forAccount` returns copies of our handles.
     snapshot: async (sandbox, opts) => {
       const account = accountKey(sandbox.provider, sandbox.account);
