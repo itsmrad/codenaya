@@ -17,7 +17,7 @@ import {
   withSetupAnswers,
   withSetupDecisions,
 } from "@/features/conversations/setup-questions";
-import type { StarterTemplateId } from "@/features/templates/templates";
+import { type StarterTemplateId, getStarterTemplate } from "@/features/templates/templates";
 import { isSendRefusal } from "@/features/conversations/send-refusal";
 import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
 import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
@@ -133,7 +133,9 @@ export const useCreateProjectFromPrompt = () => {
 
         if (stale()) return false;
         toast.success("Project created");
-        router.push(`/projects/${projectId}`);
+        // A finished app (#362) opens on itself, which also starts its preview, not on an empty editor.
+        const finished = templateId && getStarterTemplate(templateId)?.instant;
+        router.push(`/projects/${projectId}${finished ? "?view=preview" : ""}`);
         return true;
       } catch (error) {
         if (error instanceof HTTPError) {
