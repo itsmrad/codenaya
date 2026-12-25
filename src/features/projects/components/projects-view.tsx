@@ -206,7 +206,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
     <StarterTemplates
       title="Start from a template"
       hideTitle={!firstRun}
-      description="Finished apps. Pick one, then ask for changes."
+      description={`Finished apps${process.env.SHOW_EXPO_TEMPLATE === "true" ? ", and a phone app the agent builds" : ""}. Pick one, then ask for changes.`}
     />
   );
 
