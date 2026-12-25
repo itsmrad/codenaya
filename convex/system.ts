@@ -2,6 +2,7 @@ import { compareValues, v } from "convex/values";
 
 import { MAX_ENV_KEY_LENGTH, MAX_ENV_VARS, isValidEnvKey } from "../src/features/integrations/env-keys";
 import { publicValueSecretRule } from "../src/features/integrations/credential-guard";
+import { requestLabel } from "../src/features/conversations/agent-memory";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -418,7 +419,7 @@ export const createProjectCheckpoint = mutation({
     return await createCheckpoint(ctx, {
       projectId: args.projectId,
       messageId: args.messageId,
-      label: args.label,
+      label: requestLabel(args.label),
       byBot: (await ctx.db.get("conversations", message.conversationId))?.botId !== undefined,
     });
   },
