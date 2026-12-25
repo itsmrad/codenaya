@@ -1,5 +1,6 @@
 /**
  * OAuth 2.1 authorization-code flow with PKCE and dynamic client registration,
+ * our client metadata document where the server takes one (`client-metadata.ts`),
  * or an operator-registered confidential client where the authorization server
  * has no registration endpoint (see `preRegisteredClientFor`).
  *
@@ -55,6 +56,7 @@ import { hasPreRegisteredClient, resolveProviderMcpUrl } from "../../catalog";
 import type { ProviderDefinition } from "../../types";
 import { createGuardedFetch } from "../mcp/guarded-fetch";
 import { validateAuthorizationServer } from "./as-guard";
+import { clientMetadataUrl } from "./client-metadata";
 
 /** How long an in-flight authorization may sit before it is useless. */
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
@@ -72,7 +74,7 @@ export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
  * rather than cast past the type — the redirect URI is an HTTPS URL, so servers
  * that care will infer a web client anyway.
  */
-function clientMetadataFor(redirectUri: string): OAuthClientMetadata {
+export function clientMetadataFor(redirectUri: string): OAuthClientMetadata {
   return {
     client_name: "Codenaya",
     client_uri: "https://codenaya.com",
@@ -225,9 +227,11 @@ export async function startOAuthFlow(
     : undefined;
 
   let clientInformation: OAuthClientInformationFull;
-  const preRegistered = preRegisteredClientFor(provider, redirectUri, metadata);
+  const documentUrl = metadata?.client_id_metadata_document_supported === true ? clientMetadataUrl(redirectUri) : undefined;
+  const known = preRegisteredClientFor(provider, redirectUri, metadata)
+    ?? (documentUrl && { ...clientMetadataFor(redirectUri), client_id: documentUrl });
   try {
-    clientInformation = preRegistered ?? await registerClient(serverInfo.authorizationServerUrl, {
+    clientInformation = known ?? await registerClient(serverInfo.authorizationServerUrl, {
       metadata,
       clientMetadata: clientMetadataFor(redirectUri),
       scope,
