@@ -14,8 +14,8 @@ const FONTS: Record<Sketch["font"], string> = {
   mono: "ui-monospace, Menlo, monospace",
 };
 
-/** By number of items, so that no row ends in a hole. */
-const WIDE_COLUMNS = ["", "", "", "@2xl:grid-cols-3", "@3xl:grid-cols-4"];
+/** By number of items, so that no row ends in a hole; in two columns an odd last box takes the whole row. */
+const WIDE_COLUMNS = ["", "", "", "@2xl:grid-cols-3 @2xl:*:last:col-span-1", "@3xl:grid-cols-4"];
 
 type Section = Sketch["sections"][number];
 
@@ -45,10 +45,10 @@ const Rows = ({ section }: { section: Section }) => (
 const Boxes = ({ section, picture = false }: { section: Section; picture?: boolean }) => (
   <div>
     <Heading>{section.title}</Heading>
-    <div className={cn("grid grid-cols-1 gap-3 @sm:grid-cols-2", WIDE_COLUMNS[section.items.length])}>
+    <div className={cn("grid grid-cols-1 gap-3 @sm:grid-cols-2", section.items.length % 2 === 1 && "@sm:*:last:col-span-2", WIDE_COLUMNS[section.items.length])}>
       {section.items.map((item, index) => (
         <div key={index} className={BOX}>
-          {picture && <div className="mb-3 aspect-[4/3] rounded-lg bg-(--sketch-tint)" />}
+          {picture && <div className="mb-3 h-28 rounded-lg @2xl:h-36 bg-(--sketch-tint)" />}
           <p className={TITLE}>{item.title}</p>
           <p className={TEXT}>{item.text}</p>
         </div>
@@ -61,9 +61,9 @@ const SketchPage = ({ sketch }: { sketch: Sketch }) => {
   const [first, ...rest] = sketch.sections;
   const side = sketch.layout === "dashboard";
   const menu = (
-    <div className={side ? "flex gap-4 @2xl:w-40 @2xl:shrink-0 @2xl:flex-col" : "flex min-w-0 flex-wrap gap-x-5 gap-y-1"}>
+    <div className={side ? "flex flex-wrap gap-x-5 gap-y-1 @2xl:w-40 @2xl:shrink-0 @2xl:flex-col @2xl:gap-4" : "flex min-w-0 flex-wrap gap-x-5 gap-y-1"}>
       {sketch.menu.map((page, index) => (
-        <span key={index} className={index === 0 ? "truncate font-semibold" : "truncate"}>{page}</span>
+        <span key={index} className={cn("min-w-0 [overflow-wrap:anywhere]", index === 0 && "font-semibold")}>{page}</span>
       ))}
     </div>
   );
@@ -86,7 +86,7 @@ const SketchPage = ({ sketch }: { sketch: Sketch }) => {
     >
       <div className="mx-auto flex max-w-5xl flex-col gap-8 px-5 py-6 @2xl:px-10 @2xl:py-8">
         <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
-          <p className="truncate text-base font-bold">{sketch.name}</p>
+          <p className="min-w-0 text-base font-bold [overflow-wrap:anywhere]">{sketch.name}</p>
           {!side && menu}
         </div>
         <div className={side ? "flex flex-col gap-8 @2xl:flex-row" : "flex flex-col gap-8"}>

@@ -89,7 +89,8 @@ test("a sketch lies over the build card until the app shows", async ({ app }) =>
   await expect(app.page.locator('iframe[title="Preview"]')).toBeAttached();
   await expect(bar(app)).toBeVisible();
 
-  await app.t.run((ctx) => ctx.db.patch("files", pageId, { content: "<h1>Bakkerij De Molen</h1>", updatedAt: Date.now() }));
+  // The agent's first page.
+  await app.t.mutation(api.system.updateFile, { internalKey: KEY, projectId: app.projectId, fileId: pageId, content: "<h1>Bakkerij De Molen</h1>" });
   await app.refresh();
   await expect(bar(app)).toHaveCount(0);
   await expect(app.page.getByRole("status", { name: "Agents at work" })).toHaveCount(0);
