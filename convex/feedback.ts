@@ -22,7 +22,7 @@ import {
  */
 
 /** A deleted account's session can outlive the purge; it must not add rows. */
-const assertNotDeleted = async (ctx: MutationCtx, userId: string) => {
+export const assertNotDeleted = async (ctx: MutationCtx, userId: string) => {
   const user = await ctx.db
     .query("users")
     .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", userId))
