@@ -278,6 +278,8 @@ describe("pruneUnusedUploads", () => {
         techStack: [], designStyle: [], category: "app", upvotes: 0, downvotes: 0, viewCount: 0, importCount: 0,
         status: "removed", publishedAt: START, updatedAt: START,
       })],
+    ["a picture of the app", (ctx, projectId, storageId) =>
+      ctx.db.insert("projectPictures", { projectId, ownerId: ALICE, key: "cover", storageId, takenAt: START })],
     ["a problem report", (ctx, _projectId, storageId) =>
       ctx.db.insert("feedbackReports", { userId: ALICE, message: "Broken", details: {}, pictureId: storageId })],
   ])("keeps the blob of %s", async (_name, hold) => {

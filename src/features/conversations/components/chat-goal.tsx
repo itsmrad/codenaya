@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 import { goalCreditsLine, goalStatusLine } from "../goal";
 import { type ChatGoal, useStopGoal } from "../hooks/use-chat-goal";
-import { TOOL_BUTTON } from "./composer-attachments";
+import { TOOL_BUTTON } from "./composer-attach-button";
 import { ROW, ROW_BUTTON, ROW_ICON_BUTTON } from "./composer-tray";
 
 /** Opens the goal's dialog. The narrowest phones have no room for it beside Send. */

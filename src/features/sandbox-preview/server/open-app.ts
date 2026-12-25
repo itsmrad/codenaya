@@ -99,6 +99,8 @@ const probeSchema = z.object({
   thrown: exceptionsSchema.optional(),
   /** A picture of the page after the steps was saved. */
   pictured: z.boolean().optional(),
+  /** So was one of the first page, before them. */
+  covered: z.boolean().optional(),
   /** What came of each point, in order. Absent when none was tried. */
   points: z.array(pointProbeSchema).optional(),
 });
@@ -117,6 +119,8 @@ export interface OpenedApp {
   cutShort?: boolean;
   /** Absent when no step was tried. */
   tried?: TriedSteps;
+  /** The first page as it opened, as a JPEG; only when asked for, and of an app that works. */
+  cover?: Uint8Array;
   /** One for each point given, in order. Absent when the page was not seen in a browser. */
   points?: PointOutcome[];
 }
@@ -253,10 +257,11 @@ const readPicture = async (sandbox: Sandbox, path: string) => {
 export const openApp = async (
   sandbox: Sandbox,
   dir: string,
-  { framework, hasEnvVars, timeLeftMs, steps = [], points = [] }: {
+  { framework, hasEnvVars, timeLeftMs, steps = [], points = [], withCover = false }: {
     framework: Framework; hasEnvVars: boolean; timeLeftMs: number; steps?: TryStep[];
     /** The steps of each point to prove, tried one point after the other. */
     points?: TryStep[][];
+    withCover?: boolean;
   },
 ): Promise<OpenedApp> => {
   if (timeLeftMs < MIN_OPEN_MS) return { opened: null, failed: false, reason: "The check had no time left to open the app." };
@@ -265,8 +270,12 @@ export const openApp = async (
     timeLeftMs - OPEN_SLACK_MS,
   );
   const picturePath = `${dir}/.codenaya-picture.jpg`;
-  const options = { serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, picture: picturePath, steps,
-    ...(points.length > 0 ? { points, pointMs: POINT_BUDGET_MS, pointsMs: POINTS_BUDGET_MS } : {}) };
+  const coverPath = `${dir}/.codenaya-cover.jpg`;
+  const options = {
+    serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, picture: picturePath, steps,
+    ...(withCover && { cover: coverPath }),
+    ...(points.length > 0 ? { points, pointMs: POINT_BUDGET_MS, pointsMs: POINTS_BUDGET_MS } : {}),
+  };
   const timeoutMs = budgetMs + OPEN_SLACK_MS;
   let probe: Probe | null = null;
   try {
@@ -282,6 +291,7 @@ export const openApp = async (
   const withoutPort = (text: string) => text.replace(/http:\/\/127\.0\.0\.1:\d+/g, "").trim();
   const tried = reportTriedSteps(steps, probe);
   const picture = tried && probe.pictured ? await readPicture(sandbox, picturePath) : undefined;
+  const cover = withCover && probe.covered && !result.failed ? await readPicture(sandbox, coverPath) : undefined;
   const provedPoints = probe.points && await Promise.all(points.map(async (pointSteps, index): Promise<PointOutcome> => {
     const outcome = judgePoint(pointSteps, probe.points?.[index], hasEnvVars);
     const shot = probe.points?.[index]?.pictured ? await readPicture(sandbox, `${picturePath}.${index}`) : undefined;
@@ -289,6 +299,7 @@ export const openApp = async (
   }));
   return {
     ...result,
+    ...(cover && { cover }),
     ...(provedPoints ? { points: provedPoints } : {}),
     details: (result.details && withoutPort(result.details)) || undefined,
     ...(tried ? { tried: { ...tried, report: withoutPort(tried.report), ...(picture ? { picture } : {}) } } : {}),

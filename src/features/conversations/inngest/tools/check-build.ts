@@ -17,6 +17,7 @@ import {
 import { FILES_ONLY_SCOPE, builtScope, scopeLines } from "@/features/conversations/build-check-scope";
 import { resolveProjectEnv, secretValuesFrom } from "@/features/integrations/server/env/resolve-env";
 import { redact } from "@/features/integrations/server/env/stream-redactor";
+import { saveCover } from "@/features/projects/server/save-cover";
 import { MAX_TRY_STEPS, type OpenedApp, type PointOutcome, type TryStep, openApp, tryStepSchema } from "@/features/sandbox-preview/server/open-app";
 import {
   MAX_LIVE_SANDBOXES,
@@ -179,6 +180,8 @@ type BuildJob = {
   steps: TryStep[];
   /** Gets the picture of the app after the steps. */
   onPicture?: (picture: Uint8Array) => void;
+  /** Gets the picture of the app's first page, when the app works. */
+  onCover?: (picture: Uint8Array) => void;
   /** The steps of each point to prove in the opened app, and what came of them. */
   points?: TryStep[][];
   onPoints?: (outcomes: PointOutcome[]) => void;
@@ -303,7 +306,7 @@ const lint = async (sandbox: Sandbox, dir: string, deadline: number) => {
 const buildIn = async (
   sandbox: Sandbox,
   dir: string,
-  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, points, onPoints, hasEnvVars }: BuildJob,
+  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, onCover, points, onPoints, hasEnvVars }: BuildJob,
   path: Where["path"],
 ) => {
   const buildDeadline = Math.min(Date.now() + CHECK_TIMEOUT_MS, deadline);
@@ -336,8 +339,11 @@ const buildIn = async (
   }
   const lintNotes = linted?.notes ? `\nLint notes (these do not fail the check):\n${redact(linted.notes, secrets)}` : "";
 
-  const app = open ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps, points }) : null;
+  const app = open
+    ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps, points, withCover: !!onCover })
+    : null;
   if (app?.tried?.picture) onPicture?.(app.tried.picture);
+  if (app?.cover) onCover?.(app.cover);
   if (app?.cutShort) await killBuildProcesses(sandbox, dir);
   if (app?.failed) return `${APP_NOT_OPENING}. Fix this, then call checkBuild again:\n${openedAppText(app, dir, secrets)}`;
   if (app?.points) onPoints?.(app.points);
@@ -587,6 +593,7 @@ type CheckOptions = {
   /** What to try in the opened app; the check then builds in a sandbox of its own, never in the preview's. */
   steps?: TryStep[];
   onPicture?: BuildJob["onPicture"];
+  onCover?: BuildJob["onCover"];
   /** Like `steps`, for each point of the run. */
   points?: TryStep[][];
   onPoints?: BuildJob["onPoints"];
@@ -618,6 +625,7 @@ export const checkProjectBuild = async ({
   open = true,
   steps = [],
   onPicture,
+  onCover,
   points,
   onPoints,
   hasEnvVars = false,
@@ -649,6 +657,7 @@ export const checkProjectBuild = async ({
     open: open && !setup?.buildCommand,
     steps,
     onPicture,
+    onCover,
     points,
     onPoints,
     // The project's own .env files are kept out of every check too.
@@ -832,6 +841,7 @@ export const createCheckBuildTool = ({
           const input = await readCheckInput(projectId, internalKey);
           secrets = input.secrets;
           const pictures: Uint8Array[] = [];
+          const covers: Uint8Array[] = [];
           let outcomes: PointOutcome[] | undefined;
           const result = await checkProjectBuild({
             files: input.files,
@@ -846,9 +856,11 @@ export const createCheckBuildTool = ({
             hasEnvVars: !input.hasNoVariables,
             steps,
             onPicture: (picture) => pictures.push(picture),
+            onCover: (picture) => covers.push(picture),
             points: proving?.steps,
             onPoints: (points) => { outcomes = points; },
           });
+          if (covers[0]) await saveCover(internalKey, projectId, covers[0]);
           if (pictures[0] && messageId) await savePicture(internalKey, messageId, pictures[0]);
           if (proving && outcomes && messageId) await saveProof(internalKey, messageId, proving, outcomes);
           const proven = !proving ? "" : outcomes ? proofReport(outcomes, proving.retry)

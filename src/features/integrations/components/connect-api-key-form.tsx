@@ -447,6 +447,14 @@ export const ConnectApiKeyForm = ({
       />
       <p className="text-[11px] leading-relaxed text-muted-foreground">
         {provider.notes}
+        {provider.apiKey?.docsUrl && (
+          <>
+            {" "}
+            <a href={provider.apiKey.docsUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+              About {provider.displayName} keys
+            </a>
+          </>
+        )}
       </p>
     </div>
   ) : null;

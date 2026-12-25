@@ -86,6 +86,9 @@ const buildState = (results: ToolCalls[]) => {
   return { wrote, last, checks };
 };
 
+/** Whether files may have changed: unlike `wroteFiles`, also after a write that failed halfway. */
+export const mayHaveWritten = (results: ToolCalls[]) => buildState(results).wrote;
+
 /**
  * Whether files changed after the last checkBuild that passed or could not
  * run, or the check after them failed, with a check left to spend.

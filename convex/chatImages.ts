@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
+import { assertNotDeleted } from "./feedback";
 import { appError } from "./errors";
 import { getOwnedProject } from "./projects";
 import { getUnclaimedStorage } from "./projectCascade";
@@ -34,6 +35,38 @@ export const generateUploadUrl = mutation({
   },
 });
 
+/** For a picture on the prompt that creates a project: `createSeededProject` claims it. One never sent is pruned with other unused uploads. */
+export const generateStartUploadUrl = mutation({
+  args: {},
+  returns: v.string(),
+  handler: async (ctx) => {
+    const identity = await verifyAuth(ctx);
+    await assertNotDeleted(ctx, identity.subject);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+const isAllowedImage = (file: { contentType?: string; size: number }) =>
+  isChatImageType(file.contentType) && file.size <= MAX_CHAT_IMAGE_BYTES;
+
+const NOT_ALLOWED = `Images must be PNG, JPEG, WebP or GIF, up to ${MAX_CHAT_IMAGE_BYTES / 1024 / 1024} MB`;
+
+/** Claims uploads for a project that is being created, or throws. */
+export const claimStartImages = async (
+  ctx: MutationCtx,
+  images: Id<"_storage">[],
+  owner: { projectId: Id<"projects">; ownerId: string },
+) => {
+  if (images.length > MAX_CHAT_IMAGES) {
+    throw appError("LIMIT_EXCEEDED", `At most ${MAX_CHAT_IMAGES} images per message`);
+  }
+  for (const storageId of images) {
+    // Refuses a blob any row holds, so nobody can attach another user's picture.
+    if (!isAllowedImage(await getUnclaimedStorage(ctx, storageId))) throw appError("INVALID_ARGUMENT", NOT_ALLOWED);
+    await ctx.db.insert("chatImages", { storageId, ...owner });
+  }
+};
+
 /**
  * Claims an uploaded blob for the caller. A blob that is not an allowed image
  * is deleted and the reason returned: throwing would roll the delete back.
@@ -49,9 +82,9 @@ export const register = mutation({
     // another project's file or preview (#211).
     const file = await getUnclaimedStorage(ctx, args.storageId);
 
-    if (!isChatImageType(file.contentType) || file.size > MAX_CHAT_IMAGE_BYTES) {
+    if (!isAllowedImage(file)) {
       await ctx.storage.delete(args.storageId);
-      return `Images must be PNG, JPEG, WebP or GIF, up to ${MAX_CHAT_IMAGE_BYTES / 1024 / 1024} MB`;
+      return NOT_ALLOWED;
     }
 
     await ctx.db.insert("chatImages", {

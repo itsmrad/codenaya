@@ -64,7 +64,7 @@ const Status = ({ project, needsYou, finishedUnseen }: { project: CardProject } 
 };
 
 /**
- * A project in the dashboard grid: its cover, and under it (beside it on phones) the name,
+ * A project in the dashboard grid: a picture of its app, or drawn art until there is one, and under it (beside it on phones) the name,
  * status and last edit. The menu holds link actions plus rename (in a dialog), duplicate and delete.
  */
 export const ProjectCard = memo(function ProjectCard({
@@ -78,6 +78,7 @@ export const ProjectCard = memo(function ProjectCard({
   // Remounts the rename dialog per opening, so it starts from the current name.
   const [renameKey, setRenameKey] = useState(0);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [brokenCover, setBrokenCover] = useState<string>();
 
   const copyLink = async () => {
     try {
@@ -95,6 +96,15 @@ export const ProjectCard = memo(function ProjectCard({
         {/* The inner line keeps a night cover apart from the night page. */}
         <div className="relative overflow-hidden rounded-xl shadow-card max-sm:w-24 max-sm:shrink-0 transition-[translate,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-float after:absolute after:inset-0 after:rounded-xl after:inset-ring after:inset-ring-foreground/10 motion-reduce:transition-none">
           <ProjectCover seed={project._id} className="aspect-16/10" />
+          {project.coverUrl && project.coverUrl !== brokenCover && (
+            <img
+              src={project.coverUrl}
+              alt=""
+              loading="lazy"
+              onError={() => setBrokenCover(project.coverUrl)}
+              className="absolute inset-0 size-full bg-card object-cover object-top"
+            />
+          )}
         </div>
         <div className="min-w-0 sm:mt-3">
           <p className="line-clamp-2 break-words font-medium text-foreground" title={project.name}>{project.name}</p>

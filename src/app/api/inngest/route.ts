@@ -8,6 +8,7 @@ import { generateTitle } from "@/features/conversations/inngest/generate-title";
 import { processMessage } from "@/features/conversations/inngest/process-message";
 import { stopRepairSandboxes } from "@/features/conversations/inngest/stop-repair-sandboxes";
 import { watchForChat } from "@/features/conversations/inngest/watch-for-chat";
+import { generateSketch, genesisEnabled } from "@/features/genesis/inngest/generate-sketch";
 import { importGithubRepo } from "@/features/projects/inngest/import-github-repo";
 import { exportToGithub } from "@/features/projects/inngest/export-to-github";
 import { pushToGithub } from "@/features/projects/inngest/push-to-github";
@@ -24,6 +25,8 @@ export const { GET, POST, PUT } = serve({
   functions: [
     processMessage,
     generateTitle,
+    // It listens to the title's event, so off means it isn't there at all.
+    ...(genesisEnabled() ? [generateSketch] : []),
     stopRepairSandboxes,
     swarmWorker,
     importGithubRepo,

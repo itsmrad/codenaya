@@ -26,6 +26,7 @@ import type { ProjectFramework } from "../utils/project-framework";
 import { clearPendingPrompt } from "../utils/pending-prompt";
 import { getProjectGeneration, isCurrentProjectGeneration } from "../utils/project-handoff";
 import { useUpdateProjectInstructions } from "./use-projects";
+import { useUploadStartPictures } from "./use-start-pictures";
 
 /** The create-with-prompt body; build omits the mode, as the chat composer does. */
 export const createWithPromptBody = (
@@ -36,6 +37,7 @@ export const createWithPromptBody = (
   mode?: ComposerMode,
   framework?: ProjectFramework,
   designKit?: DesignKitName,
+  images: Id<"_storage">[] = [],
 ) => ({
   prompt,
   model,
@@ -44,6 +46,7 @@ export const createWithPromptBody = (
   ...(framework ? { framework } : {}),
   ...(mode && mode !== "build" ? { mode } : {}),
   ...(designKit ? { designKit } : {}),
+  ...(images.length ? { images } : {}),
 });
 
 // Creating it again would make a second project and pay for a second run, so the user looks first.
@@ -70,6 +73,7 @@ const creationFailure = ({ status, headers }: Response, promptRefused: boolean) 
  * `mode` starts the first run in Ask / Plan or Swarm mode;
  * `framework` overrides prompt detection when picked in the new-project composer;
  * `designKit` is the look picked in the style gallery.
+ * The pictures in the box go with it; a template leaves them there.
  * `createProject` resolves to true once it navigates, so callers can clear
  * their input or close a dialog.
  */
@@ -79,6 +83,7 @@ export const useCreateProjectFromPrompt = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [agentModel] = useAgentModel();
   const updateInstructions = useUpdateProjectInstructions();
+  const uploadPictures = useUploadStartPictures();
 
   const createProject = useCallback(
     async (
@@ -107,6 +112,7 @@ export const useCreateProjectFromPrompt = () => {
       }
 
       submitting.current = true;
+      let sentPictures: (() => void) | undefined;
       setIsSubmitting(true);
       try {
         // Lock before setup questions too: state alone cannot block same-tick calls.
@@ -116,9 +122,17 @@ export const useCreateProjectFromPrompt = () => {
         const answers = questions.length ? await askSetupQuestions(questions) : null;
         if (answers === undefined) return false;
 
+        const pictures = templateId ? undefined : await uploadPictures().catch(() => null);
+        if (pictures === null) {
+          toastError("Your pictures couldn't be sent. Check them in the box and try again.");
+          return false;
+        }
+
+        sentPictures = pictures?.sent;
+
         const { projectId } = await ky
           .post("/api/projects/create-with-prompt", {
-            json: createWithPromptBody(withSetupAnswers(text, answers), agentModel, templateId, fromLanding, mode, framework, designKit),
+            json: createWithPromptBody(withSetupAnswers(text, answers), agentModel, templateId, fromLanding, mode, framework, designKit, pictures?.images),
             timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<{ projectId: Id<"projects"> }>();
@@ -132,6 +146,7 @@ export const useCreateProjectFromPrompt = () => {
         }
 
         if (stale()) return false;
+        sentPictures?.();
         toast.success("Project created");
         // A finished app (#362) opens on itself, which also starts its preview, not on an empty editor.
         const finished = templateId && getStarterTemplate(templateId)?.instant;
@@ -146,6 +161,7 @@ export const useCreateProjectFromPrompt = () => {
           // anyway, where the failed reply offers a retry.
           if (body.code === "dispatch_failed" && body.projectId) {
             if (stale()) return false;
+            sentPictures?.();
             toast.error("Project created, but the agent couldn't start. Retry from the chat.");
             router.push(`/projects/${body.projectId}`);
             return true;
@@ -171,7 +187,7 @@ export const useCreateProjectFromPrompt = () => {
         setIsSubmitting(false);
       }
     },
-    [router, agentModel, updateInstructions],
+    [router, agentModel, updateInstructions, uploadPictures],
   );
 
   return { createProject, isSubmitting };
