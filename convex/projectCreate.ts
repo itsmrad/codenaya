@@ -5,7 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import { mutation } from "./_generated/server";
 import { claimStartImages } from "./chatImages";
 import { validateInternalKey } from "./internalKey";
-import { projectSourceValidator, runModelValidator } from "./schema";
+import { projectSourceValidator, runModelValidator, styleWorldValidator } from "./schema";
 import { planSeedTree } from "../src/features/templates/seed-files";
 
 /**
@@ -25,6 +25,7 @@ export const createSeededProject = mutation({
     source: projectSourceValidator,
     nameSource: v.optional(v.literal("generated")),
     designKit: v.optional(v.string()),
+    styleWorld: v.optional(styleWorldValidator),
     files: v.array(v.object({ path: v.string(), content: v.string() })),
     // The first prompt and how to run it; an instant template has neither (#362).
     message: v.optional(

@@ -40,7 +40,7 @@ test("the questions, the plan of the pages, and the plan again after Esc", async
   await write(app, "Orders for my bakery");
   await page.getByRole("button", { name: "Start", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "A few quick choices" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Which of these feels like you?" })).toBeVisible();
   await lookInside(app, "plan-questions");
 
   await dialog.getByRole("button", { name: "Plan pages first" }).click();
@@ -62,7 +62,7 @@ test("the questions, the plan of the pages, and the plan again after Esc", async
   expect(started(app), "closing the plan builds nothing").toEqual([]);
 
   await page.getByRole("button", { name: "Start", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Build with these answers" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Start building" })).toHaveCount(0);
   await lookInside(app, "plan-questions-again");
   await dialog.getByRole("button", { name: "Back to the plan" }).click();
   await expect(dialog.getByLabel("Page 4: name")).toHaveValue("Holidays");

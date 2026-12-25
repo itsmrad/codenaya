@@ -11,7 +11,7 @@ import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import type { AgentModelChoice } from "@/features/conversations/agent-models";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
 import type { DesignKitName } from "@/features/conversations/design-kits";
-import { askSetupQuestions, forgetSetup } from "@/features/conversations/components/setup-questions-dialog";
+import { askSetupQuestions, forgetSetup, type SetupChoices } from "@/features/conversations/components/setup-questions-dialog";
 import {
   setupQuestionsFor,
   withSetupAnswers,
@@ -38,6 +38,7 @@ export const createWithPromptBody = (
   framework?: ProjectFramework,
   designKit?: DesignKitName,
   images: Id<"_storage">[] = [],
+  styleWorld?: SetupChoices["styleWorld"],
 ) => ({
   prompt,
   model,
@@ -46,6 +47,7 @@ export const createWithPromptBody = (
   ...(framework ? { framework } : {}),
   ...(mode && mode !== "build" ? { mode } : {}),
   ...(designKit ? { designKit } : {}),
+  ...(styleWorld ? { styleWorld } : {}),
   ...(images.length ? { images } : {}),
 });
 
@@ -118,8 +120,8 @@ export const useCreateProjectFromPrompt = () => {
       setIsSubmitting(true);
       try {
         // Lock before setup questions too: state alone cannot block same-tick calls.
-        // A first prompt that implies services, or a short one, gets the setup
-        // questions first (#344); a template already made those choices.
+        // A first prompt that leaves something open gets the setup questions
+        // first (#344); a template already made those choices.
         // With the plan first they are not shown, so nothing may be picked for the user either.
         const questions = templateId || planFirst ? [] : setupQuestionsFor(text, Boolean(designKit));
         const choices = questions.length || planFirst
@@ -149,6 +151,7 @@ export const useCreateProjectFromPrompt = () => {
               framework,
               choices?.message ? choices.designKit : designKit,
               pictures?.images,
+              choices?.styleWorld,
             ),
             timeout: SERVER_ROUTE_TIMEOUT_MS,
           })

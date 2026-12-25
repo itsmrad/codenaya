@@ -24,6 +24,7 @@ vi.mock("@/lib/message-processor", () => ({
 }));
 
 import { resetRateLimits } from "@/lib/rate-limit";
+import { STYLE_WORLDS } from "@/features/conversations/design-kits/style";
 import { NEXT_APP_STARTER } from "@/features/conversations/inngest/next-starter";
 import { EXPO_STARTER } from "@/features/conversations/inngest/expo-starter";
 import { TANSTACK_START_STARTER } from "@/features/conversations/inngest/tanstack-start-starter";
@@ -98,6 +99,17 @@ describe("POST /api/projects/create-with-prompt", () => {
   it("keeps the picked design kit", async () => {
     expect((await POST(post({ designKit: "arcade" }))).status).toBe(200);
     expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ designKit: "arcade" });
+  });
+
+  it("keeps the picked style world, and only one from the list", async () => {
+    const picked = { name: STYLE_WORLDS[0].name, seed: "k3" };
+    expect((await POST(post({ styleWorld: picked }))).status).toBe(200);
+    expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ styleWorld: picked });
+    for (const styleWorld of [{ name: "no such style", seed: "k3" }, { ...picked, seed: "x".repeat(17) }, picked.name, null]) {
+      mocks.mutation.mockClear();
+      expect((await POST(post({ styleWorld }))).status).toBe(200);
+      expect(mocks.mutation.mock.calls[0][1]).not.toHaveProperty("styleWorld");
+    }
   });
 
   it("sends the pictures on, for a model that reads them", async () => {

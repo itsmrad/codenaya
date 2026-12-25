@@ -9,6 +9,7 @@ import { resetProjectHandoff } from "../utils/project-handoff";
 import { createWithPromptBody, useCreateProjectFromPrompt } from "./use-create-project-from-prompt";
 
 const model = { modelId: "x-ai/grok-4.7" };
+const WORLD = { name: "Old cookbook", seed: "k3" };
 
 describe("createWithPromptBody", () => {
   it.each(["vite", "next"] as const)("sends the picked %s framework to creation", async (framework) => {
@@ -38,6 +39,11 @@ describe("createWithPromptBody", () => {
   it("sends the picked style, and no field without one", () => {
     expect(createWithPromptBody("A blog", model, undefined, false, "build", undefined, "arcade")).toMatchObject({ designKit: "arcade" });
     expect(createWithPromptBody("A blog", model)).not.toHaveProperty("designKit");
+  });
+
+  it("sends the picked style world, and no field without one", () => {
+    expect(createWithPromptBody("A blog", model, undefined, false, "build", undefined, undefined, [], WORLD)).toMatchObject({ styleWorld: WORLD });
+    expect(createWithPromptBody("A blog", model)).not.toHaveProperty("styleWorld");
   });
 
   it("omits the mode for build, as the chat composer does", () => {
@@ -133,6 +139,13 @@ describe("createProject failure contract and submission lock", () => {
     const { json } = mocks.post.mock.calls[1][1];
     expect(json).toMatchObject({ prompt: "A blog\n\nBuild this plan:", designKit: "arcade" });
     expect(json).not.toHaveProperty("mode");
+  });
+
+  it("sends the style picked in the questions", async () => {
+    mocks.ask.mockResolvedValue({ answers: {}, styleWorld: WORLD });
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog")).toBe(true);
+    expect(mocks.post.mock.calls[0][1].json).toMatchObject({ styleWorld: WORLD });
   });
 
   it("opens on the plan without questions when asked to plan first; Skip then builds the prompt as typed", async () => {
