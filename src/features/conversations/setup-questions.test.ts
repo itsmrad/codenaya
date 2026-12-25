@@ -4,77 +4,89 @@ import { MAX_PROJECT_INSTRUCTIONS_LENGTH, buildProjectInstructionsSection } from
 import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
 
 import {
-  DECIDE_LATER,
   MAX_SETUP_QUESTIONS,
   setupQuestionsFor,
   withSetupAnswers,
   withSetupDecisions,
 } from "./setup-questions";
 
-const answers = { audience: "A small team", style: "Minimal" };
-const ids = (prompt: string) => setupQuestionsFor(prompt).map(({ id }) => id);
+const answers = { audience: "A small team", style: "Calm and soft" };
+const LINES = "- How it should feel: Calm and soft\n- Audience: A small team";
+const ids = (prompt: string, hasLook?: boolean) => setupQuestionsFor(prompt, hasLook).map(({ id }) => id);
 
-const PIZZERIA =
-  "Build a website for my pizzeria with the menu, a photo gallery, online table reservations and a contact form";
+/** Invented people, as they would write. */
+const PEOPLE: [who: string, prompt: string, asked: string[]][] = [
+  ["someone who cares for an old father", "my dad forgets his pills, he needs something with big letters that reminds him, he gets confused with phones", ["remind", "style"]],
+  ["a child", "a dinosaur game where the dino eats leaves and i can pick its hat and it gets bigger every time", ["style"]],
+  ["a shop owner", "Website for my flower shop with opening hours, a contact form and photos of our bouquets", ["inbox", "payments", "style"]],
+  ["a student, in Spanish", "quiero una página para organizar mis apuntes de la universidad por materia y repasar antes del examen", ["style"]],
+  ["a farmer, in Hindi", "मुझे अपने खेत का हिसाब रखना है, बीज और खाद का खर्च, और कौन सी फसल कब बोई थी", ["style"]],
+  ["a couple", "Our wedding page in maroon and gold with the day's plan, how to get there and rsvp for our guests", ["inbox"]],
+  ["a gym", "gym members see the classes of the week and the trainer writes who came to each one of them", ["auth", "style"]],
+  ["a lawyer", "A serious site for our law office with our areas of practice, the team and how to reach us, nothing flashy", []],
+  ["someone who grieves", "a quiet place for my grandmother where the family can put photos and write what they miss about her", ["style"]],
+  ["a gamer", "dark and cool tracker for my speedruns with the best time per level and a graph of the last runs", ["data"]],
+  ["a teacher, in German", "eine Seite, auf der meine Klasse Vokabeln übt, mit Punkten und einer Liste der schwierigen Wörter", ["style"]],
+  ["a developer", "Kanban board in Next.js, Supabase for storage and auth, Resend for reminders, shadcn, minimal look", []],
+];
 
 describe("setupQuestionsFor", () => {
-  test("a short prompt gets audience, first screen and style; an empty one nothing", () => {
-    expect(ids("a CRM")).toEqual(["data", "audience", "focus", "style"]);
-    expect(ids("habit tracker for runners")).toEqual(["audience", "focus", "style"]);
-    expect(ids("a habit tracker for my running club")).toEqual(["audience", "focus", "style"]); // 7 words
+  test.each(PEOPLE)("asks %s only what they left open", (_, prompt, asked) => {
+    expect(ids(prompt)).toEqual(asked);
+  });
+
+  test("a short prompt also gets asked who it is for; an empty one nothing", () => {
+    expect(ids("habit tracker for runners")).toEqual(["data", "style", "audience"]);
+    expect(ids("a cute quiz")).toEqual(["audience"]);
     expect(ids("   ")).toEqual([]);
   });
 
-  test("a detailed prompt with no services, or an e2e smoke prompt, builds straight away", () => {
-    expect(ids("a todo app with dark mode and keyboard shortcuts")).toEqual([]);
-    expect(ids("e2e dashboard smoke: reply OK and change nothing.")).toEqual([]);
-    expect(ids("e2e landing smoke: reply OK and change nothing.")).toEqual([]);
+  test("the feeling is asked unless they said it or picked a style", () => {
+    const prompt = "a page where my choir finds the songs for the next concert";
+    expect(ids(prompt)).toEqual(["style"]);
+    expect(ids(prompt, true)).toEqual([]);
+    expect(ids(`${prompt}, baby pink`)).toEqual([]);
+    expect(ids(`${prompt}, en rosa`)).toEqual([]);
+    expect(ids(`${prompt}, गुलाबी`)).toEqual([]);
+    // A mode is not a look.
+    expect(ids(`${prompt} with dark mode`)).toEqual(["style"]);
   });
 
-  test("the pizzeria spec asks where reservations go and where it's hosted", () => {
-    const questions = setupQuestionsFor(PIZZERIA);
-    expect(questions.map(({ id }) => id)).toEqual(["data", "hosting"]);
-    expect(questions[0]).toMatchObject({ recommended: "Supabase", options: ["Supabase", "Convex", "Just email me", DECIDE_LATER] });
-    expect(questions[1]).toMatchObject({ recommended: "Codenaya publish" });
+  test("nothing is asked about a service they name", () => {
+    expect(ids("a simple habit tracker that saves to Firebase for me")).toEqual([]);
+    expect(ids("a simple online store for my candles, paid with Stripe")).toEqual([]);
+    expect(ids("a simple to-do list that reminds me by email, kept in my browser")).toEqual([]);
   });
 
-  test("payments only when the prompt sells something", () => {
-    expect(ids(`${PIZZERIA} and online orders with checkout`)).toContain("payments");
+  test("a long pasted text is read at once", () => {
+    const start = performance.now();
+    setupQuestionsFor("co rem book minima 12 über ".repeat(2_000));
+    expect(performance.now() - start).toBeLessThan(500);
   });
 
-  test("the payments question names no provider", () => {
-    const payments = setupQuestionsFor("a shop site with checkout").find(({ id }) => id === "payments");
-    expect(payments).toMatchObject({ recommended: "Yes, add a payment step", options: ["Yes, add a payment step", "Not now", DECIDE_LATER] });
-    expect(JSON.stringify(payments)).not.toMatch(/stripe|paypal/i);
-  });
-
-  test("no question names a payment provider", () => {
-    const all = setupQuestionsFor("an online store with a cart, checkout, subscriptions, donations and tickets");
-    expect(all.map(({ id }) => id)).toContain("payments");
-    expect(JSON.stringify(all)).not.toMatch(/stripe|paypal/i);
-  });
-
-  test("at most 4 questions of at most 4 options, each service with a recommendation and Decide later", () => {
-    const all = setupQuestionsFor("a shop site with checkout, member login, email reminders, analytics and a booking form");
+  test("at most 3 questions, the feeling among them, in words without a service or a technical term", () => {
+    const all = setupQuestionsFor("a shop site with checkout, members, reminders, analytics, hosting and a booking form");
     expect(all).toHaveLength(MAX_SETUP_QUESTIONS);
-    for (const question of all) {
-      expect(question.options.length).toBeLessThanOrEqual(4);
-      expect(question.options).toContain(DECIDE_LATER);
-      expect(question.options).toContain(question.recommended);
+    expect(all.map(({ id }) => id)).toContain("style");
+    const every = ["booking", "habits", "shop", "members", "reminders"].flatMap((word) => setupQuestionsFor(word));
+    expect(new Set(every.map(({ id }) => id))).toEqual(new Set(["inbox", "data", "payments", "auth", "remind", "style", "audience"]));
+    for (const { label, options, recommended, means } of every) {
+      expect([label, ...options].join(" ")).not.toMatch(/supabase|convex|resend|vercel|netlify|posthog|stripe|paypal|host|database|provider/i);
+      if (recommended) expect(options).toContain(recommended);
+      for (const option of Object.keys(means ?? {})) expect(options).toContain(option);
     }
   });
 });
 
 describe("withSetupAnswers", () => {
   test("adds the answered questions below the prompt", () => {
-    expect(withSetupAnswers("a CRM", answers)).toBe(
-      "a CRM\n\nDecisions from setup:\n- Audience: A small team\n- Style: Minimal",
-    );
+    expect(withSetupAnswers("a CRM", answers)).toBe(`a CRM\n\nDecisions from setup:\n${LINES}`);
   });
 
-  test("folds service choices in, Decide later as not chosen", () => {
-    expect(withSetupAnswers("pizzeria site", { data: "Supabase", hosting: DECIDE_LATER })).toBe(
-      "pizzeria site\n\nDecisions from setup:\n- Data storage: Supabase\n- Hosting: not chosen yet; don't wire a provider",
+  test("tells the agent which service a plain answer needs", () => {
+    expect(withSetupAnswers("bookings", { inbox: "In my email", data: "On all my devices", payments: "Not now", remind: "By email" })).toBe(
+      "bookings\n\nDecisions from setup:\n- What visitors send: sent to the owner by email with Resend; no database\n" +
+      "- Where it is kept: saved in Supabase behind a sign-in, so it is the same on every device\n- Payments: Not now\n- Reminders: emails sent with Resend",
     );
   });
 
@@ -92,9 +104,9 @@ describe("withSetupAnswers", () => {
 describe("withSetupDecisions", () => {
   test("appends under the heading, keeping the owner's text", () => {
     expect(withSetupDecisions("Use TypeScript.", answers)).toBe(
-      "Use TypeScript.\n\n## Decisions from setup\n- Audience: A small team\n- Style: Minimal",
+      `Use TypeScript.\n\n## Decisions from setup\n${LINES}`,
     );
-    expect(withSetupDecisions(undefined, answers)).toBe("## Decisions from setup\n- Audience: A small team\n- Style: Minimal");
+    expect(withSetupDecisions(undefined, answers)).toBe(`## Decisions from setup\n${LINES}`);
   });
 
   test("adds nothing on Skip or past the instructions limit", () => {
@@ -104,6 +116,6 @@ describe("withSetupDecisions", () => {
 
   test("the next run's prompt includes the saved decisions", () => {
     const section = buildProjectInstructionsSection(withSetupDecisions(undefined, answers)!);
-    expect(section).toContain("## Decisions from setup\n- Audience: A small team\n- Style: Minimal");
+    expect(section).toContain(`## Decisions from setup\n${LINES}`);
   });
 });

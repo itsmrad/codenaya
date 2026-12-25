@@ -121,7 +121,7 @@ export const useCreateProjectFromPrompt = () => {
         // A first prompt that implies services, or a short one, gets the setup
         // questions first (#344); a template already made those choices.
         // With the plan first they are not shown, so nothing may be picked for the user either.
-        const questions = templateId || planFirst ? [] : setupQuestionsFor(text);
+        const questions = templateId || planFirst ? [] : setupQuestionsFor(text, Boolean(designKit));
         const choices = questions.length || planFirst
           ? await askSetupQuestions({ questions, prompt: text, designKit, plan: planFirst, owner: generation })
           : null;
