@@ -10,22 +10,33 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PREVIEW_BAR_ICON } from "./preview-device-toggle";
 import { PreviewQrCode } from "./qr-code";
 
 interface OpenOnPhonePopoverProps {
   previewUrl: string | null;
+  /** An Expo project's own address for Expo Go; null hides that choice. */
+  expoUrl?: string | null;
   status: string;
   activeEngine: string;
 }
 
+/** Expo Go's form of a running Expo preview's address, while opening it on a phone is switched on (#345). */
+export const expoGoUrl = (framework: string, previewUrl: string | null | undefined) =>
+  process.env.SHOW_EXPO_PHONE === "true" && framework === "expo" && previewUrl ? `exps://${new URL(previewUrl).host}` : null;
+
 export const OpenOnPhonePopover = ({
   previewUrl,
+  expoUrl = null,
   status,
   activeEngine,
 }: OpenOnPhonePopoverProps) => {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState("web");
+  const inExpoGo = tab === "android" && Boolean(expoUrl);
+  const url = inExpoGo ? expoUrl : previewUrl;
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Clean up any pending copy timeout on unmount
@@ -47,9 +58,9 @@ export const OpenOnPhonePopover = ({
   if (!isRunning && open) setOpen(false);
 
   const handleCopy = async () => {
-    if (!previewUrl) return;
+    if (!url) return;
     try {
-      await navigator.clipboard.writeText(previewUrl);
+      await navigator.clipboard.writeText(url);
       setCopied(true);
       toast.success("Preview link copied");
       if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
@@ -80,7 +91,7 @@ export const OpenOnPhonePopover = ({
               <QrCodeIcon className="size-4" />
             </Button>
           </PopoverTrigger>
-          {isRunning && previewUrl && (
+          {isRunning && url && (
             <PopoverContent
               align="end"
               className="w-72 p-4 flex flex-col items-center gap-3 bg-popover text-popover-foreground border shadow-lg rounded-xl"
@@ -96,19 +107,38 @@ export const OpenOnPhonePopover = ({
                 </span>
               </div>
 
-              <div className="p-3 bg-white rounded-lg border shadow-xs flex items-center justify-center">
-                <PreviewQrCode url={previewUrl} />
-              </div>
-
-              <p className="text-[11px] text-muted-foreground text-center leading-relaxed">
-                Live while this project is open on this computer. Changes appear on your phone as you build.
-              </p>
+              <Tabs
+                value={inExpoGo ? "android" : "web"}
+                onValueChange={(value) => {
+                  setTab(value);
+                  setCopied(false);
+                }}
+                className="w-full items-center gap-3"
+              >
+                {expoUrl && (
+                  <TabsList className="w-full" aria-label="How to open it">
+                    <TabsTrigger value="web">Web version</TabsTrigger>
+                    <TabsTrigger value="android">Android app</TabsTrigger>
+                  </TabsList>
+                )}
+                <TabsContent value={inExpoGo ? "android" : "web"} className="flex flex-col items-center gap-3">
+                  <div className="p-3 bg-white rounded-lg border shadow-xs flex items-center justify-center">
+                    <PreviewQrCode url={url} />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground text-center leading-relaxed">
+                    {inExpoGo
+                      ? "Install Expo Go on your Android phone and scan this code in it. Anyone with this address can open the app while the preview runs."
+                      : "Live while this project is open on this computer. Changes appear on your phone as you build."}
+                    {expoUrl && !inExpoGo && " On an iPhone, use this web version: Expo Go there opens only projects from your own Expo account."}
+                  </p>
+                </TabsContent>
+              </Tabs>
 
               <div className="w-full flex items-center gap-1.5 pt-1">
                 <input
                   type="text"
                   readOnly
-                  value={previewUrl}
+                  value={url}
                   className="flex-1 min-w-0 h-7 px-2 rounded-md bg-muted/50 border text-[11px] font-mono truncate select-all outline-none"
                   aria-label="Preview URL"
                 />
@@ -125,21 +155,21 @@ export const OpenOnPhonePopover = ({
                     <CopyIcon className="size-3.5" />
                   )}
                 </Button>
-                <Button
+                {!inExpoGo && <Button
                   asChild
                   size="sm"
                   variant="outline"
                   className="size-7 p-0 shrink-0"
                 >
                   <a
-                    href={previewUrl}
+                    href={url}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="Open preview in new tab"
                   >
                     <ExternalLinkIcon className="size-3.5" />
                   </a>
-                </Button>
+                </Button>}
               </div>
             </PopoverContent>
           )}
