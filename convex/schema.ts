@@ -23,8 +23,10 @@ export const proofPointValidator = v.object({
   steps: v.optional(v.array(v.string())),
   // The steps are not the ones it was first checked with.
   changed: v.optional(v.literal(true)),
-  // The app after the last step. Also has a `chatImages` row; gone after a while.
+  // The app after the last step. Also has a `chatImages` row.
   pictureId: v.optional(v.id("_storage")),
+  // It had a picture, which made room for those of newer runs.
+  pictureGone: v.optional(v.literal(true)),
 });
 
 /**
