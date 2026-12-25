@@ -50,6 +50,7 @@ const CASES = [
   { id: "reka", auth: "api_key", header: "X-Reka-API-Key", prefix: "" },
   { id: "precip", auth: "api_key", header: "Authorization", prefix: "Bearer " },
   { id: "cleanvoice", auth: "api_key", header: "X-API-Key", prefix: "" },
+  { id: "browser-use", auth: "api_key", header: "Authorization", prefix: "Bearer " },
 ] as const;
 type Case = typeof CASES[number];
 
