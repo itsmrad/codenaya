@@ -37,7 +37,7 @@ const seedMessage = (t: TestConvex, ownerId = ALICE) =>
 const record = (
   t: TestConvex,
   messageId: Awaited<ReturnType<typeof seedMessage>>,
-  totals: { inputTokens: number; outputTokens: number; costUsd: number; cacheReadTokens?: number; cacheWriteTokens?: number },
+  totals: { inputTokens: number; outputTokens: number; costUsd: number; cacheReadTokens?: number; cacheWriteTokens?: number; fullPriceCacheTokens?: number },
   source: "platform" | "promo" | "byok" = "platform",
 ) => t.mutation(api.credits.recordRunUsage, { internalKey: INTERNAL_KEY, messageId, source, ...totals });
 
@@ -90,6 +90,19 @@ describe("credits.recordRunUsage", () => {
 
     const rows = await t.run((ctx) => ctx.db.query("creditLedger").collect());
     expect(rows).toMatchObject([{ inputTokens: 2000, cacheReadTokens: 900, cacheWriteTokens: 950, credits: 8 }]);
+  });
+
+  test("stores the cached input of a model we charge in full, the title's included, without a lower charge", async () => {
+    const t = setup();
+    const messageId = await seedMessage(t);
+    await record(t, messageId, { inputTokens: 2000, outputTokens: 100, costUsd: 0.04, fullPriceCacheTokens: 900 });
+    await t.mutation(api.credits.recordRunUsage, {
+      internalKey: INTERNAL_KEY, messageId, source: "platform", part: "title", inputTokens: 100, outputTokens: 1, costUsd: 0, fullPriceCacheTokens: 50,
+    });
+    // A replayed earlier step changes nothing.
+    await record(t, messageId, { inputTokens: 1000, outputTokens: 50, costUsd: 0.02 });
+    const rows = await t.run((ctx) => ctx.db.query("creditLedger").collect());
+    expect(rows).toMatchObject([{ inputTokens: 2100, fullPriceCacheTokens: 950, credits: 6 }]);
   });
 
   test.each(["before", "between", "after"])("charges the title once, on top of the run's totals (it arrives %s them)", async (when) => {

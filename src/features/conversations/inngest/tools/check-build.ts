@@ -17,7 +17,7 @@ import {
 import { FILES_ONLY_SCOPE, builtScope, scopeLines } from "@/features/conversations/build-check-scope";
 import { resolveProjectEnv, secretValuesFrom } from "@/features/integrations/server/env/resolve-env";
 import { redact } from "@/features/integrations/server/env/stream-redactor";
-import { MAX_TRY_STEPS, type OpenedApp, type TryStep, openApp, tryStepSchema } from "@/features/sandbox-preview/server/open-app";
+import { MAX_TRY_STEPS, type OpenedApp, type PointOutcome, type TryStep, openApp, tryStepSchema } from "@/features/sandbox-preview/server/open-app";
 import {
   MAX_LIVE_SANDBOXES,
   type ProjectFile,
@@ -61,6 +61,7 @@ import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
 import { expoEnabled } from "../expo-starter";
 import { bannedStyles, bannedStylesWarning } from "./banned-styles";
+import { createProofChecks, pointsSchema, proofReport, saveProof } from "./proof-checks";
 import type { DesignKitName } from "../../design-kits";
 import { designFaults, designWarning, hasDesignWarning } from "./design-check";
 import { brokenImagesWarning, brokenRemoteImages, remoteImageUrls } from "./remote-images";
@@ -80,6 +81,8 @@ interface CheckBuildToolOptions {
   userWords?: () => string | null;
   /** The design kit this app was given, for leftovers of its example. */
   designKit?: DesignKitName | null;
+  /** What the run has to prove (#348). */
+  proofPoints?: string[];
 }
 
 /** Install, type check and build together must finish within this; swarm projects build in 115-130 s. */
@@ -176,6 +179,9 @@ type BuildJob = {
   steps: TryStep[];
   /** Gets the picture of the app after the steps. */
   onPicture?: (picture: Uint8Array) => void;
+  /** The steps of each point to prove in the opened app, and what came of them. */
+  points?: TryStep[][];
+  onPoints?: (outcomes: PointOutcome[]) => void;
   /** The project has variables; the check runs without them. */
   hasEnvVars: boolean;
 };
@@ -297,7 +303,7 @@ const lint = async (sandbox: Sandbox, dir: string, deadline: number) => {
 const buildIn = async (
   sandbox: Sandbox,
   dir: string,
-  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, hasEnvVars }: BuildJob,
+  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, points, onPoints, hasEnvVars }: BuildJob,
   path: Where["path"],
 ) => {
   const buildDeadline = Math.min(Date.now() + CHECK_TIMEOUT_MS, deadline);
@@ -330,10 +336,11 @@ const buildIn = async (
   }
   const lintNotes = linted?.notes ? `\nLint notes (these do not fail the check):\n${redact(linted.notes, secrets)}` : "";
 
-  const app = open ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps }) : null;
+  const app = open ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps, points }) : null;
   if (app?.tried?.picture) onPicture?.(app.tried.picture);
   if (app?.cutShort) await killBuildProcesses(sandbox, dir);
   if (app?.failed) return `${APP_NOT_OPENING}. Fix this, then call checkBuild again:\n${openedAppText(app, dir, secrets)}`;
+  if (app?.points) onPoints?.(app.points);
   const appNote = app?.reason
     ? `\nNote on opening the app (this does not fail the check; the cause can be a missing environment variable, an outside service or the check itself, so change code only when it is clearly at fault): ${openedAppText(app, dir, secrets)}`
     : "";
@@ -580,6 +587,9 @@ type CheckOptions = {
   /** What to try in the opened app; the check then builds in a sandbox of its own, never in the preview's. */
   steps?: TryStep[];
   onPicture?: BuildJob["onPicture"];
+  /** Like `steps`, for each point of the run. */
+  points?: TryStep[][];
+  onPoints?: BuildJob["onPoints"];
   /** The project has environment variables, or may have: a page that fails without them is no error. */
   hasEnvVars?: boolean;
 };
@@ -608,6 +618,8 @@ export const checkProjectBuild = async ({
   open = true,
   steps = [],
   onPicture,
+  points,
+  onPoints,
   hasEnvVars = false,
 }: CheckOptions): Promise<string> => {
   const problems = [
@@ -637,6 +649,8 @@ export const checkProjectBuild = async ({
     open: open && !setup?.buildCommand,
     steps,
     onPicture,
+    points,
+    onPoints,
     // The project's own .env files are kept out of every check too.
     hasEnvVars: hasEnvVars || [...paths].some((path) => /\.env/i.test(path) && isSecretPath(path)),
   };
@@ -681,7 +695,7 @@ export const checkProjectBuild = async ({
   // Next, Start and Expo builds can OOM-kill the dev server in the preview's 1 GiB sandbox: build them alone.
   // Commands of the project's own can be as heavy, and may keep no node_modules at the root to copy.
   const isHeavy = framework === "next" || framework === "tanstack-start" || framework === "expo" || setup?.installCommand || setup?.buildCommand;
-  const warmPreview = isHeavy || steps.length > 0 ? undefined : preview;
+  const warmPreview = isHeavy || steps.length > 0 || points ? undefined : preview;
   if (warmPreview) {
     if (!warmWasSlow(warmPreview.projectId)) {
       // Not opened here: whether a browser fits in memory beside the user's dev server is unknown.
@@ -781,10 +795,12 @@ export const createCheckBuildTool = ({
   ownerId,
   userWords,
   designKit,
+  proofPoints = [],
 }: CheckBuildToolOptions) => {
   // Kept by the handler, not the step: on a replay the recorded results set it again.
   let designChecked = false;
   let tryOuts = 0;
+  const proof = createProofChecks(proofPoints);
   return createTool({
     name: "checkBuild",
     description:
@@ -798,8 +814,12 @@ export const createCheckBuildTool = ({
         "End with a look for what the steps should bring about. Use made-up values, never a real person's data or a password, and no step that pays, deletes, or sends something to anyone. " +
         `Works in ${MAX_TRY_OUTS} checks per run`,
       ),
+      // Only in a run that has points: every other run's tools stay as they are, prompt cache included.
+      ...(proofPoints.length > 0 ? { points: pointsSchema } : {}),
     }),
-    handler: async ({ tryOut }, { step: toolStep }) => {
+    handler: async (params, { step: toolStep }) => {
+      const { tryOut } = params;
+      const proving = proof.take((params as { points?: Parameters<typeof proof.take>[0] }).points);
       const steps = tryOut?.length && tryOuts < MAX_TRY_OUTS ? tryOut : [];
       if (steps.length > 0) tryOuts += 1;
       const spent = tryOut?.length && steps.length === 0
@@ -812,6 +832,7 @@ export const createCheckBuildTool = ({
           const input = await readCheckInput(projectId, internalKey);
           secrets = input.secrets;
           const pictures: Uint8Array[] = [];
+          let outcomes: PointOutcome[] | undefined;
           const result = await checkProjectBuild({
             files: input.files,
             paths: input.paths,
@@ -825,17 +846,23 @@ export const createCheckBuildTool = ({
             hasEnvVars: !input.hasNoVariables,
             steps,
             onPicture: (picture) => pictures.push(picture),
+            points: proving?.steps,
+            onPoints: (points) => { outcomes = points; },
           });
           if (pictures[0] && messageId) await savePicture(internalKey, messageId, pictures[0]);
+          if (proving && outcomes && messageId) await saveProof(internalKey, messageId, proving, outcomes);
+          const proven = !proving ? "" : outcomes ? proofReport(outcomes, proving.retry)
+            : toolResultError({ data: result }) ? "" : "\nThe user's points were not tried, because the app was not seen in a browser.";
           // A failed check has errors to fix first; its next passing one brings the warning.
           const words = toolResultError({ data: result }) ? null : userWords?.() ?? null;
           const banned = words === null ? [] : bannedStyles(input.files, words);
           const faults = words === null || designChecked ? [] : designFaults(input.files, words, designKit);
           const warnings = (banned.length ? bannedStylesWarning(banned) : "") + (faults.length ? designWarning(faults) : "");
           // With secrets that could not be read, no line of the project's files is shown.
-          return result + (secrets ? redact(warnings, secrets) : "");
+          return result + proven + (secrets ? redact(warnings, secrets) : "");
         });
         designChecked ||= hasDesignWarning(checked);
+        proof.note(checked ?? "");
         return checked === undefined ? checked : checked + spent;
       } catch (error) {
         return unfinished(error, secrets);

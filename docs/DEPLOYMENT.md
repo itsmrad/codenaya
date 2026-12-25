@@ -105,5 +105,24 @@ one hour), and a hanging fallback adds about 5 s to every preview lookup (ADR 00
 "Fan-out resilience"). To take a provider out during an outage, remove its keys,
 not just its fallback entry.
 
+## Paused previews
+
+Off by default. With `SANDBOX_PAUSE_PREVIEWS=true` (Next and Inngest read the same variable)
+a preview is paused when its owner leaves it, and woken when they open it again, instead of
+killed and built from nothing. Before you turn it on, check what your E2B plan charges for
+paused sandboxes: nobody has confirmed that yet.
+
+- **What is kept.** At most 3 paused previews per user and 1 per project; the oldest goes
+  first. After 7 days the 5-minute sweep (`sweep-revoked-runtimes`) kills them. So does a
+  Restart, a change of the project's environment variables and deleting the project.
+- **Secrets.** A paused sandbox is the whole machine on E2B's disk, memory included. That
+  holds the project's `.env` with its secret values, for up to 7 days.
+- **What is not paused.** Previews on Blaxel, on a user's own sandbox account, share previews,
+  and the sandboxes the agent uses for its own checks are killed as before.
+- **Limits.** A woken preview counts against the 3 running ones. When a wake fails, the
+  preview starts from nothing, without an error.
+- **Turning it off.** Set it to anything else and redeploy: the next sweeps kill every paused
+  preview. Keep `E2B_API_KEY` set until then, since a paused sandbox never ends on its own.
+
 TODO (privacy): update the subprocessor list BEFORE shipping any non-E2B adapter;
 the privacy page currently names E2B, and sandbox env secrets reach the provider.

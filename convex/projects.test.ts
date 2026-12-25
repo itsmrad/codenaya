@@ -848,6 +848,23 @@ describe("credit limit for one run", () => {
   });
 });
 
+describe("proving a run's work", () => {
+  test("is off until the owner turns it on, and only the owner can", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId: id } = await seedProject(t, ALICE);
+    const saved = async () => (await alice.query(api.projects.getById, { id })).proof;
+    expect(await saved()).toBeUndefined();
+
+    await alice.mutation(api.projects.setProof, { id, proof: true });
+    await expect(bob.mutation(api.projects.setProof, { id, proof: false })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.mutation(api.projects.setProof, { id, proof: false })).rejects.toThrow(/Unauthorized/);
+    expect(await saved()).toBe(true);
+
+    await alice.mutation(api.projects.setProof, { id, proof: false });
+    expect(await saved()).toBeUndefined();
+  });
+});
+
 describe("thinking effort", () => {
   test("only the owner sets it; leaving it out clears it, and a copy keeps it", async () => {
     const { t, alice, bob } = setup();

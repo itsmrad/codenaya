@@ -41,6 +41,13 @@ const ownWords = (content: string) => {
   return withoutQuotes(words) || words;
 };
 
+/** What names a run after its message: the user's words, or the files' names when there are none. Lines stay, so the first can be a commit's subject. */
+export const requestLabel = (content: string) => {
+  const words = withoutQuotes(content.replace(ATTACHED, "$1")).replace(/^((?:\/\S+ )*)\s+/, "$1").trim();
+  // Only files, with or without a `/skill`.
+  return words.replace(/^(?:\/\S+\s*)*/, "") ? words : ownWords(content);
+};
+
 const shorten = (content: string) => {
   const line = ownWords(content).trim().replace(/\s+/g, " ");
   // A cut can split an emoji, and a provider can refuse half of one.

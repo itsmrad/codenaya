@@ -17,8 +17,9 @@ import {
   withSetupAnswers,
   withSetupDecisions,
 } from "@/features/conversations/setup-questions";
-import type { StarterTemplateId } from "@/features/templates/templates";
+import { type StarterTemplateId, getStarterTemplate } from "@/features/templates/templates";
 import { isSendRefusal } from "@/features/conversations/send-refusal";
+import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
 import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 
 import type { ProjectFramework } from "../utils/project-framework";
@@ -44,6 +45,22 @@ export const createWithPromptBody = (
   ...(mode && mode !== "build" ? { mode } : {}),
   ...(designKit ? { designKit } : {}),
 });
+
+// Creating it again would make a second project and pay for a second run, so the user looks first.
+const UNKNOWN_CREATION = "We didn't hear back, so your project may already be there. Check your projects before you create it again.";
+
+/** What to do after an answer that names no fix of its own. */
+const creationFailure = ({ status, headers }: Response, promptRefused: boolean) => {
+  if (status === 504) return UNKNOWN_CREATION;
+  if (status === 429) {
+    return `You've created a lot of projects in a short time. Try again in ${Number(headers.get("Retry-After")) || 60} seconds.`;
+  }
+  if (status === 401) return "You're signed out. Sign in again, then create the project.";
+  if (status === 400 && promptRefused) {
+    return `This prompt is too long. Keep it under ${MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters.`;
+  }
+  return "Unable to create project";
+};
 
 /**
  * Creates a project from a prompt (which also starts the agent on it) and
@@ -116,13 +133,15 @@ export const useCreateProjectFromPrompt = () => {
 
         if (stale()) return false;
         toast.success("Project created");
-        router.push(`/projects/${projectId}`);
+        // A finished app (#362) opens on itself, which also starts its preview, not on an empty editor.
+        const finished = templateId && getStarterTemplate(templateId)?.instant;
+        router.push(`/projects/${projectId}${finished ? "?view=preview" : ""}`);
         return true;
       } catch (error) {
         if (error instanceof HTTPError) {
           const body = await error.response
-            .json<{ code?: string; error?: string; projectId?: Id<"projects"> }>()
-            .catch(() => ({ code: undefined, error: undefined, projectId: undefined }));
+            .json<{ code?: string; error?: string; projectId?: Id<"projects">; details?: { prompt?: string[] } }>()
+            .catch(() => ({ code: undefined, error: undefined, projectId: undefined, details: undefined }));
           // The project was created but its agent run could not start: open it
           // anyway, where the failed reply offers a retry.
           if (body.code === "dispatch_failed" && body.projectId) {
@@ -142,8 +161,10 @@ export const useCreateProjectFromPrompt = () => {
             toastError(body.error);
             return false;
           }
+          toastError(creationFailure(error.response, body.details?.prompt !== undefined));
+          return false;
         }
-        toastError("Unable to create project");
+        toastError(UNKNOWN_CREATION);
         return false;
       } finally {
         submitting.current = false;
