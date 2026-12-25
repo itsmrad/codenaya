@@ -89,11 +89,21 @@ const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
   const uses = new Map<string, number>();
   const usedBy = new Map<string, number>();
   const near = new Set<string>();
+  const isStrong = ({ from, to }: Edge) => from === focused || to === focused;
   for (const { from, to } of edges) {
     uses.set(from, (uses.get(from) ?? 0) + 1);
     usedBy.set(to, (usedBy.get(to) ?? 0) + 1);
-    if (from === focused || to === focused) near.add(from).add(to);
+    if (isStrong({ from, to })) near.add(from).add(to);
   }
+  const draw = ({ from, to }: Edge) => {
+    const line = lineOf(placed.get(from)!, placed.get(to)!);
+    return (
+      <g key={`${from}\n${to}`}>
+        <path d={line.d} fill="none" stroke="currentColor" />
+        <circle cx={line.x} cy={line.y} r={2.5} fill="currentColor" />
+      </g>
+    );
+  };
   const width = columns.length * COLUMN;
   const height = HEADING + Math.max(...columns.map(({ nodes }) => nodes.length)) * ROW;
 
@@ -101,17 +111,10 @@ const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
     // Reached with Tab through its nodes, which scroll into view by themselves.
     <div className="min-h-0 flex-1 overflow-auto">
       <div className="relative m-4 md:m-6" style={{ width, height }}>
-        <svg aria-hidden="true" width={width} height={height} className="absolute inset-0 overflow-visible">
-          {edges.map(({ from, to }) => {
-            const line = lineOf(placed.get(from)!, placed.get(to)!);
-            const strong = from === focused || to === focused;
-            return (
-              <g key={`${from}\n${to}`} className={strong ? "text-foreground" : focused && near.size > 0 ? "text-foreground/10" : "text-foreground/25"}>
-                <path d={line.d} fill="none" stroke="currentColor" />
-                <circle cx={line.x} cy={line.y} r={2.5} fill="currentColor" />
-              </g>
-            );
-          })}
+        <svg aria-hidden="true" width={width} height={height} className="absolute inset-0 overflow-visible text-foreground">
+          {/* Faint as one group: many lines into one file would add up to a solid band. */}
+          <g className={near.size > 0 ? "opacity-10" : "opacity-25"}>{edges.filter((edge) => !isStrong(edge)).map(draw)}</g>
+          {edges.filter(isStrong).map(draw)}
         </svg>
         {columns.map(({ kind, nodes }, column) => (
           <section key={kind} aria-label={KIND_LABELS[kind]}>
@@ -283,23 +286,25 @@ export const AppMap = ({
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-3 border-b px-4 py-1.5 md:px-6">
-        <div className="min-w-0 flex-1 text-xs text-muted-foreground">
-          <p>{note}</p>
-          {run && sources?.lines && <p>New files get their lines when the run ends.</p>}
-          {steps.some(({ tool, targets = [] }) => tool === "delegateTasks" && targets.length > 1) && <p>Only the main agent&apos;s steps are marked, not those of its workers.</p>}
+      {graph.columns.length > 0 && (
+        <div className="flex shrink-0 items-center gap-3 border-b px-4 py-1.5 md:px-6">
+          <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+            <p>{note}</p>
+            {run && sources?.lines && <p>New files get their lines when the run ends.</p>}
+            {steps.some(({ tool, targets = [] }) => tool === "delegateTasks" && targets.length > 1) && <p>Only the main agent&apos;s steps are marked, not those of its workers.</p>}
+          </div>
+          <ToggleGroup
+            type="single"
+            value={view}
+            // Radix clears the value when the pressed item is clicked again; keep it.
+            onValueChange={(next) => next && setView(next as typeof view)}
+            aria-label="Show as"
+          >
+            <ToggleGroupItem value="map" className="h-8 px-3 text-[13px] max-md:h-11">Map</ToggleGroupItem>
+            <ToggleGroupItem value="list" className="h-8 px-3 text-[13px] max-md:h-11">List</ToggleGroupItem>
+          </ToggleGroup>
         </div>
-        <ToggleGroup
-          type="single"
-          value={view}
-          // Radix clears the value when the pressed item is clicked again; keep it.
-          onValueChange={(next) => next && setView(next as typeof view)}
-          aria-label="Show as"
-        >
-          <ToggleGroupItem value="map" className="h-8 px-3 text-[13px] max-md:h-11">Map</ToggleGroupItem>
-          <ToggleGroupItem value="list" className="h-8 px-3 text-[13px] max-md:h-11">List</ToggleGroupItem>
-        </ToggleGroup>
-      </div>
+      )}
       {!rows ? (
         <Notice>Loading the files…</Notice>
       ) : graph.columns.length === 0 ? (
