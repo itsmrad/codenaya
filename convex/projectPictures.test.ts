@@ -24,7 +24,7 @@ const setup = async () => {
     t.run((ctx) => ctx.db.insert("projects", { name: "App", ownerId, updatedAt: 0 }));
   // convex-test leaves contentType unset; the real upload sets it.
   const upload = (contentType = "image/jpeg") => t.run(async (ctx) => {
-    const storageId = await ctx.storage.store(new Blob([new Uint8Array(16)]));
+    const storageId = await ctx.storage.store(new Blob([crypto.getRandomValues(new Uint8Array(16))]));
     await ctx.db.patch(storageId as unknown as Id<"chatImages">, { contentType } as never);
     return storageId;
   });
