@@ -59,11 +59,11 @@ export const LandingModelPicker = ({ restrictFree = false }: { restrictFree?: bo
         onClick={() => setOpen((value) => !value)}
         className="flex h-full w-full min-w-0 items-center gap-1.5 px-3 text-xs text-foreground transition-colors hover:bg-muted/50 aria-expanded:bg-muted/50"
       >
-        <span className="size-1.5 rounded-full bg-brand" />
+        <span className="size-1.5 shrink-0 rounded-full bg-brand" />
         {/* Dot and chevron only in a narrow composer (@container), like the mode toggle; aria-label keeps the name. */}
         <span className="hidden max-w-32 min-w-0 truncate whitespace-nowrap @[480px]:inline">{selected.name}</span>
         {proTag(selected)}
-        <ChevronDown className={cn("size-3 text-muted-foreground transition-transform", open && "rotate-180")} />
+        <ChevronDown className={cn("size-3 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
 
       <AnimatePresence>

@@ -141,6 +141,12 @@ test("the showcase", async ({ app }) => {
   await page.getByLabel("Search showcase").fill("nothing like it");
   await expect(page.getByRole("link", { name: /Garden planner/ })).toHaveCount(0);
   await app.look("showcase-empty");
+  await published(app, "Opening hours for a bakery with three shops and a van", { ownerId: ALICE, ownerName: "Alice Example" });
+  await published(app, "Order form", { ownerId: ALICE, ownerName: "Alice Example", category: "e-commerce" });
+  await page.goto("/u/alice-bakes");
+  await expect(page.getByRole("heading", { level: 1, name: "Alice Example" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("link", { name: /Order form/ }).first()).toBeVisible();
+  await app.look("creator");
 });
 
 test("comments on a showcase entry", async ({ app }) => {
@@ -333,6 +339,10 @@ test("two accounts of one service", async ({ app }) => {
   });
   await app.refresh();
   await expect(page.getByText(/Supabase 2 wants to run/)).toBeVisible();
+  // During a run the model's mark stands alone; its name stays for screen readers.
+  const model = page.getByRole("combobox", { name: "Agent model" });
+  await expect(model).toHaveText("GPT-5.6 Luna", { useInnerText: true });
+  expect((await model.getByText("GPT-5.6 Luna").boundingBox())!.width).toBeLessThanOrEqual(1);
   await app.look("approval");
   await page.getByRole("button", { name: "Deny apply_migration" }).click();
   await expect(page.getByText(/Supabase 2 wants to run/)).toHaveCount(0);

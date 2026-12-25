@@ -183,7 +183,8 @@ export const PublishDialog = ({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 overflow-y-auto -mx-6 px-6 space-y-5 py-2">
+        {/* The line shows that the form goes on under the buttons. */}
+        <div className="min-h-0 overflow-y-auto -mx-6 border-b px-6 space-y-5 py-2">
           <div className="space-y-1.5">
             <Label htmlFor="publish-title" className="text-xs font-medium text-muted-foreground">Title</Label>
             <Input

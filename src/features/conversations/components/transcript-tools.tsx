@@ -23,7 +23,7 @@ const JUMP = cn(FLOATING, "relative rounded-full before:absolute before:-inset-x
 const ALIGNED_PX = 2;
 
 /**
- * Moves through a chat, over its messages. Inside `<Conversation>`, and keyed by
+ * Moves through a chat, from under its messages. Inside `<Conversation>`, and keyed by
  * the chat, so a jump in one chat holds nothing in the next.
  */
 export const TranscriptTools = ({
@@ -93,50 +93,53 @@ export const TranscriptTools = ({
     <>
       <JumpToMessage conversationId={conversationId} loaded={messages !== undefined} scrollTo={scrollTo} />
       {finding && <TranscriptFind scrollTo={scrollTo} onClose={closeFind} />}
-      {/* A chat that fits has nowhere to go. */}
-      {!(isAtTop && isAtBottom) && (
-        <div className="absolute right-4 bottom-3 flex gap-2">
-          <MessageAction
-            variant="outline"
-            label="Find in this chat"
-            tooltip="Find in this chat"
-            onClick={() => setFinding(true)}
-            // A very narrow panel has no room for it next to "Scroll to bottom"; the shortcut still works.
-            className={cn(JUMP, "@max-xs:hidden")}
-          >
-            <SearchIcon className="size-4" />
-          </MessageAction>
-          {requests.length > 1 && (
-            <>
-              {/* Not `disabled`, which would drop the keyboard's focus at each end. */}
-              <MessageAction
-                variant="outline"
-                label="Previous request"
-                tooltip="Previous request"
-                aria-disabled={isAtTop}
-                onClick={() => !isAtTop && jump("previous")}
-                className={JUMP}
-              >
-                <ChevronUpIcon className="size-4" />
-              </MessageAction>
-              <MessageAction
-                variant="outline"
-                label="Next request"
-                tooltip="Next request"
-                aria-disabled={isAtBottom}
-                onClick={() => !isAtBottom && jump("next")}
-                className={JUMP}
-              >
-                <ChevronDownIcon className="size-4" />
-              </MessageAction>
-            </>
-          )}
-        </div>
-      )}
+      {/* A row under the messages, so the buttons cover no text. Kept while it is empty: a chat that starts to scroll must not lose its last line to it. */}
+      <div className="flex h-10 shrink-0 items-center justify-end gap-2 px-4">
+        {/* A chat that fits has nowhere to go. */}
+        {!(isAtTop && isAtBottom) && (
+          <>
+            <MessageAction
+              variant="outline"
+              label="Find in this chat"
+              tooltip="Find in this chat"
+              onClick={() => setFinding(true)}
+              // A very narrow panel has no room for it next to "Scroll to bottom"; the shortcut still works.
+              className={cn(JUMP, "@max-xs:hidden")}
+            >
+              <SearchIcon className="size-4" />
+            </MessageAction>
+            {requests.length > 1 && (
+              <>
+                {/* Not `disabled`, which would drop the keyboard's focus at each end. */}
+                <MessageAction
+                  variant="outline"
+                  label="Previous request"
+                  tooltip="Previous request"
+                  aria-disabled={isAtTop}
+                  onClick={() => !isAtTop && jump("previous")}
+                  className={JUMP}
+                >
+                  <ChevronUpIcon className="size-4" />
+                </MessageAction>
+                <MessageAction
+                  variant="outline"
+                  label="Next request"
+                  tooltip="Next request"
+                  aria-disabled={isAtBottom}
+                  onClick={() => !isAtBottom && jump("next")}
+                  className={JUMP}
+                >
+                  <ChevronDownIcon className="size-4" />
+                </MessageAction>
+              </>
+            )}
+          </>
+        )}
+      </div>
       <span role="status" className="sr-only">
         {announcement}
       </span>
-      <ConversationScrollButton aria-label="Scroll to bottom" onClick={scrollToEnd} className={cn(FLOATING, "bottom-3")} />
+      <ConversationScrollButton aria-label="Scroll to bottom" onClick={scrollToEnd} className={cn(FLOATING, "bottom-1")} />
     </>
   );
 };
