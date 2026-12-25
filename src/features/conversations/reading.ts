@@ -43,7 +43,7 @@ Answer with one JSON object and nothing else:
   "feel": one line in English: who it is for and how it should feel to them,
   "wants": everything they asked for, in their own words and language, one thing each, most important first, at most ${MAX_WANTS}. Add nothing they did not ask for,
   "kit": the name of the design below that comes closest to the feel and the use, or null when none suits or they name a look none of them has,
-  "colours": {"main": "#RRGGBB", "second": "#RRGGBB", "strength": "soft" | "normal" | "strong"}, the colour they mean as they would picture it ("baby pink" is #F6C6D0, not a strong pink), "second" only when they name another ("maroon and gold"), and how loud it may be; null when they name none,
+  "colours": {"main": "#RRGGBB", "second": "#RRGGBB", "strength": "soft" | "normal" | "strong"}, the colour they mean as they would picture it ("baby pink" is #F6C6D0, not a strong pink), "second" only when they name another ("maroon and gold"), and how loud it may be; null when they wish for none. A colour counts only when it is wished for the app, not the colour of a dog, a car, eyes or a name ("Blue Moon Cafe"),
   "touches": 2 or 3 small extras that this very person would love and did not ask for, each a few lines of work, no new page, sign-in or service; [] when the need is sober or urgent,
   "avoid": what they turned down, and what would hurt them (tiny text for weak eyes, loud colours for the tired), at most ${MAX_AVOID}
 }
