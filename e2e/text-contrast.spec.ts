@@ -70,6 +70,18 @@ for (const theme of ["dark", "light"] as const) {
       expect(await contrastViolations(page)).toEqual([]);
     });
 
+    test("appearance, workspace, usage and billing settings", async ({ page }) => {
+      test.skip(!hasClerkCredentials(), "Needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
+      await signIn(page);
+      for (const name of ["Appearance", "Workspace", "Usage", "Billing"]) {
+        await page.goto(`/settings/${name.toLowerCase()}`);
+        await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+        await expect(page.getByText(/^Loading/)).toHaveCount(0);
+
+        expect(await contrastViolations(page), name).toEqual([]);
+      }
+    });
+
     test("showcase detail page", async ({ page, browser }) => {
       test.skip(
         !hasClerkCredentials() || !process.env.NEXT_PUBLIC_CONVEX_URL,

@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 import { useConvex } from "convex/react";
 import { toast } from "sonner";
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useBuildSignalPreferences } from "@/hooks/use-build-signals";
 import { alertSupport, loadDeviceAlerts, saveDeviceAlerts, stopDeviceAlerts, type AlertSupport } from "@/lib/push/device";
 import type { DeviceAlerts as Alerts } from "@/lib/push/rules";
+
+import { SETTINGS_SWITCH, SettingsRow, SettingsRows, SettingsSection } from "./settings-section";
 
 const DESCRIPTIONS: Record<AlertSupport, string> = {
   ok: "Off until you turn them on. Your browser asks for permission first. While they are on, they replace the browser notification above.",
@@ -44,7 +44,7 @@ export const DeviceAlerts = () => {
         setPublicKey(device.publicKey);
         setAlerts(device.alerts);
       },
-      // Such as a server without this feature yet: the card stays away.
+      // Such as a server without this feature yet: the section stays away.
       () => {},
     );
     return () => {
@@ -79,52 +79,45 @@ export const DeviceAlerts = () => {
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Alerts when Codenaya is closed</CardTitle>
-        <CardDescription>
-          A message on this device about your runs and bots, also when no tab is open. It never says anything about the
-          project.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5" aria-busy={saving}>
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5">
-            <Label htmlFor="device-alerts-switch" className="cursor-pointer text-sm font-medium">
-              Alerts on this device
-            </Label>
-            <p id="device-alerts-description" className="text-xs text-muted-foreground">
-              {DESCRIPTIONS[support]}
-            </p>
-          </div>
-          <Switch
-            id="device-alerts-switch"
-            aria-describedby="device-alerts-description"
-            checked={on !== null}
-            disabled={support !== "ok"}
-            onCheckedChange={(checked) => change(checked ? { needsYou: true, finished: true, failed: true } : null)}
-          />
-        </div>
-        {on &&
-          KINDS.map(({ kind, label, description }) => (
-            <div key={kind} className="flex items-center justify-between gap-4 border-t border-border/50 pt-4">
-              <div className="space-y-0.5">
-                <Label htmlFor={`device-alerts-${kind}`} className="cursor-pointer text-sm font-medium">
-                  {label}
-                </Label>
-                <p id={`device-alerts-${kind}-description`} className="text-xs text-muted-foreground">
-                  {description}
-                </p>
-              </div>
-              <Switch
-                id={`device-alerts-${kind}`}
-                aria-describedby={`device-alerts-${kind}-description`}
-                checked={on[kind]}
-                onCheckedChange={(checked) => change({ ...on, [kind]: checked })}
-              />
-            </div>
-          ))}
-      </CardContent>
-    </Card>
+    <SettingsSection
+      title="Alerts when Codenaya is closed"
+      description="A message on this device about your runs and bots, also when no tab is open. It never says anything about the project."
+    >
+      <div aria-busy={saving}>
+        <SettingsRows>
+          <SettingsRow
+            label="Alerts on this device"
+            htmlFor="device-alerts-switch"
+            help={<p id="device-alerts-description">{DESCRIPTIONS[support]}</p>}
+          >
+            <Switch
+              id="device-alerts-switch"
+              aria-describedby="device-alerts-description"
+              checked={on !== null}
+              disabled={support !== "ok"}
+              onCheckedChange={(checked) => change(checked ? { needsYou: true, finished: true, failed: true } : null)}
+              className={SETTINGS_SWITCH}
+            />
+          </SettingsRow>
+          {on &&
+            KINDS.map(({ kind, label, description }) => (
+              <SettingsRow
+                key={kind}
+                label={label}
+                htmlFor={`device-alerts-${kind}`}
+                help={<p id={`device-alerts-${kind}-description`}>{description}</p>}
+              >
+                <Switch
+                  id={`device-alerts-${kind}`}
+                  aria-describedby={`device-alerts-${kind}-description`}
+                  checked={on[kind]}
+                  onCheckedChange={(checked) => change({ ...on, [kind]: checked })}
+                  className={SETTINGS_SWITCH}
+                />
+              </SettingsRow>
+            ))}
+        </SettingsRows>
+      </div>
+    </SettingsSection>
   );
 };
