@@ -6,7 +6,7 @@ import { FILE_WRITE_TOOLS, runWrittenPaths } from "../src/features/conversations
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { withoutPrivateFiles } from "./projectTransfer";
+import { folderRepoPath, withoutPrivateFiles } from "./projectTransfer";
 import { validateInternalKey } from "./internalKey";
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
@@ -20,6 +20,7 @@ import {
 import { readRun } from "./messageSteps";
 import { deleteFileTree, findSibling, getOwnedFile, MAX_PROJECT_FILES } from "./files";
 import { deleteRows, readBatch, releaseBlobs, releaseStorageIfUnreferenced } from "./projectCascade";
+import { currentCover, restoreCover } from "./projectPictures";
 import { getOwnedProject } from "./projects";
 import { markEntryChanged } from "./showcaseEntry";
 
@@ -107,6 +108,7 @@ export async function deleteCheckpoint(
   checkpoint: Doc<"checkpoints">,
 ) {
   await ctx.db.delete("checkpoints", checkpoint._id);
+  if (checkpoint.picture) await releaseStorageIfUnreferenced(ctx, checkpoint.picture.storageId);
   await ctx.scheduler.runAfter(0, internal.checkpoints.deleteCheckpointFiles, {
     checkpointId: checkpoint._id,
   });
@@ -161,12 +163,17 @@ export async function createCheckpoint(
 
   const { files: rows, text } = current ?? (await projectTree(ctx, args.projectId));
   const files = withPaths(rows);
+  const project = await ctx.db.get("projects", args.projectId);
+  const second = project?.folderRepo;
+  const picture = await currentCover(ctx, args.projectId);
   const checkpointId = await ctx.db.insert("checkpoints", {
     projectId: args.projectId,
     messageId: args.messageId,
     label: args.label.trim().slice(0, MAX_LABEL_LENGTH),
     fileCount: files.filter(({ file }) => file.type === "file").length,
     ...(args.byBot ? { byBot: true as const } : {}),
+    ...(picture && { picture }),
+    ...(second && { folderRepo: { path: folderRepoPath(rows, second), repo: second.sync.repo } }),
   });
   for (const { file, path } of files) {
     await ctx.db.insert("checkpointFiles", {
@@ -187,7 +194,6 @@ export async function createCheckpoint(
     // Every snapshot prunes, so at most one is over its cap, two when the
     // previous snapshot kept a checkpoint past it.
     .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT + 2);
-  const project = await ctx.db.get("projects", args.projectId);
   for (const checkpoint of [
     ...stale.filter(({ byBot }) => !byBot).slice(MAX_CHECKPOINTS_PER_PROJECT),
     ...stale.filter(({ byBot }) => byBot).slice(MAX_BOT_CHECKPOINTS_PER_PROJECT),
@@ -315,6 +321,7 @@ async function restoreCheckpoint(
     throw appError("LIMIT_EXCEEDED", "This checkpoint is too large to restore");
   }
   await applyTree(ctx, checkpoint.projectId, rows, new Map(rows.map((row) => [row.path, row.type])), current);
+  await restoreCover(ctx, checkpoint.projectId, checkpoint.picture);
 }
 
 /** Tools that may have changed files, whatever their step says: a stopped write can have saved some. */
@@ -417,6 +424,31 @@ async function getOwnedCheckpoint(ctx: QueryCtx, checkpointId: Id<"checkpoints">
   await getOwnedProject(ctx, checkpoint.projectId, identity.subject);
   return checkpoint;
 }
+
+/**
+ * What the owner should know before restoring a checkpoint: how the app looked, and
+ * whether it brings back the folder of a second repository the project no longer has.
+ */
+export const restoreInfo = query({
+  args: { checkpointId: v.id("checkpoints") },
+  returns: v.object({
+    picture: v.union(v.object({ url: v.string(), takenAt: v.number() }), v.null()),
+    // `sendsTo`: where a push then sends the folder's files, when that is known.
+    oldRepository: v.union(v.object({ repo: v.string(), path: v.string(), sendsTo: v.union(v.string(), v.null()) }), v.null()),
+  }),
+  handler: async (ctx, { checkpointId }) => {
+    const { projectId, picture, folderRepo: then } = await getOwnedCheckpoint(ctx, checkpointId);
+    const url = picture && (await ctx.storage.getUrl(picture.storageId));
+    const project = await ctx.db.get("projects", projectId);
+    const now = project?.folderRepo;
+    // Another repository in the same folder gets the files; one elsewhere sends nothing while its folder is gone.
+    const sendsTo = !now ? project?.githubSync?.repo : now.path === then?.path ? now.sync.repo : undefined;
+    return {
+      picture: picture && url ? { url, takenAt: picture.takenAt } : null,
+      oldRepository: then && then.repo !== now?.sync.repo ? { ...then, sendsTo: sendsTo ?? null } : null,
+    };
+  },
+});
 
 /** The project's newest agent run in progress, if any. An answer beside it changes nothing, so it isn't one (ADR 0024). */
 export async function runningAgent(ctx: QueryCtx, projectId: Id<"projects">) {

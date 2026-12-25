@@ -18,6 +18,7 @@ test("every field that holds a storage id is known to the upload cleanup", () =>
   expect(holders.sort()).toEqual([
     "chatImages.storageId",
     "checkpointFiles.storageId",
+    "checkpoints.picture",
     "feedbackReports.pictureId",
     "files.storageId",
     "messages.images", // Each id also has a `chatImages` row (`assertOwnedImages`).
