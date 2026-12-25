@@ -38,8 +38,13 @@ export const sketchInputSchema = z.object({
     .describe("2 to 4 parts of the main screen"),
 });
 
-/** Too long is cut, not refused: a model counts badly. */
-const cut = (text: string, max: number) => text.slice(0, max).trim();
+/** Too long is cut, not refused: a model counts badly. After a whole word where there is one. */
+const cut = (text: string, max: number) => {
+  if (text.length <= max) return text;
+  const start = text.slice(0, max - 1);
+  const end = start.lastIndexOf(" ");
+  return `${(end > max / 2 ? start.slice(0, end) : start).trim()}…`;
+};
 const reads = (text: string, ground: string) => contrastRatio(text, ground) >= 4.5;
 
 /** What is stored and drawn. Passing it twice changes nothing. */

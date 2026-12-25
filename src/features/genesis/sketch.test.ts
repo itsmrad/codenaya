@@ -41,6 +41,11 @@ describe("sketchSchema", () => {
     expect(JSON.stringify(sketch).length).toBeLessThan(4_000);
   });
 
+  it("cuts after a whole word", () => {
+    const { action } = sketchSchema.parse({ ...SKETCH, action: "Book your table for tonight" });
+    expect(action).toBe("Book your table for…");
+  });
+
   it.each([
     ["text like its ground", { background: "#ffffff", surface: "#eeeeee", text: "#fafafa" }],
     ["grounds no one text reads on", { background: "#ffffff", surface: "#000000", text: "#111111" }],
