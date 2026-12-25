@@ -1,11 +1,16 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
+import dynamic from "next/dynamic";
 import { useEffect } from "react";
 
 import { ErrorRetryView } from "@/components/error-retry-view";
-import { NotFoundView } from "@/components/not-found-view";
 import { getAppError } from "@/lib/convex-error";
+
+// AuthScene's CSS is for this fallback only; keep it off the project's first load.
+const NotFoundView = dynamic(() =>
+  import("@/components/not-found-view").then((mod) => mod.NotFoundView),
+);
 
 /**
  * Missing, foreign or malformed project ids. Project and conversation queries
