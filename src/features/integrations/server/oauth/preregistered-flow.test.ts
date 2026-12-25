@@ -221,7 +221,7 @@ describe("dynamic client registration (unchanged)", () => {
     expect(JSON.parse(register.body)).toMatchInlineSnapshot(`
       {
         "client_name": "Codenaya",
-        "client_uri": "https://codenaya.com",
+        "client_uri": "https://app.example.test",
         "grant_types": [
           "authorization_code",
           "refresh_token",
