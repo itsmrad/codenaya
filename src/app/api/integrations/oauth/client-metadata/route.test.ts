@@ -27,7 +27,7 @@ vi.mock("@/features/integrations/server/mcp/guarded-fetch", () => ({
   },
 }));
 
-import { completeOAuthFlow, startOAuthFlow } from "@/features/integrations/server/oauth/flow";
+import { completeOAuthFlow, refreshOAuthTokens, startOAuthFlow } from "@/features/integrations/server/oauth/flow";
 import type { ProviderDefinition } from "@/features/integrations/types";
 
 import { GET } from "./route";
@@ -60,6 +60,7 @@ beforeEach(() => {
   net.supported = true;
   vi.stubEnv("VERCEL_ENV", "production");
   vi.stubEnv("INTEGRATIONS_REDIRECT_URI", CALLBACK);
+  vi.stubEnv("OAUTH_CLIENT_METADATA", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -86,6 +87,28 @@ it("signs in with that address, and registers no client, where the server takes 
   expect(done.ok).toBe(true);
   expect(new URLSearchParams(net.requests.at(-1)!.body).get("client_id")).toBe(DOCUMENT);
   expect(registered()).toBe(false);
+});
+
+it.each([undefined, "", "false"])("serves the document but registers a client as before while OAUTH_CLIENT_METADATA is %s", async (value) => {
+  vi.stubEnv("OAUTH_CLIENT_METADATA", value);
+  expect((await GET()).status).toBe(200);
+  const { clientInformation } = await start();
+  expect(clientInformation.client_id).toBe("registered");
+  const { body } = net.requests.find(({ url }) => url.endsWith("/register"))!;
+  expect(JSON.parse(body).client_uri).toBe("https://app.example.test");
+});
+
+it("still refreshes a connection made with the document after it is turned off", async () => {
+  const flow = await start();
+  vi.stubEnv("OAUTH_CLIENT_METADATA", undefined);
+  const refreshed = await refreshOAuthTokens({ ...flow, provider, refreshToken: "refresh" });
+  expect(refreshed.ok).toBe(true);
+  const sent = new URLSearchParams(net.requests.at(-1)!.body);
+  expect(sent.get("grant_type")).toBe("refresh_token");
+  expect(sent.get("client_id")).toBe(DOCUMENT);
+  expect(registered()).toBe(false);
+  // The service may read it again.
+  expect((await GET()).status).toBe(200);
 });
 
 it.each([false, undefined])("registers a client as before where the server says %s", async (supported) => {

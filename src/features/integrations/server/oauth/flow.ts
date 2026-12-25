@@ -77,7 +77,7 @@ export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 export function clientMetadataFor(redirectUri: string): OAuthClientMetadata {
   return {
     client_name: "Codenaya",
-    client_uri: "https://codenaya.com",
+    client_uri: new URL(redirectUri).origin,
     redirect_uris: [redirectUri],
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
@@ -227,7 +227,11 @@ export async function startOAuthFlow(
     : undefined;
 
   let clientInformation: OAuthClientInformationFull;
-  const documentUrl = metadata?.client_id_metadata_document_supported === true ? clientMetadataUrl(redirectUri) : undefined;
+  // Only for new sign-ins: a connection made with the document refreshes with its stored client id.
+  const documentUrl =
+    process.env.OAUTH_CLIENT_METADATA?.trim() === "true" && metadata?.client_id_metadata_document_supported === true
+      ? clientMetadataUrl(redirectUri)
+      : undefined;
   const known = preRegisteredClientFor(provider, redirectUri, metadata)
     ?? (documentUrl ? { ...clientMetadataFor(redirectUri), client_id: documentUrl } : undefined);
   try {
