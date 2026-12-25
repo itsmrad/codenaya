@@ -9,6 +9,7 @@ import { publicAuthors } from "./creatorProfiles";
 import { appError } from "./errors";
 import { assertNotDeleted } from "./feedback";
 import { validateInternalKey } from "./internalKey";
+import { forgetUnread } from "./showcaseEntry";
 import { MAX_COMMENT_LENGTH } from "../src/features/showcase/comment";
 
 /**
@@ -91,10 +92,27 @@ export const create = mutation({
       throw appError("INVALID_ARGUMENT", `A comment has 1 to ${MAX_COMMENT_LENGTH} characters`);
     }
     const showcaseProjectId = ctx.db.normalizeId("showcaseProjects", args.showcaseProjectId);
-    if (!showcaseProjectId || !(await publishedEntry(ctx, showcaseProjectId))) {
-      throw appError("NOT_FOUND", "This project is no longer in the showcase");
+    const entry = showcaseProjectId && (await publishedEntry(ctx, showcaseProjectId));
+    if (!entry) throw appError("NOT_FOUND", "This project is no longer in the showcase");
+    const id = await ctx.db.insert("showcaseComments", { showcaseProjectId, authorId: userId, body });
+    if (userId !== entry.ownerId) {
+      const unread = entry.unreadComments ?? { count: 0, since: (await ctx.db.get("showcaseComments", id))!._creationTime };
+      await ctx.db.patch("showcaseProjects", entry._id, { unreadComments: { ...unread, count: unread.count + 1 } });
     }
-    await ctx.db.insert("showcaseComments", { showcaseProjectId, authorId: userId, body });
+    return null;
+  },
+});
+
+/** The owner has the comments in front of them. Does nothing for anybody else. */
+export const markRead = mutation({
+  args: { showcaseProjectId: v.id("showcaseProjects") },
+  returns: v.null(),
+  handler: async (ctx, { showcaseProjectId }) => {
+    const identity = await verifyAuth(ctx);
+    const entry = await publishedEntry(ctx, showcaseProjectId);
+    if (entry?.unreadComments && entry.ownerId === identity.subject) {
+      await ctx.db.patch("showcaseProjects", entry._id, { unreadComments: undefined });
+    }
     return null;
   },
 });
@@ -112,6 +130,7 @@ export const remove = mutation({
       const admin = await requireAdmin(ctx);
       await writeAudit(ctx, admin, "showcaseComments.remove", `Deleted a comment on "${entry?.title ?? "a removed entry"}"`);
     }
+    await forgetUnread(ctx, comment);
     await ctx.db.delete("showcaseComments", id);
     return null;
   },

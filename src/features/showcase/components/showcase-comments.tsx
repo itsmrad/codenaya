@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useConvexAuth, useMutation, usePaginatedQuery, useQuery } from "convex/react";
@@ -56,6 +56,20 @@ export const ShowcaseComments = ({
     { initialNumItems: PAGE_SIZE },
   );
   const projectId = useQuery(api.showcaseComments.ownProject, isAuthenticated ? { showcaseProjectId } : "skip");
+  const markRead = useMutation(api.showcaseComments.markRead);
+  const newest = results[0]?._id;
+
+  // A page left open in another tab hasn't been read.
+  useEffect(() => {
+    if (!projectId || !newest) return;
+    const read = () => {
+      // The badge staying is no reason to bother anyone.
+      if (document.visibilityState === "visible") markRead({ showcaseProjectId }).catch(() => {});
+    };
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, [projectId, newest, markRead, showcaseProjectId]);
 
   return (
     <section aria-labelledby="comments-heading" className="mt-10 space-y-6">

@@ -589,6 +589,7 @@ export const ProjectIdView = ({
             <PublishedMenu
               showcaseId={entry._id}
               changed={entry.changed}
+              unreadComments={entry.unreadComments}
               onUpdate={() => setPublishDialogOpen(true)}
               className="mr-2 ml-2.5 flex h-8 items-center gap-[7px] rounded-sm border border-input px-3 text-[13.5px] font-semibold transition-colors hover:bg-muted"
             />
@@ -611,6 +612,7 @@ export const ProjectIdView = ({
             <PublishedMenu
               showcaseId={entry._id}
               changed={entry.changed}
+              unreadComments={entry.unreadComments}
               onUpdate={() => setPublishDialogOpen(true)}
               compact
               className="relative mr-0.5 ml-1 flex h-9 shrink-0 items-center gap-1.5 rounded-sm border border-input px-2.5 text-[13.5px] font-semibold before:absolute before:-inset-y-1 before:inset-x-0"
@@ -661,7 +663,7 @@ export const ProjectIdView = ({
                 <Separator className={SHEET_LINE} />
                 <SharePopover projectId={projectId} trigger={<Button variant="ghost" className={SHEET_ROW}><Share2Icon aria-hidden="true" /> Share</Button>} />
                 {entry && (
-                  <PublishedMenu showcaseId={entry._id} changed={entry.changed} onUpdate={() => closeForAction(() => setPublishDialogOpen(true))} trigger={<Button variant="ghost" className={SHEET_ROW}><Glyph name="publish" size={20} /> Showcase</Button>} />
+                  <PublishedMenu showcaseId={entry._id} changed={entry.changed} unreadComments={entry.unreadComments} onUpdate={() => closeForAction(() => setPublishDialogOpen(true))} trigger={<Button variant="ghost" className={SHEET_ROW}><Glyph name="publish" size={20} /> Showcase</Button>} />
                 )}
                 {([
                   ["past-conversations", "Past conversations", HistoryIcon],

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ChevronDownIcon, ExternalLinkIcon, EyeOffIcon, PencilIcon } from "lucide-react";
+import { ChevronDownIcon, ExternalLinkIcon, EyeOffIcon, MessageCircleIcon, PencilIcon } from "lucide-react";
 
 import {
   AlertDialog,
@@ -33,6 +33,7 @@ import { Id } from "../../../../convex/_generated/dataModel";
 export const PublishedMenu = ({
   showcaseId,
   changed,
+  unreadComments,
   onUpdate,
   compact,
   className,
@@ -41,14 +42,19 @@ export const PublishedMenu = ({
   showcaseId: Id<"showcaseProjects">;
   /** The project's files changed since it was published or last updated. */
   changed: boolean;
+  /** Comments by others the owner hasn't seen. */
+  unreadComments: number;
   onUpdate: () => void;
-  /** On phones: the word and the dot only. */
+  /** On phones: the word, the dot and the count only. */
   compact?: boolean;
   className?: string;
   trigger?: React.ReactNode;
 }) => {
   const unpublish = useUnpublish();
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const newComments = unreadComments > 0 && `${unreadComments} new ${unreadComments === 1 ? "comment" : "comments"}`;
+  const label = ["Published", changed && "changed since", newComments].filter(Boolean).join(", ");
 
   const handleUnpublish = async () => {
     try {
@@ -64,13 +70,19 @@ export const PublishedMenu = ({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           {trigger ?? <button
-            aria-label={changed ? "Published, changed since" : "Published"}
-            title={changed ? "Published, changed since" : "Published"}
+            aria-label={label}
+            title={label}
             className={className}
           >
             {!compact && <Glyph name="publish" size={15} />}
             Published
             {changed && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-brand" />}
+            {newComments && (
+              <span aria-hidden="true" className="flex shrink-0 items-center gap-1">
+                <MessageCircleIcon className="size-3.5" />
+                {unreadComments}
+              </span>
+            )}
             {!compact && <ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />}
           </button>}
         </DropdownMenuTrigger>
@@ -79,6 +91,14 @@ export const PublishedMenu = ({
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
               Your project has changed since you published it.
             </DropdownMenuLabel>
+          )}
+          {newComments && (
+            <DropdownMenuItem asChild>
+              <Link href={`/showcase/${showcaseId}#comments-heading`}>
+                <MessageCircleIcon />
+                Read {newComments}
+              </Link>
+            </DropdownMenuItem>
           )}
           <DropdownMenuItem onSelect={onUpdate}>
             <PencilIcon />

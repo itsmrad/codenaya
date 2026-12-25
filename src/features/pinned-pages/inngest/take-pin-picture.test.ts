@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { APP_NOT_OPENING, BUILD_CHECK_UNFINISHED, BUILD_NOT_CHECKED, BUILD_VERIFIED } from "@/features/conversations/agent-steps";
 
 import { PICTURE_FAILED } from "../pinned-pages";
-import { WANTED_POLL_MS, takePinPicture } from "./take-pin-picture";
+import { WANTED_POLL_MS } from "../server/take-pictures";
+import { takePinPicture } from "./take-pin-picture";
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), upload: vi.fn(), create: vi.fn(), kill: vi.fn(), check: vi.fn() }));
 vi.mock("@/inngest/client", () => ({
@@ -80,8 +81,8 @@ test("releases the upload when nobody takes it", async () => {
 });
 
 test.each([
-  [`${BUILD_CHECK_UNFINISHED} (timeout: SECRET)`, "The build did not finish. Try again."],
-  ["Error: Build failed. SECRET", "The app doesn't build right now. Fix that, then try again."],
+  [`${BUILD_CHECK_UNFINISHED} (timeout: SECRET)`, "The build did not finish."],
+  ["Error: Build failed. SECRET", "The app doesn't build right now."],
   [`${APP_NOT_OPENING}. SECRET`, "The app builds, but its first page could not be opened in a browser."],
   [BUILD_VERIFIED, "The app builds, but its first page could not be opened in a browser."],
   [BUILD_NOT_CHECKED, "This kind of project can't be opened for a picture."],

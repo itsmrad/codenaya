@@ -8,6 +8,8 @@ export type LastRunStatus = "running" | "failed" | "done";
 /** What a dashboard card shows; every field is absent on older backends. */
 export interface ProjectCardStatus {
   published?: boolean;
+  /** Showcase comments the owner hasn't seen; absent when there are none. */
+  unreadComments?: number;
   lastRun?: LastRunStatus;
   /** When the newest finished run ended. */
   runFinishedAt?: number;
