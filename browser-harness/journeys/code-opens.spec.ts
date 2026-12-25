@@ -11,9 +11,16 @@ const start = async (app: App, view: "chat" | "preview" | "editor") => {
   app.routes["/api/sandbox"] = () => new Response(`${JSON.stringify({ type: "ready", sandboxId: "harness", previewUrl: "http://localhost:3123/logo.svg" })}\n`);
   await page.addInitScript(([key, session]) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, session);
-    const held: IdleRequestCallback[] = [];
-    window.requestIdleCallback = (run) => held.push(run);
-    window.addEventListener("harness-idle", () => held.splice(0).forEach((run) => run({ didTimeout: false, timeRemaining: () => 50 })));
+    const held = new Map<number, IdleRequestCallback>();
+    let last = 0;
+    window.requestIdleCallback = (run) => { held.set(++last, run); return last; };
+    // Safari has neither, and the editor takes it that one never comes without the other.
+    window.cancelIdleCallback = (id) => { held.delete(id); };
+    window.addEventListener("harness-idle", () => {
+      const due = [...held.values()];
+      held.clear();
+      due.forEach((run) => run({ didTimeout: false, timeRemaining: () => 50 }));
+    });
   }, [`codenaya:ide:${projectId}`, JSON.stringify({ view, openTabs: view === "editor" ? [tab] : [], activeTabId: view === "editor" ? tab : null })]);
 
   const editor = { asked: false, letIn: () => {} };
@@ -57,7 +64,7 @@ test("the editor waits for a quiet moment beside the preview or the chat", async
 test("a browser without an idle callback fetches the editor by itself", async ({ app }) => {
   const { page } = app;
   const { editor } = await start(app, "chat");
-  await page.addInitScript(() => Object.assign(window, { requestIdleCallback: undefined }));
+  await page.addInitScript(() => Object.assign(window, { requestIdleCallback: undefined, cancelIdleCallback: undefined }));
   await page.goto(`/projects/${app.projectId}?view=preview`);
   await expect.poll(() => editor.asked, { timeout: 30_000 }).toBe(true);
 });
