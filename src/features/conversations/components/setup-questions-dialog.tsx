@@ -160,9 +160,11 @@ const SetupQuestionsForm = ({ questions }: { questions: readonly SetupQuestion[]
 };
 
 const PlanView = () => {
-  const { prompt, answers, draft, designKit, questions } = useSetupQuestions();
+  const { prompt, answers, draft, designKit, questions, owner } = useSetupQuestions();
   return (
     <BlueprintEditor
+      // A new ask can replace an open one: it starts its own draft.
+      key={`${owner}:${prompt}`}
       prompt={prompt}
       request={withSetupAnswers(prompt, planAnswers({ answers, designKit }))}
       draft={draft}

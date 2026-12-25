@@ -65,7 +65,7 @@ it.each(["A Next.js blog", "Use TanStack Start for a blog"])("lets the prompt de
   expect(find(tree, Select)).toBeUndefined();
   expect(find(tree, SelectTrigger)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: prompt });
-  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined, undefined);
+  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined, undefined, undefined);
   expect(getItem).not.toHaveBeenCalled();
 });
 
@@ -75,7 +75,7 @@ it.each(["next", "vite", "tanstack-start"] as const)("passes through a landing/t
   const tree = PromptComposer({ onSubmit, initialFramework });
   expect(find(tree, Select)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: "A blog" });
-  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework, undefined);
+  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework, undefined, undefined);
 });
 
 it("sends the picked style, and neither shows nor sends one for a plan", async () => {
@@ -92,11 +92,11 @@ it("sends the picked style, and neither shows nor sends one for a plan", async (
   expect(find(render(), StyleButton)).toBeUndefined();
   onSubmit.mockResolvedValueOnce(false);
   await submit();
-  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "plan", undefined, undefined);
+  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "plan", undefined, undefined, undefined);
 
   (find(render(), "mode-toggle").props.onModeChange as (mode: string) => void)("build");
   await submit();
-  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "build", undefined, "bright-shop");
+  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "build", undefined, "bright-shop", undefined);
   // The next app starts without it.
   expect(find(render(), StyleButton).props.value).toBeUndefined();
 });

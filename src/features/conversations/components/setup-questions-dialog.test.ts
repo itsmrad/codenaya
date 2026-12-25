@@ -65,6 +65,8 @@ beforeEach(async () => {
   await act(async () => root.render(createElement(SetupQuestionsDialog)));
 });
 afterEach(async () => {
+  // An ask left open would open again in the next test.
+  await escape();
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
 });
