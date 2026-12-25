@@ -64,6 +64,7 @@ import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
 import { NOTHING_TO_PREVIEW, bootPlan } from "@/features/sandbox-preview/utils/boot-plan";
 import { activeSetup } from "@/features/sandbox-preview/utils/project-setup";
+import { untouchedTemplate } from "@/features/templates/template-pictures";
 import { startFailure } from "@/features/sandbox-preview/utils/start-failure";
 import {
   MAX_ERROR_TEXT,
@@ -206,6 +207,11 @@ export const PreviewView = ({
   const requestedEngine = engineParam === "webcontainer" ? "webcontainer" : "sandbox";
   const framework = useMemo(
     () => detectFrameworkFromFiles(files ? buildFlatFileList(files) : []),
+    [files],
+  );
+  const template = useMemo(
+    // An uploaded picture is not in the flat list, and is a change too.
+    () => untouchedTemplate(files && !files.some((file) => file.storageId) ? buildFlatFileList(files) : []),
     [files],
   );
   const sandboxOnly = needsSandbox(framework);
@@ -679,6 +685,7 @@ export const PreviewView = ({
       error={error}
       ended={ended ? (sandbox.endedByTime ? "time" : "other") : null}
       isLoading={isLoading}
+      template={template}
       bootPhase={bootPhase}
       bootHistory={sandbox.bootHistory}
       terminalOutput={terminalOutput}
@@ -1012,6 +1019,7 @@ const PreviewContent = ({
   error,
   ended,
   isLoading,
+  template,
   bootPhase,
   bootHistory,
   terminalOutput,
@@ -1040,6 +1048,8 @@ const PreviewContent = ({
   /** Why the preview that ran here is gone: its time limit, or anything else. */
   ended: "time" | "other" | null;
   isLoading: boolean;
+  /** The starter template this project still is, file for file. */
+  template: string | undefined;
   bootPhase: BootPhase | null;
   bootHistory: BootHistory;
   terminalOutput: string;
@@ -1164,6 +1174,7 @@ const PreviewContent = ({
         history={activeEngine === "sandbox" ? bootHistory : undefined}
         log={terminalOutput}
         firstStepLabel={activeEngine === "webcontainer" ? "Start WebContainer" : undefined}
+        template={template}
       />
     )}
 
