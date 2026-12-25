@@ -5,14 +5,12 @@ import { ComposerChips, ComposerImageNotes } from "@/features/conversations/comp
 import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import { uploadImage } from "@/features/conversations/hooks/use-chat-images";
 import { useImageSupport } from "@/features/conversations/hooks/use-image-support";
-import { chatDraftKey, useChatDraft } from "@/features/conversations/store/chat-drafts";
+import { useChatDraft } from "@/features/conversations/store/chat-drafts";
+import { START_DRAFT_KEY } from "@/features/conversations/store/clear-chat-drafts";
 import { dropDraftImages, loadDraftImages, useDraftImages } from "@/features/conversations/store/draft-images";
 
 import { api } from "../../../../convex/_generated/api";
 import type { PromptPictures } from "../components/prompt-composer";
-
-/** The pictures of the prompt that starts a project, kept in this browser like those of a chat draft. */
-export const START_DRAFT_KEY = chatDraftKey("start", null);
 
 /** For the signed-in "describe what to build" boxes. */
 export const useStartPictures = (): PromptPictures => {

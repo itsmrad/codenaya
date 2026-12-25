@@ -365,3 +365,46 @@ describe("without storage for pictures", () => {
     expect(reloaded.shown()).toMatchObject({ lost: 1, loading: false });
   });
 });
+
+describe("the pictures of a first prompt, kept across sign-in", () => {
+  const START = "codenaya:chat-draft:start:new";
+  const file = (name: string) => new File([name], `${name}.png`, { type: "image/png" });
+
+  it("are there on the next page, in place of any from before", async () => {
+    expect(await tab.keepDraftImages(START, [file("old")])).toBe(true);
+    expect(await tab.keepDraftImages(START, [file("one"), file("two")])).toBe(true);
+    await settle();
+    expect(database.ids()).toHaveLength(2);
+    const { files, lost } = await (await openTab()).loadDraftImages(START);
+    expect(files.map(({ filename }) => filename)).toEqual(["one.png", "two.png"]);
+    expect(lost).toBe(false);
+  });
+
+  it("are deleted after an hour, by the next page that looks", async () => {
+    await tab.keepDraftImages(START, [file("one")]);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61 * 60 * 1000);
+    expect((await (await openTab()).loadDraftImages(START)).files).toEqual([]);
+    await settle();
+    expect(database.ids()).toEqual([]);
+  });
+
+  it("are deleted once used", async () => {
+    await tab.keepDraftImages(START, [file("one")]);
+    const next = await openTab();
+    next.dropDraftImages(START, (await next.loadDraftImages(START)).files);
+    await settle();
+    expect(database.ids()).toEqual([]);
+    expect(localStorage.getItem(START)).toBeNull();
+  });
+
+  it("are refused, all of them, by a browser that can't keep them", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    expect(await tab.keepDraftImages(START, [file("one")])).toBe(false);
+    expect(localStorage.getItem(START)).toBeNull();
+    vi.stubGlobal("indexedDB", database);
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("full"); });
+    expect(await tab.keepDraftImages(START, [file("one")])).toBe(false);
+    await settle();
+    expect(database.ids()).toEqual([]);
+  });
+});

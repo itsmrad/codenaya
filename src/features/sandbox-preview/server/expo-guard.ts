@@ -56,13 +56,39 @@ Server.prototype.emit = function (event, req, res) {
 };
 `;
 
-export const EXPO_GUARD_FAILED = "The Expo preview could not be prepared, so it was not started. Restart the preview to try again.";
+const NOT_STARTED = "The Expo preview was not started: ";
+export const EXPO_GUARD_FAILED = `${NOT_STARTED}it could not be prepared. Restart the preview to try again.`;
+export const EXPO_NOT_INSTALLED = `${NOT_STARTED}its start command runs an Expo that is not installed in the project. Add expo to the dependencies and start it with npx expo start.`;
+
+/** Why the command below did not start Expo, in the server's output. */
+export const expoNotStarted = (output: string) => [EXPO_GUARD_FAILED, EXPO_NOT_INSTALLED].find((reason) => output.includes(reason));
+
+const LOAD_GUARD = `require("${EXPO_GUARD_PATH}");`;
+/** Where Expo's CLI begins, in older and newer versions, installed at the top, in a workspace or by pnpm. */
+const EXPO_CLIS = ["", "*/", "*/*/", "node_modules/.pnpm/*/"]
+  .flatMap((folder) => ["bin/cli", "src/index.js"].map((file) => `${folder}node_modules/@expo/cli/build/${file}`)).join(" ");
+/** In a start command or script: an Expo that is downloaded for the start, so nothing can be put in it first. */
+const DOWNLOADED_EXPO = `(npx|dlx|bunx|exec)[^"&;|]* expo@[^"&;|]* start|dlx[^"&;|]* expo [^"&;|]*start`;
 
 /**
- * Runs before every start of a dev server, in the project's folder: a project that has Expo, there or in
- * a workspace, gets the guard written anew and loaded, or is not started. Outside the project's own files.
+ * Runs before every start of a dev server, in the project's folder. A project that has Expo, there or in
+ * a workspace, gets the guard written anew, outside the project's own files. The installed CLI loads it
+ * by itself, whatever Node options the project's scripts set; Node's options cover any other copy.
+ * Expo is not started when that can't be done.
  */
-export const EXPO_GUARD_COMMAND =
-  `if grep -qs '"expo"' package.json */package.json */*/package.json; then ` +
-  `if ! echo ${Buffer.from(EXPO_GUARD_SOURCE).toString("base64")} | base64 -d > ${EXPO_GUARD_PATH}; then echo "${EXPO_GUARD_FAILED}" >&2; exit 1; fi; ` +
-  `export NODE_OPTIONS="$NODE_OPTIONS --require=${EXPO_GUARD_PATH}"; fi; `;
+export const EXPO_GUARD_COMMAND = `
+stop() { echo "$1" >&2; exit 1; }
+expo_cli=
+for cli in ${EXPO_CLIS}; do
+  [ -f "$cli" ] || continue
+  expo_cli=1
+  grep -qF '${LOAD_GUARD}' "$cli" && continue
+  { head -n 1 "$cli"; echo '${LOAD_GUARD}'; tail -n +2 "$cli"; } > "$cli.guarded" && cat "$cli.guarded" > "$cli" && rm "$cli.guarded" || stop "${EXPO_GUARD_FAILED}"
+done
+starts() { { echo "$CODENAYA_DEV_COMMAND"; grep -sE '"(dev|start)" *:' package.json; } | grep -qE "$1"; }
+if starts '${DOWNLOADED_EXPO}' || { [ -z "$expo_cli" ] && starts 'expo start'; }; then stop "${EXPO_NOT_INSTALLED}"; fi
+if [ -n "$expo_cli" ] || grep -qs '"expo"' package.json */package.json */*/package.json; then
+  echo ${Buffer.from(EXPO_GUARD_SOURCE).toString("base64")} | base64 -d > ${EXPO_GUARD_PATH} || stop "${EXPO_GUARD_FAILED}"
+  export NODE_OPTIONS="$NODE_OPTIONS --require=${EXPO_GUARD_PATH}"
+fi
+`.trim().replace(/\n\s*/g, "; ").replace(/\b(do|then); /g, "$1 ") + "; ";

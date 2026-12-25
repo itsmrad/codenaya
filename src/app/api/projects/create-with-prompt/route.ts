@@ -27,9 +27,11 @@ import {
 } from "@/lib/message-processor";
 import { detectCredential, FIRST_PROMPT_KEY_REFUSAL } from "@/features/integrations/credential-guard";
 import { getTemplateSeedFiles } from "@/features/templates/seed-files";
+import { expoEnabled } from "@/features/conversations/inngest/expo-starter";
 import { promptFramework, STARTERS } from "@/features/conversations/inngest/starter-only";
 import { readTemplateSource } from "@/features/templates/server/template-source";
 import {
+  EXPO_TEMPLATE,
   STARTER_TEMPLATE_IDS,
   getStarterTemplate,
 } from "@/features/templates/templates";
@@ -44,7 +46,7 @@ const requestSchema = z.object({
   /** Storage ids of pictures uploaded through api.chatImages.generateStartUploadUrl. */
   images: z.array(z.string()).max(MAX_CHAT_IMAGES).optional(),
   /** Seeds the project with a starter template's files first (#119); an instant one gets no run (#362). */
-  templateId: z.enum(STARTER_TEMPLATE_IDS).optional(),
+  templateId: z.enum([...STARTER_TEMPLATE_IDS, EXPO_TEMPLATE.id]).refine((id) => id !== EXPO_TEMPLATE.id || expoEnabled()).optional(),
   /** A prompt typed on the landing page before sign-up, for activation events (#339). */
   fromLanding: z.boolean().optional(),
   /** Ask / Plan or Swarm mode, as in the messages route; omitted means build. */
@@ -82,7 +84,7 @@ export async function POST(request: Request) {
 
   const { prompt, framework, model, images, templateId, fromLanding, mode, designKit } = data;
   const template = templateId ? getStarterTemplate(templateId) : undefined;
-  const starterFramework = framework ?? promptFramework(prompt);
+  const starterFramework = template?.id === EXPO_TEMPLATE.id ? "expo" : framework ?? promptFramework(prompt);
 
   if (detectCredential(prompt).detected) {
     return NextResponse.json(

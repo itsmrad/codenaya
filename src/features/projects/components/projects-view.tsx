@@ -112,8 +112,9 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   // visitor didn't come back through /import. Always taken, so it can't
   // resurface later. The user still confirms; nothing is imported here.
   useEffect(() => {
-    const repo = parseGithubRepo(takePendingImport() ?? "");
-    if (linkedRepo || !repo) return;
+    const pending = takePendingImport();
+    const repo = parseGithubRepo(pending ?? "");
+    if (linkedRepo || (!repo && pending !== "")) return;
     // Take-once localStorage state can only be read after mount; a lazy
     // initialiser would run twice in Strict Mode.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -206,7 +207,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
     <StarterTemplates
       title="Start from a template"
       hideTitle={!firstRun}
-      description="Finished apps. Pick one, then ask for changes."
+      description={`Finished apps${process.env.SHOW_EXPO_TEMPLATE === "true" ? ", and a phone app the agent builds" : ""}. Pick one, then ask for changes.`}
     />
   );
 
