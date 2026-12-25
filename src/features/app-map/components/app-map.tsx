@@ -94,6 +94,8 @@ const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
     usedBy.set(to, (usedBy.get(to) ?? 0) + 1);
     if (from === focused || to === focused) near.add(from).add(to);
   }
+  // Many lines on top of each other would be one dark shape.
+  const quiet = near.size > 0 || edges.length > 60;
   const width = columns.length * COLUMN;
   const height = HEADING + Math.max(...columns.map(({ nodes }) => nodes.length)) * ROW;
 
@@ -106,7 +108,7 @@ const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
             const line = lineOf(placed.get(from)!, placed.get(to)!);
             const strong = from === focused || to === focused;
             return (
-              <g key={`${from}\n${to}`} className={strong ? "text-foreground" : focused && near.size > 0 ? "text-foreground/10" : "text-foreground/25"}>
+              <g key={`${from}\n${to}`} className={strong ? "text-foreground" : quiet ? "text-foreground/10" : "text-foreground/25"}>
                 <path d={line.d} fill="none" stroke="currentColor" />
                 <circle cx={line.x} cy={line.y} r={2.5} fill="currentColor" />
               </g>
