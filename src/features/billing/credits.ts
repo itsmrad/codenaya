@@ -28,6 +28,8 @@ export interface TokenUsage {
   cacheReadTokens?: number;
   /** The part of `inputTokens` written to the prompt cache. */
   cacheWriteTokens?: number;
+  /** The part of `inputTokens` another model's provider read from its cache. For the record only: it costs the full input price. */
+  fullPriceCacheTokens?: number;
 }
 
 /**
@@ -50,7 +52,8 @@ const record = (value: unknown): value is Record<string, unknown> =>
  * chat (`prompt_tokens`, cache tokens included) or Anthropic (`input_tokens`,
  * with cache reads and writes counted apart). Zero when the response has none.
  * shortcut: OpenAI-format cache tokens count only for Claude (via OpenRouter);
- * other models' cache rates vary, so their cached input stays at full price.
+ * other models' cache rates vary, so their cached input stays at full price
+ * and is only counted (`fullPriceCacheTokens`).
  */
 export function usageOfResponse(raw: string | undefined): TokenUsage {
   let response: unknown;
@@ -67,7 +70,11 @@ export function usageOfResponse(raw: string | undefined): TokenUsage {
     const inputTokens = tokens(usage.prompt_tokens);
     const cacheReadTokens = claude ? Math.min(inputTokens, tokens(details.cached_tokens)) : 0;
     const cacheWriteTokens = claude ? Math.min(inputTokens - cacheReadTokens, tokens(details.cache_write_tokens)) : 0;
-    return { inputTokens, outputTokens: tokens(usage.completion_tokens), cacheReadTokens, cacheWriteTokens };
+    const fullPriceCacheTokens = claude ? 0 : Math.min(inputTokens, tokens(details.cached_tokens));
+    return {
+      inputTokens, outputTokens: tokens(usage.completion_tokens), cacheReadTokens, cacheWriteTokens,
+      ...(fullPriceCacheTokens > 0 ? { fullPriceCacheTokens } : {}),
+    };
   }
   const cacheReadTokens = tokens(usage.cache_read_input_tokens);
   const cacheWriteTokens = tokens(usage.cache_creation_input_tokens);
