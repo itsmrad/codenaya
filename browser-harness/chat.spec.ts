@@ -361,6 +361,41 @@ test("version history and a restore", async ({ app }) => {
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName), "focus after Restore closes").not.toBe("BODY");
 });
 
+test("version history with pictures", async ({ app }) => {
+  const { page } = app;
+  await app.message("user", "Change the footer");
+  const ownerId = (await app.t.run((ctx) => ctx.db.get(app.projectId)))!.ownerId;
+  for (const [label, isNew] of [["Add the opening hours of every day to the footer", true], ["Add a map", false], ["Add a price list", true]] as const) {
+    if (isNew) {
+      await app.t.run(async (ctx) => {
+        const old = await ctx.db.query("projectPictures").first();
+        if (old) await ctx.db.delete(old._id);
+        const storageId = await ctx.storage.store(new Blob([label], { type: "image/jpeg" }));
+        await ctx.db.insert("projectPictures", { projectId: app.projectId, ownerId, key: "cover", storageId, takenAt: Date.now() });
+      });
+    }
+    const messageId = await app.message("assistant", "Done.");
+    await app.t.mutation(api.system.createProjectCheckpoint, { internalKey: KEY, projectId: app.projectId, messageId, label });
+  }
+  await app.open();
+  await app.press("Version history");
+  const history = page.getByRole("dialog", { name: "Version history" });
+  const slider = history.getByRole("slider", { name: "Version" });
+  await expect(slider).toHaveAttribute("aria-valuetext", /^Now\. No new picture since /);
+  await slider.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", /Before: Add a price list\. Picture from /);
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", /Before: Add a map\. No new picture since /);
+  await expect(history.getByRole("button", { name: "Add a map" })).toHaveAttribute("aria-pressed", "true");
+  await expect(history.getByRole("img")).toHaveJSProperty("complete", true);
+  await app.look("history-pictures");
+  await history.getByRole("button", { name: "Add the opening hours of every day to the footer" }).click();
+  await expect(slider).toHaveValue("0");
+  await history.getByRole("button", { name: "Restore" }).last().click();
+  await expect(page.getByRole("alertdialog")).toContainText("Restore to before this run?");
+});
+
 test("a bot pipeline that waits", async ({ app }) => {
   const { page, t, alice } = app;
   const fields = {

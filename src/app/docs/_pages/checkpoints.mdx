@@ -24,6 +24,8 @@ If the checkpoint from before the request is gone, only the chat goes back and y
 
 Press **Version history** at the top of the chat. It lists the checkpoints, each named after the message that started the run. Press **Restore** on one. A reply shows the number of its checkpoint, such as **v4**: press it to open the list, where the same number stands. Checkpoints from before numbers were added have none. You can't restore while the agent works.
 
+When the agent has taken at least two different pictures of your app, the list has a slider above it. Move it, or press a name in the list, to see how the app looked at each version. This changes nothing until you press **Restore**. A version is the state *before* its request, so its picture doesn't show that request yet. The agent doesn't take a picture in every run: **No new picture since** means that you see an older one.
+
 Before you confirm, the window shows how the app looked, when the agent had opened it before that checkpoint, and which files change. It also warns you when a restore brings back the folder of a [second repository](/docs/github) that you removed: its files then belong to this project, and your next push can send them to the project's own repository.
 
 A restore changes files only. Your chat, your environment variables and anything in a connected service, such as a database, stay as they are.

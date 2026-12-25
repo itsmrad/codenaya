@@ -396,18 +396,22 @@ export async function copyCheckpointFiles(
   }
 }
 
-/** The project's checkpoints, newest first. Bounded by the retention caps. */
+/** Newest first. Bounded by the retention caps. */
+const newestCheckpoints = (ctx: QueryCtx, projectId: Id<"projects">) =>
+  ctx.db
+    .query("checkpoints")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .order("desc")
+    .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT);
+
+/** The project's checkpoints, newest first. */
 export const list = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
     await getOwnedProject(ctx, args.projectId, identity.subject);
 
-    const checkpoints = await ctx.db
-      .query("checkpoints")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
-      .order("desc")
-      .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT);
+    const checkpoints = await newestCheckpoints(ctx, args.projectId);
     return checkpoints.map(({ _id, _creationTime, messageId, label, fileCount, version }) => ({
       _id,
       _creationTime,
@@ -416,6 +420,36 @@ export const list = query({
       fileCount,
       ...(version === undefined ? {} : { version }),
     }));
+  },
+});
+
+const appPicture = v.object({ url: v.string(), takenAt: v.number() });
+
+/**
+ * How the app looked at each checkpoint that has a picture, and now (#352). Not in `list`, which
+ * every open chat reads. Checkpoints that share a picture get the same address.
+ */
+export const pictures = query({
+  args: { projectId: v.id("projects") },
+  returns: v.object({
+    now: v.union(appPicture, v.null()),
+    versions: v.array(appPicture.extend({ checkpointId: v.id("checkpoints") })),
+  }),
+  handler: async (ctx, { projectId }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, projectId, identity.subject);
+    const cover = await currentCover(ctx, projectId);
+    const taken = (await newestCheckpoints(ctx, projectId)).flatMap(({ _id, picture }) => (picture ? [{ checkpointId: _id, ...picture }] : []));
+    const ids = [...new Set([...(cover ? [cover] : []), ...taken].map(({ storageId }) => storageId))];
+    const urls = new Map(await Promise.all(ids.map(async (id) => [id, await ctx.storage.getUrl(id)] as const)));
+    const url = cover && urls.get(cover.storageId);
+    return {
+      now: cover && url ? { url, takenAt: cover.takenAt } : null,
+      versions: taken.flatMap(({ checkpointId, storageId, takenAt }) => {
+        const url = urls.get(storageId);
+        return url ? [{ checkpointId, url, takenAt }] : [];
+      }),
+    };
   },
 });
 
@@ -437,7 +471,7 @@ async function getOwnedCheckpoint(ctx: QueryCtx, checkpointId: Id<"checkpoints">
 export const restoreInfo = query({
   args: { checkpointId: v.id("checkpoints") },
   returns: v.object({
-    picture: v.union(v.object({ url: v.string(), takenAt: v.number() }), v.null()),
+    picture: v.union(appPicture, v.null()),
     // `sendsTo`: where a push then sends the folder's files, when that is known.
     oldRepository: v.union(v.object({ repo: v.string(), path: v.string(), sendsTo: v.union(v.string(), v.null()) }), v.null()),
   }),
