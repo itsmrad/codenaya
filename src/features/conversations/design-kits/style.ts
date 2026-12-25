@@ -303,10 +303,17 @@ const loose = (value: string): Colours => {
   const [main, second] = hexes.split("+");
   return { main, second, strength: strength as Colours["strength"] };
 };
-const optionsOf = ([, , , colours, fonts]: (typeof ROWS)[number]) => ({
-  // Each pair also the other way round: a red page with cream, or a cream one with red.
-  colours: colours.split(" ").map(loose).flatMap((one) => [one, { ...one, main: one.second!, second: one.main }]), fonts: fonts.split(" ") as FontPairName[],
-});
+const optionsOf = (row: (typeof ROWS)[number]) => {
+  const [, , tone, colours, fonts] = row;
+  // Also the faces of the next world of this tone: neighbours in the list are alike.
+  const alike = ROWS.filter((other) => other[2] === tone);
+  const next = alike[(alike.indexOf(row) + 1) % alike.length];
+  return {
+    // Each pair also the other way round: a red page with cream, or a cream one with red.
+    colours: colours.split(" ").map(loose).flatMap((one) => [one, { ...one, main: one.second!, second: one.main }]),
+    fonts: `${fonts} ${next[4]}`.split(" ") as FontPairName[],
+  };
+};
 
 /** Skeletons that hold for the subject whatever the look: a chat is a chat. Website, then app; the first row that matches. */
 const JOBS: [words: RegExp, site: DesignKitName[], app: DesignKitName[]][] = [
@@ -346,7 +353,8 @@ const hash = (text: string) => {
   let sum = 2166136261;
   for (const letter of text) sum = Math.imul(sum ^ letter.charCodeAt(0), 16777619);
   sum = Math.imul(sum ^ (sum >>> 15), 2246822507);
-  return (sum ^ (sum >>> 13)) >>> 0;
+  sum = Math.imul(sum ^ (sum >>> 13), 3266489909);
+  return (sum ^ (sum >>> 16)) >>> 0;
 };
 /** Turned down before the word: "nothing cute". */
 const asks = (words: string, pattern: RegExp) =>
@@ -363,13 +371,35 @@ const TOOL = new RegExp([
 ].map(({ source }) => source).join("|"), "i");
 export const isSite = (words: string) => asks(words, LANDING) || (asks(words, WEBSITE) && !TOOL.test(words));
 
+/** The colour a shade warmer or cooler, lighter or deeper: two postcards are not printed in the same red. */
+const shade = (hex: string, seed: string) => {
+  const [r, g, b] = hex.slice(1).match(/../g)!.map((part) => parseInt(part, 16) / 255);
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const [range, light] = [max - min, (max + min) / 2];
+  // Greys, black and cream get no hue, which would only make them dirty.
+  if (range < 0.12) {
+    const step = (hash(`${seed}:${hex}:light`) % 13) - 6;
+    return `#${[r, g, b].map((part) => Math.round(Math.min(250, Math.max(8, part * 255 + step))).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+  }
+  const hue = ((max === r ? (g - b) / range + 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4) * 60) % 360;
+  const turn = (hash(`${seed}:${hex}:hue`) % 21) - 10;
+  // Blues only turn back towards green: nobody asked for purple.
+  const turned = (hue + (hue > 200 && hue < 345 ? -Math.abs(turn) : turn) + 360) % 360;
+  const saturation = range / (1 - Math.abs(2 * light - 1));
+  const lit = Math.min(0.92, Math.max(0.1, light + ((hash(`${seed}:${hex}:light`) % 9) - 4) / 100));
+  const reach = saturation * Math.min(lit, 1 - lit);
+  const part = (at: number) => { const k = (at + turned / 30) % 12; return Math.round((lit - reach * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255).toString(16).padStart(2, "0"); };
+  return `#${part(0)}${part(8)}${part(4)}`.toUpperCase();
+};
+
 /** A row as a whole style: for this seed one of its colours and faces, and `kit` as the skeleton. */
 const dress = (row: (typeof ROWS)[number], seed: string, kit: DesignKitName): StyleWorld => {
   const [name, suits, tone, , , parts, signature] = row;
   const { colours, fonts } = optionsOf(row);
+  const colour = colours[hash(`${seed}:${name}:colours`) % colours.length];
   const [corners, lines, depth, texture, space] = parts.split(" ") as [Style["corners"], Style["lines"], Style["depth"], Style["texture"], Style["space"]];
   return {
-    name, kit, colours: colours[hash(`${seed}:${name}:colours`) % colours.length], fonts: fonts[hash(`${seed}:${name}:fonts`) % fonts.length],
+    name, kit, colours: { ...colour, main: shade(colour.main, seed + name) }, fonts: fonts[hash(`${seed}:${name}:fonts`) % fonts.length],
     corners, lines, depth, texture, space, signature, suits: suits.split(" "), tone,
   };
 };
