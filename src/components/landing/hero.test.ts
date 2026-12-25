@@ -48,6 +48,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  page.push.mockReset();
   store.clear();
 });
 
@@ -86,7 +87,8 @@ it.each([["build", undefined], ["plan", "plan"], ["swarm", "swarm"]])(
 it("says before sign-in when the browser can't keep a picture, and stays", async () => {
   const file = new File(["x"], "sketch.png", { type: "image/png" });
   const box = () => renderToStaticMarkup(createElement(LandingPromptComposer, {}));
-  // The first render has no picture; this one starts with it.
+  // The composer's first state is a link's prompt, the second its pictures.
+  useState.mockImplementationOnce(() => [undefined, vi.fn()]);
   useState.mockImplementationOnce(() => [[{ id: "a", type: "file", url: "blob:a", mediaType: "image/png", file }], vi.fn()]);
   box();
   page.keep.mockResolvedValueOnce(false);
