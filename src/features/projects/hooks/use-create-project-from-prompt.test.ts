@@ -120,6 +120,14 @@ describe("createProject failure contract and submission lock", () => {
     expect(mocks.post).toHaveBeenCalledTimes(2);
   });
 
+  it("opens a finished template on its preview, and anything else as before", async () => {
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog", "blog")).toBe(true);
+    expect(mocks.push).toHaveBeenLastCalledWith("/projects/project-1?view=preview");
+    expect(await createProject("A blog")).toBe(true);
+    expect(mocks.push).toHaveBeenLastCalledWith("/projects/project-1");
+  });
+
   it("returns false on setup cancellation and permits retry", async () => {
     mocks.ask.mockResolvedValueOnce(undefined);
     const { createProject } = useCreateProjectFromPrompt();
