@@ -57,6 +57,7 @@ import {
   createBuildCheckGate,
   needsBuildRepair,
   unverifiedBuildNote,
+  mayHaveWritten,
   wroteFiles,
 } from './build-check-gate';
 import { repairBuild, repairOutcome } from './build-repair';
@@ -1469,9 +1470,12 @@ export const processMessage = inngest.createFunction(
     const stopNote = limitReached ? limitTexts().reply : refusal;
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
     // Said by us, so a summary can't call the work done over a point that failed.
-    const pointsNote = proofPoints.length === 0 || !wroteFiles(result.state.results) ? undefined : await step.run("note-proof-points", async () => {
+    const pointsNote = proofPoints.length === 0 ? undefined : await step.run("note-proof-points", async () => {
       try {
-        return proofNote(await convex.query(api.proofPoints.standing, { internalKey, messageId })) ?? null;
+        const points = await convex.query(api.proofPoints.standing, { internalKey, messageId });
+        // An answer that changed nothing and checked nothing has nothing to say about them.
+        const isDue = mayHaveWritten(result.state.results) || points.some(({ status }) => status !== "unchecked");
+        return (isDue && proofNote(points)) || null;
       } catch (error) {
         console.error("[process-message] could not read what came of the points", error);
         return null;
