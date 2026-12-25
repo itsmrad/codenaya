@@ -8,9 +8,10 @@ import { versionSteps } from "./version-pictures";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const useRestoreInfo = vi.hoisted(() => vi.fn());
+const files = vi.hoisted(() => ({ changes: [] as { path: string; status: string }[], edited: [] as string[] }));
 const useVersionPictures = vi.hoisted(() => vi.fn());
 vi.mock("../hooks/use-checkpoints", () => ({
-  useForkFromCheckpoint: () => vi.fn(), useRestoreCheckpoint: () => vi.fn(), useRunChanges: () => [], useRestoreInfo, useVersionPictures,
+  useForkFromCheckpoint: () => vi.fn(), useRestoreCheckpoint: () => vi.fn(), useRunChanges: () => files.changes, useManualEdits: () => files.edited, useRestoreInfo, useVersionPictures,
 }));
 vi.mock("@/components/ui/alert-dialog", () => {
   const wrapper = ({ children }: { children: ReactNode }) => createElement("div", null, children);
@@ -70,6 +71,8 @@ const API = { repo: "octocat/api", path: "api", sendsTo: "octocat/site" };
 
 beforeEach(() => {
   useRestoreInfo.mockReset();
+  files.changes = [];
+  files.edited = [];
   useVersionPictures.mockReset().mockReturnValue({ now: null, versions: [] });
 });
 
@@ -94,6 +97,16 @@ it("can't be confirmed before the warning had its chance, but can when it failed
   expect(renderRestore()).toMatch(/<button disabled="">Restore</);
   useRestoreInfo.mockReturnValue(new Error("offline"));
   expect(renderRestore()).toContain("<button>Restore<");
+});
+
+it("marks the files that lose the user's own edits, and lists them first", () => {
+  files.changes = [{ path: "a.ts", status: "modified" }, { path: "b.ts", status: "modified" }, { path: "c.ts", status: "added" }];
+  expect(renderRestore()).not.toContain("Loses your edits");
+  files.edited = ["b.ts", "same-as-before.ts"];
+  const html = renderRestore();
+  expect(html.match(/Loses your edits/g)).toHaveLength(1);
+  expect(html).toMatch(/>b\.ts<\/span><span[^>]*>Loses your edits<.*>a\.ts</);
+  expect(html).not.toContain("same-as-before.ts");
 });
 
 const saved = (id: string, label: string, messageId?: string) =>

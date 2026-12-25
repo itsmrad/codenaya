@@ -360,12 +360,16 @@ test("Share, with the row that loads late", async ({ app }) => {
 
 test("version history and a restore", async ({ app }) => {
   const { page } = app;
-  await app.file("Footer.tsx", "old");
+  const footer = await app.file("Footer.tsx", "old");
   await app.message("user", "Change the footer");
   for (const label of ["Change the footer so that it shows the opening hours of every day", "Add a map"]) {
-    const messageId = await app.message("assistant", "Done.");
+    // Ended a minute ago, so the edit below is surely not the run's.
+    const messageId = await app.message("assistant", "Done.", { completedAt: Date.now() - 60_000 });
     await app.t.mutation(api.system.createProjectCheckpoint, { internalKey: KEY, projectId: app.projectId, messageId, label });
   }
+  // An edit in the checkpoint's own millisecond could be from before it, and gets no mark.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await app.alice.mutation(api.files.updateFile, { id: footer, content: "mine" });
   await app.open();
   await app.press("Version history");
   // The chat behind it has buttons called "Restore to before this run".
@@ -375,6 +379,7 @@ test("version history and a restore", async ({ app }) => {
   expect((await page.getByText("Add a map").last().boundingBox())!.width, "room for a checkpoint's name").toBeGreaterThan(100);
   await history.getByRole("button", { name: "Restore" }).first().click();
   await expect(page.getByRole("alertdialog")).toContainText("Restore to before this run?");
+  await expect(page.getByRole("alertdialog").getByRole("listitem").filter({ hasText: "Footer.tsx" })).toContainText("Loses your edits");
   await app.look("restore");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);

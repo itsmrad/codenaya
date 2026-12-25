@@ -65,6 +65,13 @@ export const useRestoreInfo = (
   return useQueries(queries).info;
 };
 
+/** Files whose last change since a checkpoint is surely the user's own. None while loading or when it failed. */
+export const useManualEdits = (checkpointId: Id<"checkpoints">): string[] => {
+  const queries = useMemo(() => ({ edits: { query: api.provenance.manualEdits, args: { checkpointId } } }), [checkpointId]);
+  const { edits } = useQueries(queries);
+  return Array.isArray(edits) ? edits : [];
+};
+
 /** How the app looked at each checkpoint and now. An Error when it failed to load (not thrown, see above). */
 export const useVersionPictures = (
   projectId: Id<"projects">,

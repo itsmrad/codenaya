@@ -1,9 +1,11 @@
 import { getConvexSize, v } from "convex/values";
 
-import { FILE_WRITE_TOOLS, runWrittenPaths, type AgentStep } from "../src/features/conversations/agent-steps";
+import { FILE_WRITE_TOOLS, LOST_RUN_MESSAGE, runWrittenPaths, type AgentStep } from "../src/features/conversations/agent-steps";
 import type { Doc, Id } from "./_generated/dataModel";
 import { query, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
+import { MAX_COMPARISON_BYTES, MAX_COMPARISON_ENTRIES } from "./checkpointComparison";
+import { MAX_BOT_CHECKPOINTS_PER_PROJECT, MAX_CHECKPOINTS_PER_PROJECT, withPaths } from "./checkpoints";
 import { filePathOf } from "./files";
 import { readRun } from "./messageSteps";
 import { getOwnedProject } from "./projects";
@@ -175,5 +177,84 @@ export const ofFile = query({
       editsKnown: !content || content.updatedAt !== undefined,
       complete,
     };
+  },
+});
+
+/** Checkpoints without a run whose own change to the files, if any, came at that very moment. */
+const INSTANT_LABEL = /^(Before (restore$|running again$|deleting |replacing |removing |discarding )|Shared version$)/;
+
+/**
+ * Text files whose last change came from the user after a checkpoint, for the
+ * restore window (#363). Only sure ones: a file last saved while a run, a pull,
+ * an import or a restore may have been writing is left out, and so is one from
+ * before what is still known.
+ */
+export const manualEdits = query({
+  args: { checkpointId: v.id("checkpoints") },
+  returns: v.array(v.string()),
+  handler: async (ctx, { checkpointId }) => {
+    const identity = await verifyAuth(ctx);
+    const checkpoint = await ctx.db.get("checkpoints", checkpointId);
+    if (!checkpoint) return [];
+    const { projectId } = checkpoint;
+    const project = await getOwnedProject(ctx, projectId, identity.subject);
+
+    // When something other than the user may have written.
+    const busy: { from: number; to: number }[] = [];
+    let knownFrom = checkpoint._creationTime;
+    const checkpoints = await ctx.db
+      .query("checkpoints")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .order("desc")
+      .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT + 2);
+    for (const [kept, max] of [
+      [checkpoints.filter(({ byBot }) => !byBot), MAX_CHECKPOINTS_PER_PROJECT],
+      [checkpoints.filter(({ byBot }) => byBot), MAX_BOT_CHECKPOINTS_PER_PROJECT],
+    ] as const) {
+      // Older ones may be gone, and with them the sign of a pull or a restore.
+      if (kept.length >= max) knownFrom = Math.max(knownFrom, kept[max - 1]._creationTime);
+    }
+    for (const { _creationTime: from, messageId, label } of checkpoints) {
+      // Runs are looked up themselves, below.
+      if (from < checkpoint._creationTime || messageId) continue;
+      const synced = label.startsWith("Before pull") ? (project.githubSync?.lastSyncedAt ?? 0) : 0;
+      // Without a later sync, nothing says when a pull, an import or the run of a deleted chat ended.
+      busy.push({ from, to: INSTANT_LABEL.test(label) ? from : synced > from ? synced : Infinity });
+    }
+
+    const files = await ctx.db
+      .query("files")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .take(MAX_COMPARISON_ENTRIES + 1);
+    // The window lists no files for these either.
+    if (files.length > MAX_COMPARISON_ENTRIES) return [];
+    const savedAt = new Map<Id<"files">, number>();
+    let bytes = 0;
+    for await (const row of ctx.db.query("fileContents").withIndex("by_project", (q) => q.eq("projectId", projectId))) {
+      bytes += getConvexSize(row);
+      if (bytes > MAX_COMPARISON_BYTES) return [];
+      if (row.updatedAt !== undefined && row.updatedAt > knownFrom) savedAt.set(row.fileId, row.updatedAt);
+    }
+    if (savedAt.size === 0) return [];
+
+    const budget: Budget = { bytes: 0, messages: 0 };
+    let nextRunAt = Infinity;
+    for await (const reply of newestReplies(ctx, projectId, budget)) {
+      // A run that was lost is given the time it was last heard of, not that of its last write.
+      const endedAt = reply.content === LOST_RUN_MESSAGE ? undefined : reply.completedAt;
+      busy.push({ from: reply._creationTime, to: endedAt ?? nextRunAt });
+      nextRunAt = reply._creationTime;
+      // Runs come one after the other, so no older one reaches past the checkpoint.
+      if (nextRunAt < checkpoint._creationTime) break;
+    }
+    if (isSpent(budget)) return [];
+
+    return withPaths(files)
+      .filter(({ file }) => {
+        const at = savedAt.get(file._id);
+        return at !== undefined && !busy.some(({ from, to }) => from - SLACK_MS <= at && at <= to + SLACK_MS);
+      })
+      .map(({ path }) => path)
+      .sort();
   },
 });
