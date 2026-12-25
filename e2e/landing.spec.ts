@@ -116,7 +116,7 @@ test.describe("landing round trip", () => {
     const page = await context.newPage();
     await page.goto("/");
     await page.getByRole("textbox", { name: "Repository URL" }).fill("https://github.com/vercel/next.js");
-    await page.getByRole("button", { name: "Import" }).click();
+    await page.getByRole("button", { name: "Import", exact: true }).click();
     await expect(page).toHaveURL(/\/import\?repo=https%3A%2F%2Fgithub\.com%2Fvercel%2Fnext\.js$/);
     await context.close();
   });
