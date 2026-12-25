@@ -2,8 +2,8 @@ import type { DesignKit } from "./kit";
 
 export const loudPoster: DesignKit = {
   look: "loud poster: one loud flat ground, one enormous black word, thick black lines, hard offset shadows, blocks in red, pink and green",
-  asked: /\b(?:(?:neo-?)?brutalis[tm]|poster|loud|punk|edgy|crazy)\b/gi,
-  subject: /\b(?:festivals?|concerts?|gigs?|bands?|dj|club nights?|party|parties|events?|line-?up|skate(?:board(?:ing)?)?|street ?wear|zine|hackathon|conference)\b/gi,
+  asked: /\b(?:(?:neo-?)?brutalis[tm]|poster|loud|punk|edgy|crazy|manga|comic(?:-| )?(?:book|style|like))\b/gi,
+  subject: /\b(?:festivals?|concerts?|gigs?|bands?|dj|club nights?|party|parties|events?|line-?up|skate(?:board(?:ing)?)?|street ?wear|zine|hackathon|conference|anime|manga|comics?|k-?pop)\b/gi,
   site: true,
   themes: [
     { light: ["#FFE51F", "#FFFBEA", "#0D0D0B", "#3D3A12", "#0D0D0B", "#FFE51F"], fields: ["#FF5A3C", "#FF9ECF", "#7BE05A", "#FFFBEA"] },
@@ -17,7 +17,7 @@ export const loudPoster: DesignKit = {
     "The h1 is one short word at clamp(110px,25.5vw,392px), font-black, leading-[0.74], tracking-[-0.055em], filling the width. Under it one 26-46px sentence with date and place, and the buy button.",
     "Lines are 4px, always black. Shadows are 8px, hard, no blur; things move into their shadow on hover. No radius, no greys, no thin type.",
     "Blocks differ in width and colour, so the headliner is seen first. Black bands divide the page.",
-    "Vary: the ground colour, the word, one rough shape (star, ticket, arrow) and the grid's widths. For a tool in this style use the lines and shadows with a 40-60px headline.",
+    "Vary: the ground colour, the word, one rough shape (star, ticket, arrow) and the grid's widths. For a tool in this style use the lines and shadows with a 40-60px headline. For comics or anime the blocks are the panels of a page, cut at slants, with your own figures and none from a series.",
   ],
   sample: { about: "a music weekend", topic: /\b(?:music|festival|concert|band|line-?up)/i, names: ["Who plays when", "On my list"] },
   code: `// src/components/poster-hero.tsx

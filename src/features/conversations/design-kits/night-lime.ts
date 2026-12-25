@@ -3,8 +3,8 @@ import type { DesignKit } from "./kit";
 
 export const nightLime: DesignKit = {
   look: "night: near-black ground, one bright accent, a very large number and one wide picture of the day, plain rows under it",
-  asked: /\b(?:dark (?:ui|look|design|and bold)|black and (?:green|lime)|neon|sleek)\b/gi,
-  subject: /\b(?:gym|fitness|workouts?|training|runn(?:ing|er)|sports?|music|podcasts?|analytics|metrics|monitor(?:ing)?|crypto|trading|stocks?|servers?|developers?|api|timers?|focus|sleep|cars?|energy)\b/gi,
+  asked: /\b(?:dark (?:ui|look|design|and bold)|black and (?:green|lime)|neon|sleek|dark and (?:strong|powerful|intense)|hard-?core|bad-?ass)\b/gi,
+  subject: /\b(?:gym|fitness|workouts?|training|runn(?:ing|er)|sports?|boxing|martial arts|gaming|gamers?|e-?sports|streamers?|music|podcasts?|analytics|metrics|monitor(?:ing)?|crypto|trading|stocks?|servers?|developers?|api|timers?|focus|sleep|cars?|energy)\b/gi,
   themes: [
     STYLE_THEMES["night lime"],
     { light: ["#F6F4EE", "#FFFFFF", "#161410", "#5E594E", "#161410", "#FFB52E"], dark: ["#0D0C0A", "#1A1814", "#F6F2E8", "#ABA493", "#FFB52E", "#161410"], fields: ["#FFB52E", "#FF7A59", "#8ED6C0"] },
@@ -17,7 +17,7 @@ export const nightLime: DesignKit = {
     "Page: top bar, no sidebar, max-w-[1360px] px-6 md:px-11. The h1 is 56-84px, leading-[0.95], tracking-[-0.05em], and holds the live number in a sentence.",
     "Under it one picture of the whole day at full width, straight on the ground, 260-300px high. The accent marks now and nothing else on the page except the main button.",
     "Below: two columns, grid-cols-1 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)], gap-14, as rows with hairlines on the ground. At most one coloured field (coral) for the single thing that is wrong.",
-    "Vary: redraw the picture from the subject (plates on a barbell, a sound wave, a lap track, a rack of servers) and keep its logic: past solid, now in the accent, later quiet.",
+    "Vary: redraw the picture from the subject (plates on a barbell, a sound wave, a lap track, a rack of servers) and keep its logic: past solid, now in the accent, later quiet. For games the picture is a match or a season, for music a set list.",
   ],
   sample: { about: "sessions at a gym", topic: /\b(?:gym|fitness|training|class)/i, names: ["Left today", "Add a session"] },
   code: `// src/components/day-picture.tsx: one shape per hour, height is the amount

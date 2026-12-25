@@ -14,6 +14,8 @@ export const STYLE_RECIPES: Record<string, string> = {
   "neo-brutalist": "flat loud fields (yellow, red, lime, raw paper) with black ink; Archivo Black or Space Grotesk 700 set big, with Space Mono; 0 radius, 2-4px black borders, hard offset shadows without blur, pressed states that move. Avoid soft shadows, greys and thin type.",
   editorial: "warm paper, near-black ink, one print colour (brick, bottle green); a real serif for headings (Newsreader, Fraunces, Playfair Display) with a quiet sans; asymmetric columns, rules, big numerals, captions; 0-2px radius. Avoid card grids and icon rows.",
   playful: "white or cream ground, three or four solid friendly colours with fixed jobs (one per category or reward); rounded heavy type (Nunito 800, Baloo 2, Fredoka); chunky buttons with a solid darker bottom edge, progress you can see, earned rewards. Avoid pastel mush and confetti everywhere.",
+  cute: "soft pastel paper, rounded heavy type (Grandstander, Nunito), sheets held with tape, stickers with a white edge that people place themselves, one friendly animal; here decoration is the point. Avoid one cute corner in a plain app.",
+  calm: "dim warm tones, one thing at a time, large quiet type (Literata), slow movement, kind words. Avoid scores, red numbers and urgency.",
   "retro pixel": "white or true black, one arcade colour (yellow, green or red) plus sprite colours; Silkscreen or Press Start 2P for labels and numbers only, a plain sans for reading; stepped corners, dot grids, own pixel glyphs from small 8x8 bitmaps drawn by one component (crispEdges). Avoid pixel type in body text and blurred edges.",
   luxury: "ivory or warm black, ink, one muted metal or gem tone in tiny amounts; light high-contrast serif (Cormorant Garamond, Bodoni Moda) with a small spaced sans; 0 radius, wide margins, few elements, large photos. Avoid bright colour, badges and bold weights.",
   technical: "near-black or cool white, one signal colour (amber, green, orange); JetBrains Mono or Geist Mono for data and labels with a grotesk; hairline grid, tables, status lines, shortcuts, 2-4px radius. Avoid decoration that carries no data.",
@@ -93,7 +95,7 @@ Colour themes, for when the user names no colour. Choose by subject, never by li
 ${themeLines}
 
 In every look:
-- Clear before clever: a newcomer sees at once what this is, how things stand and what to do next. The one signature idea makes the data easier to read; drop it if it needs explaining. No decoration without a meaning.
+- Clear before clever: a newcomer sees at once what this is, how things stand and what to do next. The one signature idea makes the data easier to read; drop it if it needs explaining. No decoration without a meaning (cute aside).
 - A large, tight headline that says how things stand ("You kept $430 this month"). Few boxes: a flat colour field only for what matters most. No text under 14px.
 - Space fits the use: rows of 36-44px in tools for experts, wide space in shops and sites.
 - Steps and jobs show their state as a marker (tick, spinner, empty ring, cross), a word and a time; long output is split into sections that open and close.

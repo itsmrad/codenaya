@@ -32,6 +32,10 @@ export const KIT_NAMES: Partial<Record<DesignKitName, string>> = {
   "photo-feed": "Photo feed",
   invitation: "Invitation",
   "retro-dial": "Retro dial",
+  "sticker-book": "Sticker book",
+  "calm-step": "Calm step",
+  "large-print": "Large print",
+  "sober-site": "Sober site",
 };
 
 export const kitPicture = (name: DesignKitName) => `/design-kits/${name}.webp`;

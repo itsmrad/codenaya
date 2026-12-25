@@ -6,6 +6,7 @@ import { arcade } from "./arcade";
 import { bigButtons } from "./big-buttons";
 import { bookingBoard } from "./booking-board";
 import { brightShop } from "./bright-shop";
+import { calmStep } from "./calm-step";
 import { cleanTable } from "./clean-table";
 import { colourBlocks } from "./colour-blocks";
 import { coloursInWords, wantsSoft, type Colours } from "./colour-words";
@@ -14,6 +15,7 @@ import { friendlyChat } from "./friendly-chat";
 import { frontPage } from "./front-page";
 import { invitation } from "./invitation";
 import { THEME_SWITCH, type DesignKit, type KitTheme } from "./kit";
+import { largePrint } from "./large-print";
 import { livingScene } from "./living-scene";
 import { loudPoster } from "./loud-poster";
 import { nightLime } from "./night-lime";
@@ -28,8 +30,10 @@ import { retroDial } from "./retro-dial";
 import { ribbonRows } from "./ribbon-rows";
 import { sidePanel } from "./side-panel";
 import { smallDrawings } from "./small-drawings";
+import { soberSite } from "./sober-site";
 import { softwareSite } from "./software-site";
 import { stepList } from "./step-list";
+import { stickerBook } from "./sticker-book";
 import { warmDashboard } from "./warm-dashboard";
 
 /** A new kit is one file and its line here. */
@@ -60,6 +64,10 @@ export const DESIGN_KITS = {
   "photo-feed": photoFeed,
   invitation,
   "retro-dial": retroDial,
+  "sticker-book": stickerBook,
+  "calm-step": calmStep,
+  "large-print": largePrint,
+  "sober-site": soberSite,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
@@ -69,16 +77,24 @@ export const isDesignKit = (name: unknown): name is DesignKitName => typeof name
 const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
 /** Kits that suit nearly any app, for a subject no kit knows. */
 const ANY_APP: DesignKitName[] = ["warm-dashboard", "night-lime", "colour-blocks", "small-drawings"];
+/** The same for somebody who wants it quiet for the eyes. */
+const ANY_SOFT: DesignKitName[] = ["small-drawings", "calm-step", "warm-dashboard"];
 /** The same for a website whose subject no kit knows. */
 const ANY_SITE: DesignKitName[] = ["drawn-site", "software-site"];
 /** Looks a user can name that no kit has: the recipes in STYLE_GUIDE cover those. A new kit for one takes its word out here. */
 const OTHER_LOOK = /\b(?:minimal(?:ist|istic|ism)?|terminal style|glass(?:morphism|y)?|skeuomorph\w*|material design|swiss|art deco|vaporwave|cyberpunk)\b/i;
 
-/** A public page, not a tool: "website to track my habits" is one of those. */
+/** A public page, not a tool: "website to track my habits" and "website where I note my dreams" are apps. */
 const LANDING = /\b(?:landing|home) ?page\b/i;
-const WEBSITE = /\bweb ?(?:site|page)\b/i;
-const TOOL = /\b(?:dashboard|track(?:er|ing)?|admin|manag(?:e|er|ing)|crm)\b/i;
+const WEBSITE = /\bweb ?(?:site|page)\b|(?<!\b(?:construction|building|job|camp|on|off)[- ])\bsite\b/i;
+const TOOL = new RegExp([
+  /\b(?:dashboard|track(?:er|ing)?|admin|manag(?:e|er|ing)|crm)\b/,
+  /\b(?:journal|diary|planner|reminders?|to-?do list|checklist)\b(?! (?:shop|store|brand|business|club|company|magazine))/,
+  /\b(?:to|(?:where|so) (?:i|we)(?: can| could)?) (?:write|note|log|plan|keep|save|remember|remind|organi[sz]e|practi[sc]e|learn|study|count|check|tick)\b/,
+].map(({ source }) => source).join("|"), "i");
 const isSite = (words: string) => asks(words, LANDING) || (asks(words, WEBSITE) && !TOOL.test(words));
+/** A journal with a wish for how it feels is no plain white page. */
+const FEELING = /\b(?:cute|cos[yi]e?|cozy|warm|happy|dreamy|sweet|romantic|playful|colou?rful|fun|magical|pretty(?! (?:much|simple|basic|plain|clean|minimal))|beautiful|lovely)\b/i;
 
 const hits = (words: string, pattern: RegExp | undefined) => (pattern ? words.match(pattern)?.length ?? 0 : 0);
 const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7);
@@ -86,7 +102,8 @@ const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + let
 /** Groups of kits for these words, best first; a group may be empty, the last never is. */
 const fittingKits = (words: string): (readonly DesignKitName[])[] => {
   const site = isSite(words);
-  const fitting = site ? KITS.filter(([, { site: fits }]) => fits) : KITS;
+  const soft = wantsSoft(words);
+  const fitting = KITS.filter(([, { site: fits }]) => (site ? fits : fits !== "only"));
   const best = (score: (kit: DesignKit) => number) => {
     const scores = fitting.map(([name, kit]) => ({ name, score: score(kit) }));
     const top = Math.max(...scores.map(({ score: value }) => value));
@@ -94,9 +111,10 @@ const fittingKits = (words: string): (readonly DesignKitName[])[] => {
   };
   // A look the user turns down ("not playful") is no wish for it.
   const asked = best(({ asked: pattern }) => (pattern && asks(words, new RegExp(pattern.source, "i")) ? 1 : 0));
-  const suited = best(({ subject }) => hits(words, subject));
+  const felt = soft || FEELING.test(words) || coloursInWords(words) !== null;
+  const suited = best(({ subject }) => hits(words, subject)).filter((name) => !(felt && name === "quiet-page"));
   const both = asked.filter((name) => suited.includes(name));
-  return [both, asked, suited, site ? ANY_SITE : ANY_APP];
+  return [both, asked, suited, site ? ANY_SITE : soft ? ANY_SOFT : ANY_APP];
 };
 
 /** Every kit, those that fit the words first. */
@@ -239,7 +257,7 @@ export const designKitSection = (name: DesignKitName | null, seed: string, reque
 The design direction of this new app is decided: ${own(kit.look)}. Do not name another one. This replaces choosing a recipe, a colour theme, fonts and a signature from the style guide.
 Only the user can change it: where their own words, references or bans, the project's instructions or a Style section in the request set colours, fonts or a look, put theirs in the tokens and keep the structure and care of this code.${named ? COLOURS_ASKED(theme) : ""}
 1. Write the theme file first: the tokens and fonts below exactly as they are, with a comment that names this kit and what you vary.
-2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words.${drawing ? " " : HOW_TO_DRAW}Keep the sizes, spacing, field colours, few boxes and the one corner style: with round buttons, every frame, table and picture is round too. Add the imports; in Next.js a file with state or handlers starts with "use client"${kit.code.includes("<NavLink") ? ", and without react-router NavLink becomes the Link of the project's own router, active by the current path" : ""}. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the name, one icon button and one short button, the h1 stands under it at full width, and a row puts its button under the text.
+2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words.${drawing ? " " : HOW_TO_DRAW}Keep the sizes, spacing, field colours, few boxes and the one corner style: with round buttons, every frame, table and picture is round too. Add the imports; in Next.js a file with state or handlers starts with "use client"${kit.code.includes("<NavLink") ? ", and without react-router NavLink becomes the Link of the project's own router, active by the current path" : ""}. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the whole name, one icon button and one short button, the h1 stands below at full width, a row puts its button under the text.
 3. Build the rest in the same manner.
 
 Theme file, over the starter's tokens of the same name (keep the rest, with --chart-1 to --chart-5 set from the fields):

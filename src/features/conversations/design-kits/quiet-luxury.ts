@@ -3,7 +3,7 @@ import { SITE_HEADER, type DesignKit } from "./kit";
 export const quietLuxury: DesignKit = {
   look: "quiet luxury: one quiet ground, very large light serif, one tall photo, thin lines, almost no colour",
   asked: /\b(?:luxur(?:y|ious)|elegant|premium|high-?end|refined|exclusive|upscale)\b/gi,
-  subject: /\b(?:hotels?|villas?|resorts?|spa|wine(?:ry)?|architects?|interiors?|jewel(?:le)?ry|perfume|couture|yachts?|law firm|consult(?:ing|ancy)|fine dining)\b/gi,
+  subject: /\b(?:hotels?|villas?|resorts?|spa|wine(?:ry)?|architects?|interiors?|jewel(?:le)?ry|perfume|couture|yachts?|fine dining)\b/gi,
   site: true,
   themes: [
     { light: ["#F4EEE3", "#FBF7EF", "#221C15", "#6A5F50", "#221C15", "#F4EEE3"], fields: ["#E6DAC5", "#D9C3A0"] },

@@ -53,7 +53,7 @@ describe.each(KITS)("%s", (name, kit) => {
     const { diagnostics } = ts.transpileModule(kit.code, { fileName: "kit.tsx", reportDiagnostics: true, compilerOptions: { jsx: ts.JsxEmit.ReactJSX } });
     expect(diagnostics?.map(({ messageText }) => messageText)).toEqual([]);
     expect(bannedStyles([{ path: "src/kit.tsx", content: kit.code }], "")).toEqual([]);
-    expect(kit.themes.flatMap((theme) => [...theme.light, ...(theme.dark ?? []), ...theme.fields]).filter(isPurple)).toEqual([]);
+    expect(kit.themes.flatMap((theme) => [...theme.light, ...(theme.dark ?? []), ...theme.fields, ...(theme.dimFields ?? [])]).filter(isPurple)).toEqual([]);
     expect(kit.code).not.toMatch(/text-xs|text-\[1[0-3]px\]|opacity-\d+ disabled|disabled:opacity/);
   });
 
@@ -96,8 +96,9 @@ describe.each(KITS)("%s", (name, kit) => {
 
   it("only uses fields it has, and stays a short read", () => {
     for (const [, field] of kit.code.matchAll(/(?:bg|text|fill)-field-(\d)/g)) expect(Number(field)).toBeLessThanOrEqual(kit.themes[0].fields.length);
-    // About 4 characters a token.
-    for (const seed of SEEDS.slice(0, 5)) for (const words of ["", "our wedding", "a birthday"]) expect(designKitSection(name, seed, words).length).toBeLessThan(12_500);
+    // About 4 characters a token. The sticker book brings its drawings and the page they are placed on.
+    const most = name === "sticker-book" ? 13_200 : 12_500;
+    for (const seed of SEEDS.slice(0, 5)) for (const words of ["", "our wedding", "a birthday"]) expect(designKitSection(name, seed, words).length).toBeLessThan(most);
   });
 });
 
@@ -118,6 +119,38 @@ describe("the invitation's drawings", () => {
     expect(places.length).toBeGreaterThanOrEqual(12);
     expect(places.filter(([x, y]) => !holds(x, y))).toEqual([]);
     expect(places.flatMap(([x, y], index) => places.slice(index + 1).filter(([a, b]) => Math.hypot(x - a, y - b) < 80))).toEqual([]);
+  });
+});
+
+describe("the new looks for people", () => {
+  const kit: DesignKit = DESIGN_KITS["sticker-book"];
+  const book = load(`${kit.drawings![0].code}\n${kit.code}`);
+  const names = Object.keys(book.STICKERS);
+
+  it("draws every sticker with its white edge, in the theme's colours and nothing we ban", () => {
+    expect(names).toEqual(["bear", "bunny", "cat", "flower", "bow", "star", "heart"]);
+    for (const name of names) expect(renderToString(createElement(book.Sticker, { name }))).toContain('stroke="#FFF" stroke-width="18"');
+    for (const animal of ["bear", "bunny", "cat"]) expect(renderToString(createElement(book.Mascot, { animal }))).toContain("<ellipse");
+    expect(bannedStyles([{ path: "src/components/stickers.tsx", content: kit.drawings![0].code }], "")).toEqual([]);
+  });
+
+  it("shows placed stickers with a name and keys, and works without any", () => {
+    const page = (placed: object[]) => renderToString(createElement(book.StickerPage, { placed, onChange: () => {} }, "My day"));
+    expect(page([{ id: "a", name: "bow", x: 10, y: 20 }])).toContain("bow sticker. Arrow keys move it, Delete takes it off");
+    expect(page([])).toContain("Add a sticker");
+  });
+
+  it("keeps a tired person from counting and movement from those who turned it off", () => {
+    const { code, rules } = DESIGN_KITS["calm-step"];
+    expect(rules.join(" ")).toMatch(/no streaks, scores, countdowns/);
+    for (const [name] of code.matchAll(/(?<!motion-safe:)animate-\S+/g)) expect(name).toBe("");
+    const { OneStep } = load(code);
+    expect(renderToString(createElement(OneStep, { inside: "Breathe", onDo: () => {}, onSkip: () => {} }))).toContain("That is enough for now.");
+  });
+
+  it("lets a long name take two lines in the header of a site", () => {
+    const { SiteHeader } = load(DESIGN_KITS["sober-site"].code);
+    expect(renderToString(createElement(SiteHeader, { name: "Lindqvist and Abernathy Tenancy", links: [] }))).toMatch(/whitespace-normal[^>]*>Lindqvist/);
   });
 });
 
