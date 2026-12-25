@@ -76,6 +76,7 @@ import type * as projectCascade from "../projectCascade.js";
 import type * as projectCopy from "../projectCopy.js";
 import type * as projectCreate from "../projectCreate.js";
 import type * as projectNotes from "../projectNotes.js";
+import type * as projectPictures from "../projectPictures.js";
 import type * as projectSetup from "../projectSetup.js";
 import type * as publicPreviews from "../publicPreviews.js";
 import type * as projects from "../projects.js";
@@ -177,6 +178,7 @@ declare const fullApi: ApiFromModules<{
   projectCopy: typeof projectCopy;
   projectCreate: typeof projectCreate;
   projectNotes: typeof projectNotes;
+  projectPictures: typeof projectPictures;
   projectSetup: typeof projectSetup;
   projects: typeof projects;
   publicPreviews: typeof publicPreviews;
