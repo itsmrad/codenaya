@@ -8,6 +8,7 @@ import {
   rateLimitedResponse,
 } from "@/lib/rate-limit";
 
+import { MAX_CHAT_IMAGES } from "@/features/conversations/chat-images";
 import { DEFAULT_CONVERSATION_TITLE } from "@/features/conversations/constants";
 import { type DesignKitName, isDesignKit } from "@/features/conversations/design-kits";
 import { PLAN_MODE, SWARM_MODE } from "@/features/conversations/plan-mode";
@@ -34,11 +35,14 @@ import {
 } from "@/features/templates/templates";
 
 import { api } from "../../../../../convex/_generated/api";
+import type { Id } from "../../../../../convex/_generated/dataModel";
 
 const requestSchema = z.object({
   prompt: promptText.min(1),
   framework: z.enum(["vite", "next", "tanstack-start"]).optional(),
   model: modelChoiceSchema,
+  /** Storage ids of pictures uploaded through api.chatImages.generateStartUploadUrl. */
+  images: z.array(z.string()).max(MAX_CHAT_IMAGES).optional(),
   /** Seeds the project with a starter template's files first (#119); an instant one gets no run (#362). */
   templateId: z.enum(STARTER_TEMPLATE_IDS).optional(),
   /** A prompt typed on the landing page before sign-up, for activation events (#339). */
@@ -76,7 +80,7 @@ export async function POST(request: Request) {
     return invalid;
   }
 
-  const { prompt, framework, model, templateId, fromLanding, mode, designKit } = data;
+  const { prompt, framework, model, images, templateId, fromLanding, mode, designKit } = data;
   const template = templateId ? getStarterTemplate(templateId) : undefined;
   const starterFramework = framework ?? promptFramework(prompt);
 
@@ -124,6 +128,7 @@ export async function POST(request: Request) {
     userId,
     model,
     task: mode === PLAN_MODE ? "plan" : undefined,
+    withImages: Boolean(images?.length),
     mode,
   });
 
@@ -164,7 +169,12 @@ export async function POST(request: Request) {
           template && starterFramework === "vite"
             ? getTemplateSeedFiles(template)
             : [...STARTERS[starterFramework]],
-        message: { content: prompt, runModel, mode },
+        message: {
+          content: prompt,
+          ...(images?.length ? { images: images as Id<"_storage">[] } : {}),
+          runModel,
+          mode,
+        },
       },
     );
 

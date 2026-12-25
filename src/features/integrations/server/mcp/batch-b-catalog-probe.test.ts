@@ -11,7 +11,7 @@ vi.mock("@modelcontextprotocol/sdk/client/streamableHttp.js", () => ({
   }),
 }));
 vi.mock("../url-guard", () => ({ assertSafeMcpUrl: mocks.safeUrl }));
-vi.mock("./guarded-fetch", () => ({ createGuardedFetch: () => mocks.fetch }));
+vi.mock("./guarded-fetch", async (original) => ({ ...(await original<object>()), createGuardedFetch: () => mocks.fetch }));
 vi.mock("@modelcontextprotocol/sdk/client/auth.js", () => ({
   discoverOAuthServerInfo: mocks.discover, registerClient: mocks.register,
   startAuthorization: mocks.authorize, exchangeAuthorization: vi.fn(), refreshAuthorization: vi.fn(),

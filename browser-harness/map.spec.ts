@@ -103,6 +103,7 @@ test("the map of a project without code", async ({ app }) => {
   await app.open();
   await app.page.getByRole("tab", { name: "Map" }).click();
   await expect(app.page.getByText(/No pages or components yet/)).toBeVisible();
+  await expect(app.page.getByRole("group", { name: "Show as" }), "nothing to switch yet").toHaveCount(0);
   await app.look("map-empty");
 });
 

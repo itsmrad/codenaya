@@ -25,6 +25,7 @@ vi.mock("@/lib/message-processor", () => ({
 
 import { resetRateLimits } from "@/lib/rate-limit";
 import { NEXT_APP_STARTER } from "@/features/conversations/inngest/next-starter";
+import { EXPO_STARTER } from "@/features/conversations/inngest/expo-starter";
 import { TANSTACK_START_STARTER } from "@/features/conversations/inngest/tanstack-start-starter";
 import { VITE_REACT_STARTER } from "@/features/conversations/inngest/vite-starter";
 import { getTemplateSeedFiles } from "@/features/templates/seed-files";
@@ -52,6 +53,12 @@ beforeEach(() => {
 });
 
 describe("POST /api/projects/create-with-prompt", () => {
+  it.each([["true", EXPO_STARTER], [undefined, VITE_REACT_STARTER]])("gives a phone request one starter, with EXPO_ENABLED %s", async (enabled, starter) => {
+    vi.stubEnv("EXPO_ENABLED", enabled);
+    expect((await POST(post({ prompt: "Build a mobile app for tracking habits" }))).status).toBe(200);
+    expect(mocks.mutation.mock.calls[0][1].files).toEqual(starter);
+  });
+
   it.each([
     [{ prompt: "Build a dashboard" }, VITE_REACT_STARTER],
     [{ prompt: "Use Next.js for a dashboard" }, NEXT_APP_STARTER],
@@ -91,6 +98,17 @@ describe("POST /api/projects/create-with-prompt", () => {
   it("keeps the picked design kit", async () => {
     expect((await POST(post({ designKit: "arcade" }))).status).toBe(200);
     expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ designKit: "arcade" });
+  });
+
+  it("sends the pictures on, for a model that reads them", async () => {
+    expect((await POST(post({ images: ["s1", "s2"] }))).status).toBe(200);
+    expect(mocks.requireModelChoice).toHaveBeenCalledWith(expect.objectContaining({ withImages: true }));
+    expect(mocks.mutation.mock.calls[0][1].message).toMatchObject({ images: ["s1", "s2"] });
+  });
+
+  it("refuses more pictures than a message can have", async () => {
+    expect((await POST(post({ images: ["1", "2", "3", "4", "5"] }))).status).toBe(400);
+    expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
   it.each([undefined, "no-such-kit", "toString", null, 15])("builds without a picked kit when its name is %j", async (designKit) => {

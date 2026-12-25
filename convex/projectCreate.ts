@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { mutation } from "./_generated/server";
+import { claimStartImages } from "./chatImages";
 import { validateInternalKey } from "./internalKey";
 import { projectSourceValidator, runModelValidator } from "./schema";
 import { planSeedTree } from "../src/features/templates/seed-files";
@@ -29,6 +30,8 @@ export const createSeededProject = mutation({
     message: v.optional(
       v.object({
         content: v.string(),
+        // Uploads from `chatImages.generateStartUploadUrl`.
+        images: v.optional(v.array(v.id("_storage"))),
         runModel: v.optional(runModelValidator),
         mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
       }),
@@ -83,7 +86,14 @@ export const createSeededProject = mutation({
     if (!message) return { projectId, conversationId, assistantMessageId: null };
 
     const chat = { internalKey, conversationId, projectId };
-    await ctx.runMutation(api.system.createMessage, { ...chat, role: "user", content: message.content });
+    const images = message.images ?? [];
+    await claimStartImages(ctx, images, { projectId, ownerId: project.ownerId });
+    await ctx.runMutation(api.system.createMessage, {
+      ...chat,
+      role: "user",
+      content: message.content,
+      ...(images.length ? { images, ownerId: project.ownerId } : {}),
+    });
     const assistantMessageId: Id<"messages"> = await ctx.runMutation(api.system.createMessage, {
       ...chat,
       role: "assistant",

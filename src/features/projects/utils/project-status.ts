@@ -11,6 +11,8 @@ export interface ProjectCardStatus {
   lastRun?: LastRunStatus;
   /** When the newest finished run ended. */
   runFinishedAt?: number;
+  /** A picture of the app's first page, when a check has opened it. */
+  coverUrl?: string;
 }
 
 interface RunEvent {

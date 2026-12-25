@@ -13,6 +13,25 @@ export const todoValidator = v.object({
   status: v.union(v.literal("pending"), v.literal("in_progress"), v.literal("done")),
 });
 
+/** A new app's sketch (#347), as `sketchSchema` in features/genesis leaves it: short plain text and checked colours. */
+export const sketchContentValidator = v.object({
+  name: v.string(),
+  layout: v.union(v.literal("site"), v.literal("dashboard"), v.literal("list"), v.literal("shop")),
+  font: v.union(v.literal("sans"), v.literal("serif"), v.literal("rounded"), v.literal("mono")),
+  background: v.string(),
+  surface: v.string(),
+  text: v.string(),
+  accent: v.string(),
+  menu: v.array(v.string()),
+  headline: v.string(),
+  intro: v.string(),
+  action: v.string(),
+  sections: v.array(v.object({
+    title: v.string(),
+    items: v.array(v.object({ title: v.string(), text: v.string() })),
+  })),
+});
+
 /** One thing a run has to prove (#348). Bounded: see proof-points.ts. */
 export const proofPointValidator = v.object({
   text: v.string(),
@@ -23,8 +42,10 @@ export const proofPointValidator = v.object({
   steps: v.optional(v.array(v.string())),
   // The steps are not the ones it was first checked with.
   changed: v.optional(v.literal(true)),
-  // The app after the last step. Also has a `chatImages` row; gone after a while.
+  // The app after the last step. Also has a `chatImages` row.
   pictureId: v.optional(v.id("_storage")),
+  // It had a picture, which made room for those of newer runs.
+  pictureGone: v.optional(v.literal(true)),
 });
 
 /**
@@ -692,6 +713,8 @@ export default defineSchema({
     shareEnabled: v.optional(v.boolean()),
     shareMode: v.optional(v.union(v.literal("snapshot"), v.literal("latest"))),
     shareCheckpointId: v.optional(v.id("checkpoints")),
+    // The number the newest checkpoint got; the next one counts on from here.
+    lastVersion: v.optional(v.number()),
     shareKeepLiveMinutes: v.optional(v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60))),
     shareKeepLiveUntil: v.optional(v.number()),
     // Set when the owner chose "Continue anyway" on the share link's secret scan:
@@ -767,6 +790,8 @@ export default defineSchema({
     // The prompt that started the run, for the history list.
     label: v.string(),
     fileCount: v.number(),
+    // Counts up within the project, for the user to tell them apart. Unset on older ones.
+    version: v.optional(v.number()),
     // On a snapshot taken before a restore: the endings that restore replaced, so
     // undoing it puts them back. Small: the runs since the restored checkpoint.
     replacedEndings: v.optional(v.array(v.object({ messageId: v.id("messages"), ending: v.optional(messageEndingValidator) }))),
@@ -1258,6 +1283,19 @@ export default defineSchema({
     .index("by_storageId", ["storageId"])
     .index("by_projectId", ["projectId"])
     .index("by_projectId_and_proofOf", ["projectId", "proofOf"]),
+
+  /** Pictures of a project's own app, one per project and key (convex/projectPictures.ts). */
+  projectPictures: defineTable({
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // "cover": the first page, on the dashboard card.
+    key: v.string(),
+    storageId: v.id("_storage"),
+    takenAt: v.number(),
+  })
+    .index("by_projectId_and_key", ["projectId", "key"])
+    .index("by_ownerId_and_key", ["ownerId", "key"])
+    .index("by_storageId", ["storageId"]),
 
   // ─── Showcase ───
   showcaseProjects: defineTable({
@@ -1898,6 +1936,23 @@ export default defineSchema({
     periodStartsAt: v.number(),
     spentUsd: v.number(),
   }).index("by_userId_modelId", ["userId", "modelId"]),
+
+  /**
+   * The sketch of a new app (#347), at most one per project. The row is made before the model
+   * is asked, so it counts toward the owner's limit; the rest comes with the answer.
+   * The platform pays: what it cost is here, and never in `creditLedger`.
+   */
+  sketches: defineTable({
+    ownerId: v.string(),
+    projectId: v.id("projects"),
+    content: v.optional(sketchContentValidator),
+    modelId: v.optional(v.string()),
+    inputTokens: v.optional(v.number()),
+    outputTokens: v.optional(v.number()),
+    costUsd: v.optional(v.number()),
+  })
+    .index("by_projectId", ["projectId"])
+    .index("by_ownerId", ["ownerId"]),
 
   /** The user's default model. No `defaultKeyId` means the Codenaya platform key. */
   userAiPreferences: defineTable({

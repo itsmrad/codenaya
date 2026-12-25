@@ -66,6 +66,7 @@ interface ChatTranscriptProps {
   /** By message; undefined while they load. */
   checkpoints: ReadonlyMap<Checkpoint["messageId"], Checkpoint> | undefined;
   onRestore: (checkpoint: Checkpoint) => void;
+  onOpenHistory: () => void;
   pathOf: (fileId: string) => string | undefined;
   onOpenFile: (path: string) => void;
   resend: ReturnType<typeof useResend>;
@@ -92,6 +93,7 @@ export const ChatTranscript = ({
   botChat,
   checkpoints,
   onRestore,
+  onOpenHistory,
   pathOf,
   onOpenFile,
   resend,
@@ -234,6 +236,8 @@ export const ChatTranscript = ({
                   checkpointId={
                     checkpoints && (checkpoints.get(message._id)?._id ?? null)
                   }
+                  version={checkpoints?.get(message._id)?.version}
+                  onOpenHistory={onOpenHistory}
                   revertDisabled={running}
                   onRestore={
                     checkpoints?.has(message._id) && !running

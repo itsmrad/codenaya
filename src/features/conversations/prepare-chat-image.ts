@@ -79,9 +79,9 @@ type Refused = Pick<File, "name" | "type">[];
 const quoted = (files: Refused) => files.map(({ name }) => `“${name}”`).join(", ");
 
 /** Why files weren't attached, and what to do about it. */
-export const refusedImagesMessage = (code: "accept" | "max_file_size" | "prepare", files: Refused) => {
+export const refusedImagesMessage = (code: "accept" | "max_file_size" | "prepare", files: Refused, takes: "pictures" | "text too" = "text too") => {
   if (code !== "prepare") {
-    return `Can't attach ${quoted(files)}. Attach PNG, JPEG, WebP, GIF, HEIC or AVIF pictures, or TXT, Markdown, CSV or JSON files.`;
+    return `Can't attach ${quoted(files)}. Attach PNG, JPEG, WebP, GIF, HEIC or AVIF pictures${takes === "pictures" ? "" : ", or TXT, Markdown, CSV or JSON files"}.`;
   }
   const heic = files.some(({ name, type }) => /^image\/hei[cf]/.test(type) || /\.hei[cf]$/i.test(name));
   return `This browser can't read ${quoted(files)}. Save it as JPEG and attach it again${heic ? ", or open Codenaya in Safari" : ""}.`;

@@ -1,19 +1,11 @@
 import dynamic from "next/dynamic";
 import { type ReactNode, useId } from "react";
-import { ImageOffIcon, Loader2Icon, PaperclipIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
+import { ImageOffIcon, Loader2Icon, SquareMousePointerIcon, XIcon } from "lucide-react";
 
-import {
-  PromptInputButton,
-  usePromptInputAttachments,
-} from "@/components/ai-elements/prompt-input";
+import { usePromptInputAttachments } from "@/components/ai-elements/prompt-input";
 
 import { FileTypeIcon } from "@/components/file-type-icon";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 import type { AgentModelChoice } from "../agent-models";
 import { MAX_CHAT_IMAGES } from "../chat-images";
@@ -30,29 +22,6 @@ const MarkUpButton = dynamic(() => import("./picture-markup").then((mod) => mod.
  * and dropping images, and their type, size and count limits, are PromptInput's;
  * these render inside it and read its attachments.
  */
-
-/** An icon button in the composer: 32 px with a mouse, 44 px high where a finger is likely. Narrower when Send would not fit. */
-export const TOOL_BUTTON =
-  "size-8 min-w-7 shrink rounded-sm text-muted-foreground hover:text-foreground max-md:h-11 max-md:w-10 pointer-coarse:h-11 pointer-coarse:w-10";
-
-export const ComposerAttachButton = () => {
-  const { openFileDialog } = usePromptInputAttachments();
-
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <PromptInputButton
-          aria-label="Attach files"
-          className={TOOL_BUTTON}
-          onClick={openFileDialog}
-        >
-          <PaperclipIcon className="size-4" />
-        </PromptInputButton>
-      </TooltipTrigger>
-      <TooltipContent>Attach images or text files</TooltipContent>
-    </Tooltip>
-  );
-};
 
 const Chip = ({
   icon,
@@ -93,7 +62,16 @@ const Chip = ({
 );
 
 /** The code selections and preview elements of a draft, and its images. */
-export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: ChatDraft }) => {
+export const ComposerChips = ({
+  draftKey,
+  draft,
+  markUp = true,
+}: {
+  draftKey: string;
+  draft: ChatDraft;
+  /** Drawing on a picture writes its notes in the draft's text, so off for a box whose text is elsewhere. */
+  markUp?: boolean;
+}) => {
   const { files, remove } = usePromptInputAttachments();
   const { contexts, elements } = draft;
   if (!files.length && !contexts.length && !elements.length) return null;
@@ -117,7 +95,7 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
           }
           name={file.filename || "Image"}
           detail={file.prepare && "Preparing…"}
-          action={!file.prepare && <MarkUpButton file={file} draftKey={draftKey} />}
+          action={markUp && !file.prepare && <MarkUpButton file={file} draftKey={draftKey} />}
           onRemove={() => remove(file.id)}
         />
       ))}
