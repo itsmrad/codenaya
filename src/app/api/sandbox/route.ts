@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireUserId } from "@/features/auth/server/require-user-id";
 import { parseJsonBody } from "@/lib/parse-json-body";
@@ -36,9 +37,15 @@ import {
   openChosenAccount,
 } from "@/features/sandbox-preview/server/chosen-account";
 import { KILL_TIMEOUT_MS, openUserConnections } from "@/features/sandbox-preview/server/connected-accounts";
+import {
+  BOOT_ID_TAG,
+  discardPausedPreview,
+  findPausedPreview,
+  wakePausedPreview,
+} from "@/features/sandbox-preview/server/paused-previews";
 import { createProviderCooldown } from "@/features/sandbox-preview/server/provider/failover";
 import { runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
-import { parseProviderConfig } from "@/features/sandbox-preview/server/provider/config";
+import { isPreviewPauseEnabled, parseProviderConfig } from "@/features/sandbox-preview/server/provider/config";
 import {
   accountKey,
   canonicalSandboxIdOrNull,
@@ -134,13 +141,18 @@ import type { Id } from "../../../../convex/_generated/dataModel";
  *   { "type": "status", "status": "installing" | "running" }
  *   { "type": "phase",  "phase": BootPhase, "at": <epoch ms> }
  *   { "type": "output", "data": "..." }
- *   { "type": "ready",  "sandboxId": "...", "previewUrl": "...", "endsInMs"?: <ms until the sandbox ends> }
- *   { "type": "resume", "sandboxId": "..." }
+ *   { "type": "ready",  "sandboxId": "...", "previewUrl": "...", "endsInMs"?: <ms until the sandbox ends>, "bootId"?: "..." }
+ *   { "type": "resume", "sandboxId": "...", "bootId"?: "..." }
+ *   { "type": "retry" }
  *   { "type": "error",  "message": "...", "code": SandboxErrorKind, "reason"?: AccountFailureReason }
  *
  * The stream ends itself before Vercel's limit (#492). After `ready` it just
  * closes and the preview keeps running. Before `ready` it sends `resume`, and
  * the client boots again on that sandbox by posting it as `resumeSandboxId`.
+ *
+ * With SANDBOX_PAUSE_PREVIEWS a boot wakes the project's paused preview (#361). When that
+ * fails it sends `retry`, and the same request again gets a new sandbox. `bootId` goes back
+ * with the leave that pauses it.
  */
 
 /** Vercel Hobby's maximum; the stream ends itself before it (stream-budget.ts). */
@@ -151,6 +163,8 @@ const requestSchema = z.object({
   projectId: z.string().optional(),
   /** A sandbox this user's earlier boot ran out of time on (#492). */
   resumeSandboxId: z.string().optional(),
+  /** A Restart: a new sandbox, not the project's paused one. */
+  fresh: z.boolean().optional(),
 });
 
 const SANDBOX_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (E2B free plan max)
@@ -241,6 +255,10 @@ export async function POST(request: Request) {
   /** The user's account a new sandbox goes to; null on ours. A resumed one is on the account its id names. */
   let chosen: ChosenAccount | null = null;
   let isAtCap = false;
+  /** This boot's own id, for the leave that pauses its preview; null when none can be paused. */
+  let bootId: string | null = null;
+  /** The project's paused preview, which this boot tries to wake. */
+  let pausedId: string | null = null;
   // A resumed boot reuses a sandbox the cap already counts.
   if (!resumeSandboxId) {
     let connections: ConnectedProvider[] = [];
@@ -252,6 +270,15 @@ export async function POST(request: Request) {
       return Response.json(await describeAccountFailure(error, chosen), { status: 503 });
     }
 
+    if (projectId && internalKey && isPreviewPauseEnabled()) {
+      const paused = { internalKey, userId, projectId };
+      if (!chosen) bootId = randomUUID();
+      if (chosen || body.fresh) await discardPausedPreview(paused);
+      else pausedId = await findPausedPreview(paused);
+    }
+    // After a reload its pause may not be done, and it still counts as running.
+    const except = pausedId ? [pausedId] : [];
+
     try {
       // A new boot replaces this project's earlier preview, which may be an orphan.
       if (projectId) {
@@ -259,10 +286,10 @@ export async function POST(request: Request) {
         const killHealth = chosen
           ? { primary: accountKey(chosen.provider.id, chosen.provider.account), fallbacks: [], cooldown: createProviderCooldown() }
           : health;
-        const killed = await killProjectPreviews([...providers, ...connections], userId, projectId, killHealth);
+        const killed = await killProjectPreviews([...providers, ...connections], userId, projectId, killHealth, ...except);
         killed.forEach(forgetSandbox);
       }
-      isAtCap = chosen ? await atLiveSandboxCap([chosen.provider], userId) : await atLiveSandboxCap(providers, userId, health);
+      isAtCap = chosen ? await atLiveSandboxCap([chosen.provider], userId) : await atLiveSandboxCap(providers, userId, health, ...except);
     } catch (error) {
       if (!chosen) throw error;
       return Response.json(await describeAccountFailure(error, chosen), { status: 503 });
@@ -464,6 +491,9 @@ export async function POST(request: Request) {
         }
       }, REINSTALL_DEBOUNCE_MS);
 
+      /** On the sandbox of an earlier visit: a failure before `ready` starts over on a new one. */
+      let isWoken = false;
+      let isReady = false;
       /** The sandbox outlives this stream: don't kill or forget it (#492). */
       let handedOff = false;
 
@@ -501,6 +531,15 @@ export async function POST(request: Request) {
           sandbox = await getOwnedSandbox(resumeSandboxId, userId);
           if (!sandbox) throw new BootError("Sandbox not found");
           await stopSandboxCommands(sandbox);
+        } else if (pausedId && bootId && projectId && internalKey) {
+          send({ type: "output", data: "Waking your last preview...\n" });
+          isWoken = true;
+          sandbox = await wakePausedPreview({ internalKey, userId, projectId, sandboxId: pausedId, bootId });
+          isWoken = sandbox !== null;
+        }
+
+        if (sandbox) {
+          // Resumed or woken above.
         } else if (chosen) {
           send({ type: "output", data: "Creating sandbox on your E2B account...\n" });
           // The checks before it were slow: a start must be over long before `sweepRemovedConnections` stops waiting for it.
@@ -519,7 +558,7 @@ export async function POST(request: Request) {
           sandbox = await createSandbox({
             timeoutMs: SANDBOX_TIMEOUT_MS,
             // checkBuild finds the project's warm preview by these tags (#465).
-            metadata: projectId ? { userId, projectId } : { userId },
+            metadata: { userId, ...(projectId && { projectId }), ...(bootId && { [BOOT_ID_TAG]: bootId }) },
             localHostHeader: true,
           }, (notice) => send({ type: "output", data: `${notice}\n` }), providerConfig);
         }
@@ -548,7 +587,7 @@ export async function POST(request: Request) {
 
         send({
           type: "output",
-          data: `Sandbox ${sandbox.id} ${resumeSandboxId ? "connected" : "created"}.\n`,
+          data: `Sandbox ${sandbox.id} ${resumeSandboxId || isWoken ? "connected" : "created"}.\n`,
         });
 
         // --- Verify Node.js is available ---
@@ -747,7 +786,9 @@ export async function POST(request: Request) {
           sandboxId: clientSandboxId(sandbox, isMultiProvider(providerConfig)),
           previewUrl,
           endsInMs: endAt && endAt - Date.now(),
+          ...(bootId && { bootId }),
         });
+        isReady = true;
 
         // The client gave up before it could know the sandbox, so nothing else
         // would kill it.
@@ -788,15 +829,22 @@ export async function POST(request: Request) {
         ) {
           handedOff = true;
           rememberSandbox(sandbox, userId);
-          send({ type: "resume", sandboxId: clientSandboxId(sandbox, isMultiProvider(providerConfig)) });
+          send({ type: "resume", sandboxId: clientSandboxId(sandbox, isMultiProvider(providerConfig)), ...(bootId && { bootId }) });
           return;
         }
 
-        const failure = await describeFailure(error);
-        send({ type: "output", data: `\nError: ${failure.message}\n` });
-        // The client stops reading at the error event, so held-back output goes first.
-        flushRedactor();
-        send({ type: "error", ...failure });
+        // A refused admission is about the project, not the woken sandbox: a new one would be refused too.
+        const isRetry = isWoken && !isReady && !(error instanceof RuntimeAdmissionError);
+        if (isRetry) {
+          console.warn("[sandbox] Could not wake a paused preview", errorLabel(error));
+          send({ type: "output", data: "\nStarting a new preview instead...\n" });
+        } else {
+          const failure = await describeFailure(error);
+          send({ type: "output", data: `\nError: ${failure.message}\n` });
+          // The client stops reading at the error event, so held-back output goes first.
+          flushRedactor();
+          send({ type: "error", ...failure });
+        }
 
         // Kill sandbox on error to free up the slot
         if (sandbox) {
@@ -806,6 +854,11 @@ export async function POST(request: Request) {
             // Best-effort cleanup
             await retryKillLater(sandbox);
           }
+        }
+        // After the kill, so the next boot doesn't find it running.
+        if (isRetry) {
+          flushRedactor();
+          send({ type: "retry" });
         }
       } finally {
         reinstall.cancel();

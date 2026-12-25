@@ -78,7 +78,7 @@ import { isPlatformKeyRefusal } from '@/features/ai-providers/server/platform-mo
 import { ModelRelayMiddleware, chatRelayUrl, createRelayTurns, isRelayFailure } from '@/features/ai-providers/server/model-relay';
 import { forceToolCall, withoutToolCalls, withPromptCache, withRequestSeen } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
-import { costUsd, creditLimitsEnforced, creditsForCost, estimateCall, textTokens, usageOfResponse } from '@/features/billing/credits';
+import { type TokenUsage, costUsd, creditLimitsEnforced, creditsForCost, estimateCall, textTokens, usageOfResponse } from '@/features/billing/credits';
 import {
   type AgentStep,
   buildCheckLabel,
@@ -462,7 +462,8 @@ export const processMessage = inngest.createFunction(
     // Running totals, rebuilt from the memoized inferences on every replay, so
     // each record step sends the run's total so far: a retried step changes
     // nothing, and one that failed is caught up by the next (or the final one).
-    const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
+    const usage: Required<Omit<TokenUsage, "fullPriceCacheTokens">> & TokenUsage & { costUsd: number } =
+      { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
     let usageRecords = 0;
     // Input the prompt cache holds, 0 when the coding model has none.
     let cachedTokens = 0;
@@ -496,6 +497,7 @@ export const processMessage = inngest.createFunction(
       usage.outputTokens += tokens.outputTokens;
       usage.cacheReadTokens += tokens.cacheReadTokens ?? 0;
       usage.cacheWriteTokens += tokens.cacheWriteTokens ?? 0;
+      if (tokens.fullPriceCacheTokens) usage.fullPriceCacheTokens = (usage.fullPriceCacheTokens ?? 0) + tokens.fullPriceCacheTokens;
       const cost = pricing ? costUsd(pricing, tokens) : 0;
       usage.costUsd += cost;
       if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;

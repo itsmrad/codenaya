@@ -1,5 +1,5 @@
 import { getOwnedConnection, openConnection } from "./connected-accounts";
-import { parseProviderConfig } from "./provider/config";
+import { isPreviewPauseEnabled, parseProviderConfig } from "./provider/config";
 import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull, toPublicSandboxId } from "./provider/ids";
 import { getProvider } from "./provider/registry";
 import { sharedTimeout } from "./provider/helpers";
@@ -141,6 +141,11 @@ export const getOwnedSandbox = async (
     let sandbox: Sandbox;
     let ownerId: string | undefined;
     try {
+      // Connecting wakes a paused one, so whose it is and that it runs are read first (#361).
+      if (isPreviewPauseEnabled() && provider.inspect) {
+        const running = await provider.inspect(parsed.nativeId);
+        if ((await running.info()).metadata?.userId !== userId) return null;
+      }
       sandbox = await provider.connect(parsed.nativeId);
       ownerId = (await sandbox.info()).metadata?.userId;
     } catch (error) {

@@ -247,6 +247,7 @@ export const openModelCallValidator = v.object({
     outputTokens: v.number(),
     cacheReadTokens: v.number(),
     cacheWriteTokens: v.number(),
+    fullPriceCacheTokens: v.optional(v.number()),
     costUsd: v.number(),
   }),
 });
@@ -1856,6 +1857,8 @@ export default defineSchema({
     /** Parts of inputTokens served from and written to the prompt cache; absent on older rows. */
     cacheReadTokens: v.optional(v.number()),
     cacheWriteTokens: v.optional(v.number()),
+    /** The part of inputTokens another model's provider read from its cache, charged at the full input price. Absent when 0. */
+    fullPriceCacheTokens: v.optional(v.number()),
     costUsd: v.number(),
     /** The chat title's part of the totals above. The run doesn't know it: its own totals never hold it. */
     title: v.optional(v.object({
@@ -1863,6 +1866,7 @@ export default defineSchema({
       outputTokens: v.number(),
       cacheReadTokens: v.optional(v.number()),
       cacheWriteTokens: v.optional(v.number()),
+      fullPriceCacheTokens: v.optional(v.number()),
       costUsd: v.number(),
     })),
     credits: v.number(),
@@ -2022,6 +2026,23 @@ export default defineSchema({
     .index("by_sandboxId_and_state", ["sandboxId", "state"])
     .index("by_state", ["state"])
     .index("by_state_and_triedAt", ["state", "triedAt"]),
+
+  /** Previews kept paused for their owner's next visit (convex/pausedPreviews.ts). */
+  pausedPreviews: defineTable({
+    ownerId: v.string(),
+    projectId: v.id("projects"),
+    // Public sandbox id (`provider:id`).
+    sandboxId: v.string(),
+    // The boot that last had it; only that one's leave may pause it.
+    bootId: v.string(),
+    state: v.union(v.literal("pausing"), v.literal("paused"), v.literal("awake")),
+    // From here on it is out of use and to be killed.
+    killAt: v.number(),
+  })
+    .index("by_sandboxId", ["sandboxId"])
+    .index("by_ownerId_and_killAt", ["ownerId", "killAt"])
+    .index("by_projectId_and_killAt", ["projectId", "killAt"])
+    .index("by_state_and_killAt", ["state", "killAt"]),
 
   /**
    * Values redacted from MCP tool results, held so the agent can store one as an

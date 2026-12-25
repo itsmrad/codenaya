@@ -9,7 +9,7 @@ import { getAppError } from "@/lib/convex-error";
 import { ModelChoiceError, ProviderKeyError, resolveRunModel } from "@/features/ai-providers/server/resolve-run-model";
 import { InferenceGateMiddleware, createInferenceGate } from "@/features/ai-providers/server/inference-gate";
 import { withoutToolCalls, withPromptCache, withRequestSeen } from "@/features/ai-providers/server/agentkit-model";
-import { costUsd, creditLimitsEnforced, creditsForCost, estimateCall, textTokens, usageOfResponse } from "@/features/billing/credits";
+import { type TokenUsage, costUsd, creditLimitsEnforced, creditsForCost, estimateCall, textTokens, usageOfResponse } from "@/features/billing/credits";
 import { readBuildFiles } from "@/features/projects/server/read-build-files";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -204,7 +204,8 @@ export const swarmWorker = inngest.createFunction(
     };
 
     // Running totals, rebuilt on replay, as in processMessage (ADR 0011).
-    const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
+    const usage: Required<Omit<TokenUsage, "fullPriceCacheTokens">> & TokenUsage & { costUsd: number } =
+      { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
     let turn = 0;
     let cutOff = false;
     let unfinished = false;
@@ -238,6 +239,7 @@ export const swarmWorker = inngest.createFunction(
       usage.outputTokens += tokens.outputTokens;
       usage.cacheReadTokens += tokens.cacheReadTokens ?? 0;
       usage.cacheWriteTokens += tokens.cacheWriteTokens ?? 0;
+      if (tokens.fullPriceCacheTokens) usage.fullPriceCacheTokens = (usage.fullPriceCacheTokens ?? 0) + tokens.fullPriceCacheTokens;
       usage.costUsd += runModel.metering.coding ? costUsd(runModel.metering.coding, tokens) : 0;
       if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
       const totals = { ...usage };

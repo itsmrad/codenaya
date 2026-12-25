@@ -112,6 +112,13 @@ export interface SandboxProvider {
   list(query: { metadata?: SandboxMeta; limit?: number } & RequestOptions): Promise<ListedSandbox[]>;
   /** False when the sandbox was already gone. */
   kill(id: string, opts?: RequestOptions): Promise<boolean>;
+  /**
+   * Stops a sandbox but keeps it, without a time limit, until `connect` wakes it or `kill` ends
+   * it. A provider that can't leaves it out, and its previews are killed instead.
+   */
+  pause?(id: string, opts?: RequestOptions): Promise<void>;
+  /** A sandbox's tags, running or paused, without waking it. A provider with `pause` has it. */
+  readMetadata?(id: string, opts?: RequestOptions): Promise<SandboxMeta>;
   // Swarm worker sandboxes only. A provider without them leaves all three out.
   snapshot?(sandbox: Sandbox, opts?: RequestOptions): Promise<string>;
   createFromSnapshot?(snapshotId: string, opts: Omit<CreateOptions, "image">): Promise<Sandbox>;
