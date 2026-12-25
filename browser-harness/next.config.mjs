@@ -8,8 +8,8 @@ export default {
   // The root's typecheck covers this folder.
   typescript: { ignoreBuildErrors: true },
   agentRules: false,
-  // Off by default in the real app.
-  env: { SHOW_PINNED_PAGES: "true" },
+  // Both off by default in the real app; on here, to look at them.
+  env: { SHOW_PINNED_PAGES: "true", SHOW_EXPO_PHONE: "true" },
   turbopack: {
     root,
     // Each stands for exactly this import; the paths start at this folder.

@@ -2,6 +2,7 @@ import createMDX from "@next/mdx";
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 
+import { expoPhoneEnabled } from "./src/features/conversations/inngest/expo-starter";
 import { preRegisteredOAuthProviderIds } from "./src/features/integrations/catalog";
 import { pinnedPagesEnabled } from "./src/features/pinned-pages/pinned-pages";
 
@@ -17,6 +18,7 @@ const nextConfig: NextConfig = {
     // So the template list can leave out Expo's card while Expo is off (#345).
     SHOW_EXPO_TEMPLATE: String(process.env.EXPO_ENABLED === "true"),
     SHOW_PINNED_PAGES: String(pinnedPagesEnabled()),
+    SHOW_EXPO_PHONE: String(expoPhoneEnabled()),
   },
   // Stop `next dev` upserting its agent-rules block into AGENTS.md (#81).
   agentRules: false,
