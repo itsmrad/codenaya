@@ -78,6 +78,7 @@ import type * as projectSetup from "../projectSetup.js";
 import type * as publicPreviews from "../publicPreviews.js";
 import type * as projects from "../projects.js";
 import type * as promoClaims from "../promoClaims.js";
+import type * as proofPoints from "../proofPoints.js";
 import type * as pushSend from "../pushSend.js";
 import type * as pushSubscriptions from "../pushSubscriptions.js";
 import type * as rerun from "../rerun.js";
@@ -174,6 +175,7 @@ declare const fullApi: ApiFromModules<{
   projects: typeof projects;
   publicPreviews: typeof publicPreviews;
   promoClaims: typeof promoClaims;
+  proofPoints: typeof proofPoints;
   pushSend: typeof pushSend;
   pushSubscriptions: typeof pushSubscriptions;
   rerun: typeof rerun;

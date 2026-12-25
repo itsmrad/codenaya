@@ -13,6 +13,12 @@ export const todoValidator = v.object({
   status: v.union(v.literal("pending"), v.literal("in_progress"), v.literal("done")),
 });
 
+/** One thing a run has to prove (#348). Bounded: see proof-points.ts. */
+export const proofPointValidator = v.object({
+  text: v.string(),
+  status: v.union(v.literal("unchecked"), v.literal("verified"), v.literal("failed")),
+});
+
 /**
  * One row of an agent run, recorded for display only (the chat panel's
  * "Worked for Xs" block). `targets` are human-readable paths, URLs or env keys,
@@ -659,6 +665,8 @@ export default defineSchema({
     // The most credits one run may use, set by the owner. Absent: all they have left.
     runCreditLimit: v.optional(v.number()),
     thinkingEffort: v.optional(thinkingEffortValidator),
+    // Whether a run lists what it has to prove (#348). Nothing sets it yet.
+    proof: v.optional(v.literal(true)),
     // Absent means the owner's default connection, then Codenaya's account.
     // May outlive its connection; `sandboxConnections.resolve` reports that.
     sandboxChoice: v.optional(sandboxChoiceValidator),
@@ -815,6 +823,8 @@ export default defineSchema({
     steps: v.optional(v.array(messageStepValidator)),
     // Assistant messages only: the run's task checklist. Bounded: see run-todos.ts.
     todos: v.optional(v.array(todoValidator)),
+    // Assistant messages only: what the run has to prove, in place of `todos` (#348).
+    proofPoints: v.optional(v.array(proofPointValidator)),
     // When the run stopped (completed or cancelled), for "Worked for Xs".
     completedAt: v.optional(v.number()),
     // Assistant messages only: the model the run used.
