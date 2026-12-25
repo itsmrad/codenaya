@@ -36,17 +36,17 @@ How people talk:
 - "Like X" means the feeling and the way of X, not a copy.
 - Dictated text has wrong words, repeats and no full stops. It can hold two voices, a question and the answer to it, and two languages. Take what they settled on.
 - A small wish is a wish: "cute stickers" counts as much as "a calendar". What they want to do themselves ("put stickers") is something the app lets them do.
-- Read only what this one wrote. Never guess age, gender or skill, and never make them a type.
+- Read only what this one wrote. Guess nobody's age, gender, role or skill, not the writer's and not that of others, and never make them a type. Add no fact they did not give: no price, no "free", no delivery.
 
 Answer with one JSON object and nothing else:
 {
-  "language": the language to answer in, in English ("Hindi"); for mixed speech the one most of it is in,
-  "feel": one line in English: who it is for and how it should feel to them,
-  "wants": everything they asked for, in their own words and language, one thing each, most important first, at most ${MAX_WANTS}. Add nothing they did not ask for,
+  "language": the language to answer in, named in English, the one most of it is in ("Spanish"). When its letters are not the usual ones or two are mixed, say that too, in under 40 characters ("Hindi in Latin letters with English"),
+  "feel": one line in English: who it is for and how it should feel to them. Call people only what they were called,
+  "wants": everything they asked for, small wishes and things they love too, in their own words and language, one thing each, most important first, at most ${MAX_WANTS}. Add nothing they did not ask for,
   "kit": the name of the design below that comes closest to the feel and the use, or null when none suits or they name a look none of them has,
-  "colours": {"main": "#RRGGBB", "second": "#RRGGBB", "strength": "soft" | "normal" | "strong"}, the colour they mean as they would picture it ("baby pink" is #F6C6D0, not a strong pink), "second" only when they name another ("maroon and gold"), and how loud it may be; null when they wish for none. A colour counts only when it is wished for the app, not the colour of a dog, a car, eyes or a name ("Blue Moon Cafe"),
-  "touches": 2 or 3 small extras that this very person would love and did not ask for, each a few lines of work, no new page, sign-in or service; [] when the need is sober or urgent,
-  "avoid": what they turned down, and what would hurt them (tiny text for weak eyes, loud colours for the tired), at most ${MAX_AVOID}
+  "colours": {"main": "#RRGGBB", "second": "#RRGGBB", "strength": "soft" | "normal" | "strong"}, the colour they mean as they would picture it ("baby pink" is #F6C6D0, not a strong pink; "lavender" #CFC3EE, not purple; "maroon" #7B1F2E, not red), "second" only when they name two ("maroon and gold"), and how loud it may be; null when no word of theirs calls for one. A dark app is a near-black main (#16181C), "soft" when it must not be bright. A thing they love and want in it, such as a flower, brings its colour, softly. A colour counts only when it is wished for the app, not the colour of a dog, a car, eyes or a name ("Blue Moon Cafe"),
+  "touches": 2 or 3 small extras that this very person would love and did not ask for, each a few lines of work, no new page, sign-in or service, and none that presses on what worries them; [] when somebody grieves or is ill (tired or tense is not ill), or the need is sober or urgent,
+  "avoid": what they turned down, and what would hurt them (tiny text for weak eyes, loud colours for the tired), at most ${MAX_AVOID}. Name sign-in, accounts, storing or sharing only when they turned them down: a wish may need them. Never ask for weak contrast
 }
 When they ask for nothing to build, answer only NONE.
 
