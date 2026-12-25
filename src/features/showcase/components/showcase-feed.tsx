@@ -96,7 +96,7 @@ export const ShowcaseFeed = () => {
             size="sm"
             onClick={() => setShowFilters(!showFilters)}
             aria-expanded={showFilters}
-            className={cn((showFilters || hasActiveFilters) && "border-brand/40 bg-brand/5 text-brand hover:text-brand dark:border-brand/40 dark:bg-brand/5")}
+            className={cn((showFilters || hasActiveFilters) && "border-brand/40 bg-brand/5 text-brand dark:border-brand/40 dark:bg-brand/5")}
           >
             Filters{hasActiveFilters ? " ●" : ""}
           </Button>
