@@ -11,6 +11,7 @@ describe("buildCheckScope", () => {
       builtScope({ installs: false, types: false, opened: "answer", hasEnvVars: true }),
       builtScope({ installs: true, types: true, opened: null, hasEnvVars: false }),
       builtScope({ installs: true, types: true, opened: "browser", hasEnvVars: false, tried: { worked: 2, total: 3 } }),
+      builtScope({ installs: true, types: true, opened: "browser", linked: 3, hasEnvVars: false }),
     ]) {
       expect(buildCheckScope(`${BUILD_VERIFIED}\n${scopeLines(scope)}\nNote: more`)).toEqual(scope);
     }

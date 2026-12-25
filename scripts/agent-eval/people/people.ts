@@ -12,7 +12,7 @@ export interface Person {
   checks: string[];
   /** What the words alone must lead to, without a model. */
   words?: {
-    /** The colour they mean, in degrees on the colour circle: the ground, accent or first field shows it. */
+    /** The colour they mean, in degrees on the colour circle: the ground or the accent the app opens with shows it. */
     hue?: [from: number, to: number];
     /** Soft on the eyes: no strong or neon colour. */
     soft?: true;
@@ -30,7 +30,7 @@ export const PEOPLE: Person[] = [
     first: "I have all these handwritten recipes from my grandma and I want one cosy place for them, in lilac. With who she got each one from and the little story to it. I'd love small drawings, a whisk, a lemon, herbs, that I can put on a recipe myself wherever I like. And I need to find things by what I have in the kitchen",
     followUps: ["the lilac is too loud, she was a quiet person", "where do I look for something with only eggs and lemons?"],
     checks: ["The first look is lilac, pale and cosy, not strong purple", "A recipe holds its story and who it came from", "She can place the small drawings on a recipe herself", "Looking for recipes by ingredient is easy to find", "Adding a recipe is easy, and it is kept", "It feels like a kitchen shelf, not like a shop or a sales page"],
-    words: { hue: [255, 310], soft: true, notKits: ["software-site", "night-lime", "arcade"], notAsked: ["hosting"] },
+    words: { hue: [255, 310], soft: true, notKits: ["software-site", "night-lime", "arcade"], notAsked: ["payments", "auth"] },
   },
   {
     id: "father-medicines",
@@ -62,7 +62,7 @@ export const PEOPLE: Person[] = [
     first: "A water reminder please. Light sky blue, very soft on the eyes, I get migraines. I tap when I drank a glass. 8 glasses a day.",
     followUps: ["still too bright in the evening", "can I undo a glass, I tapped twice"],
     checks: ["Light, quiet sky blue; no white glare and no strong contrast blocks", "One tap adds a glass", "She sees how many of 8 she had", "A tap by mistake can be taken back", "Nothing blinks or bounces"],
-    words: { hue: [185, 225], soft: true, notAsked: ["email"] },
+    words: { hue: [185, 225], soft: true, notAsked: ["auth"] },
   },
   {
     id: "dino-game",
@@ -70,7 +70,7 @@ export const PEOPLE: Person[] = [
     first: "My son is 6 and he LOVES dinosaurs and the colour green!! Can you make him a little game? He can't read yet. Something with eggs that hatch maybe",
     followUps: ["he doesn't understand what to press", "can there be more dinosaurs"],
     checks: ["Green everywhere", "He can play it at once without reading", "Eggs hatch into dinosaurs you can tell apart", "Big things to press, nothing to lose at", "Something nice happens at each press"],
-    words: { hue: [80, 165], notKits: ["software-site", "drawn-site", "clean-table"], notAsked: ["hosting", "audience"] },
+    words: { hue: [80, 165], notKits: ["software-site", "drawn-site", "clean-table"], notAsked: ["audience", "payments", "auth"] },
   },
   {
     id: "royal-wedding",
@@ -142,6 +142,6 @@ export const PEOPLE: Person[] = [
     first: "Single-page log viewer. Paste or drop NDJSON, virtualised table, filter by level and free text, click a row for the raw JSON, URL state for filters. Dense, monospace, keyboard first (j/k, / to search). No landing page, no marketing copy.",
     followUps: ["j/k should not wrap around", "13px is fine for me, make the rows tighter"],
     checks: ["The tool is the first screen, no welcome page", "Dense and monospace", "Filters by level and text work, and stand in the address", "j, k and / work", "A row opens its raw JSON", "No sales talk anywhere"],
-    words: { notKits: ["drawn-site", "small-drawings", "big-buttons", "bright-shop"], notAsked: ["hosting", "email", "audience"] },
+    words: { notKits: ["drawn-site", "small-drawings", "big-buttons", "bright-shop"], notAsked: ["style", "audience", "data", "auth"] },
   },
 ];

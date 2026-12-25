@@ -55,6 +55,14 @@ it("offers every kit by name", () => {
   for (const name of Object.keys(DESIGN_KITS)) expect(READING_SYSTEM_PROMPT).toContain(`\n- ${name}: `);
 });
 
+it("keeps the rules a real try-out showed to be missing", () => {
+  for (const rule of ["Hindi in Latin letters with English", "Guess nobody's age, gender, role or skill", "Add no fact they did not give", "[] when somebody grieves or is ill", "Name sign-in, accounts, storing or sharing only when they turned them down"]) {
+    expect(READING_SYSTEM_PROMPT).toContain(rule);
+  }
+  // It goes out before every first build: room for a rule, not for a rule per person.
+  expect(READING_SYSTEM_PROMPT.split("\nDesigns:")[0].length).toBeLessThan(4_600);
+});
+
 describe("readingSection", () => {
   it("gives all wishes in order, the feeling and the colour, and the touches last", () => {
     const section = readingSection(read(), false);

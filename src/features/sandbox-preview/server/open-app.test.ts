@@ -8,7 +8,7 @@ import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type TryStep, judgeOpenedApp, judgePoint, openApp, parseProbe, reportTriedSteps } from "./open-app";
-import { BROWSER_SOURCE, PICTURE_PAGE_SOURCE, PROVE_POINT_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
+import { BROWSER_SOURCE, LINKED_PAGES_SOURCE, PICTURE_PAGE_SOURCE, PROVE_POINT_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
 import type { Sandbox } from "./provider/types";
 
 const page = (extra: object = {}) => ({ exceptions: [], failedAssets: [], visible: true, ...extra });
@@ -61,6 +61,39 @@ describe("judgeOpenedApp", () => {
   it("notes an app that did not start or has no first page", () => {
     expect(judgeOpenedApp({ log: "Error: Cannot find module" }, false)).toMatchObject({ opened: null, failed: false });
     expect(judgeOpenedApp({ status: 404 }, false)).toMatchObject({ opened: null, failed: false });
+  });
+});
+
+describe("a crash behind an error boundary", () => {
+  const LOOP = "Error: Minified React error #185; visit https://react.dev/errors/185 for the full message";
+  const crashed = page({ errorScreen: `Something went wrong ${LOOP} Reload Go home`, logged: thrown(LOOP).exceptions });
+
+  it("fails the first page, whatever words the screen uses", () => {
+    expect(judgeOpenedApp({ status: 200, page: crashed }, false)).toEqual({
+      opened: null, failed: true, reason: "The first page crashes and shows the app's error screen.", details: LOOP,
+    });
+    const own = page({ errorScreen: "Das hat nicht geklappt", logged: thrown("TypeError: books is undefined").exceptions });
+    expect(judgeOpenedApp({ status: 200, page: own }, false)).toMatchObject({ failed: true, details: "TypeError: books is undefined" });
+    // A React crash logged behind a screen we don't know.
+    expect(judgeOpenedApp({ status: 200, page: page({ logged: thrown(LOOP).exceptions }) }, false).failed).toBe(true);
+  });
+
+  it("leaves an app alone that logs an error it dealt with, or shows an alert of its own", () => {
+    for (const fine of [{ logged: thrown("TypeError: Failed to fetch").exceptions }, { logged: thrown("Error: no such book").exceptions }, { errorScreen: "Your trial ends today" }]) {
+      expect(judgeOpenedApp({ status: 200, page: page(fine) }, false)).toEqual({ opened: "browser", failed: false });
+    }
+  });
+
+  it("names a linked page that does not work, and the ones there was no time for", () => {
+    const links = [{ path: "/shelf", page: crashed }, { path: "/finished", page: page() }, { path: "/wishes", page: page({ visible: false }) }, { path: "/late" }];
+    expect(judgeOpenedApp({ status: 200, page: page(), links }, false)).toEqual({
+      opened: "browser", failed: true, reason: "The first page opens, but a page it links to does not work.",
+      details: `/shelf: It crashes and shows the app's error screen.\n${LOOP}\n/wishes: It stays blank.\n`,
+      links: { working: 1, late: ["/late"] },
+    });
+    expect(judgeOpenedApp({ status: 200, page: page(), links }, true)).toMatchObject({ opened: "browser", failed: false, reason: expect.any(String) });
+    expect(judgeOpenedApp({ status: 200, page: page(), links: links.slice(1, 2) }, false)).toEqual({ opened: "browser", failed: false, links: { working: 1, late: [] } });
+    expect(judgeOpenedApp({ status: 200, page: page(), links: [] }, false)).toEqual({ opened: "browser", failed: false });
   });
 });
 
@@ -135,6 +168,15 @@ describe("the browser script", () => {
       ],
       failedAssets: [`${ORIGIN}/gone.js (HTTP 404)`, `${ORIGIN}/down.css (net::ERR_FAILED)`],
     });
+  });
+
+  it("reports the errors a page logs, and only those", async () => {
+    const logs = (type: string, ...args: object[]) => ["Runtime.consoleAPICalled", { type, args }] as [string, object];
+    expect(await report([
+      logs("error", { type: "object", subtype: "error", description: "Error: Minified React error #185" }),
+      logs("error", { type: "string", value: "just a note" }),
+      logs("warning", { type: "object", subtype: "error", description: "Error: a warning" }),
+    ])).toMatchObject({ logged: [{ text: "Error: Minified React error #185", url: "" }] });
   });
 
   it("caps what a page can report", async () => {
@@ -367,6 +409,42 @@ describe("the steps script", () => {
   });
 });
 
+describe("the linked pages script", () => {
+  const source = (name: string, ...globals: string[]) => new Function("require", ...globals, `${BROWSER_SOURCE}${LINKED_PAGES_SOURCE}; return ${name};`);
+  const inPage = (name: string, html: string) => {
+    const window = new Window({ url: `${ORIGIN}/` });
+    window.document.body.innerHTML = html;
+    return (source(name, "location", "document")(() => ({}), window.location, window.document) as (origin: string) => unknown)(ORIGIN);
+  };
+
+  it("takes the app's own pages, without parameters or anything that ends or deletes", () => {
+    expect(inPage("linkedPaths", `
+      <a href="/">Home</a> <a href="/shelf">Shelf</a> <a href="/shelf/">Again</a> <a href="/finished">Finished</a>
+      <a href="/shelf?sort=title">Sorted</a> <a href="/shelf#top">Top</a> <a href="https://other.example/x">Elsewhere</a> <a href="mailto:a@b.example">Mail</a>
+      <a href="/logout">Bye</a> <a href="/session/end">Sign out</a> <a href="/books/1/delete">x</a> <a href="/list.pdf">List</a> <a href="/file" download>Save</a> <a href="/api/books">Data</a>
+    `)).toEqual(["/shelf", "/finished"]);
+    expect(inPage("linkedPaths", "<h1>One page</h1>")).toEqual([]);
+  });
+
+  it("knows the starter's error screen", () => {
+    expect(inPage("errorScreen", '<div role="alert"><div><h1>Something went wrong</h1><p>items is undefined</p></div></div>')).toContain("items is undefined");
+    expect(inPage("errorScreen", '<h1>Shelf</h1><p role="alert">Saved</p>')).toBeNull();
+  });
+
+  it("opens each page and closes it again, until the time is used up", async () => {
+    const openLinkedPages = source("openLinkedPages")(() => ({})) as (browser: Client, url: string, links: object[], until: number, limits: object) => Promise<void>;
+    const links: { path: string; page?: object }[] = [{ path: "/shelf" }, { path: "/finished" }];
+    const { client, calls } = fakeBrowser([]);
+    await openLinkedPages(client, `${ORIGIN}/`, links, Date.now() + 1_000, limits);
+    expect(calls).toEqual([]);
+    expect(links).toEqual([{ path: "/shelf" }, { path: "/finished" }]);
+    await openLinkedPages(client, `${ORIGIN}/`, links, Date.now() + 10_000, limits);
+    expect(links.map(({ page: seen }) => seen)).toEqual([page(), page()]);
+    expect(calls.filter(({ method }) => method === "Page.navigate").map(({ params }) => params.url)).toEqual([`${ORIGIN}/shelf`, `${ORIGIN}/finished`]);
+    expect(calls.filter(({ method }) => method === "Target.closeTarget")).toHaveLength(2);
+  });
+});
+
 describe("the page picture script", () => {
   const picturePage = new Function("require", `${BROWSER_SOURCE}${PICTURE_PAGE_SOURCE}; return picturePage;`)(() => ({})) as
     (browser: Client, url: string, limits: object) => Promise<{ data?: string; problem?: string }>;
@@ -459,6 +537,27 @@ describe("openApp", () => {
     browser(true, "TypeError: items.map is not a function");
     expect(await open()).toEqual({
       opened: null, failed: true, reason: "The first page throws an error while it loads.", details: "TypeError: items.map is not a function",
+    });
+  });
+
+  it("fails on a linked page that crashes behind the app's error screen", { timeout: 30_000 }, async () => {
+    serves(200);
+    // The first page links to two others, and /shelf shows the error screen.
+    executable("chromium", `
+      const say = (message) => require("node:fs").writeSync(4, JSON.stringify(message) + "\\0");
+      let at = "";
+      require("node:fs").createReadStream(null, { fd: 3 }).on("data", (chunk) => {
+        for (const { id, method, params } of chunk.toString().split("\\0").filter(Boolean).map((text) => JSON.parse(text))) {
+          if (method === "Page.navigate") at = new URL(params.url).pathname;
+          const asked = (params && params.expression) || "";
+          const value = asked.includes("a[href]") ? ["/finished", "/shelf"] : asked.includes("[role=alert]") ? (at === "/shelf" ? "Something went wrong too many renders" : null) : true;
+          say({ id, result: { targetId: "t", sessionId: "s", result: { value } } });
+          if (method === "Page.navigate") say({ method: "Page.loadEventFired", params: {}, sessionId: "s" });
+        }
+      });`);
+    expect(await open()).toEqual({
+      opened: "browser", failed: true, links: { working: 1, late: [] }, reason: "The first page opens, but a page it links to does not work.",
+      details: "/shelf: It crashes and shows the app's error screen.\nSomething went wrong too many renders",
     });
   });
 
