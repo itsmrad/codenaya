@@ -5,7 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 import { api } from "../convex/_generated/api";
 import { ALICE, type App, expect, KEY, test } from "./harness";
 
-const SEALED = { kekProvider: "local", kekKeyId: "k", wrappedDek: "w", ciphertext: "c", iv: "i", authTag: "a" };
+const SEALED = { kekProvider: "local" as const, kekKeyId: "k", wrappedDek: "w", ciphertext: "c", iv: "i", authTag: "a" };
 
 /** An app somebody else published. */
 const published = (app: App, title: string, more: object = {}) =>
