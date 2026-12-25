@@ -5,7 +5,7 @@ const TILE = 40;
 /** What a visitor sees at once: a small change on a long page weighs as much as on a short one. */
 const SCREEN = 800;
 /** How far a colour may be off before a pixel differs: more than JPEG's own noise around an edge. */
-const PIXEL_TOLERANCE = 24;
+const PIXEL_TOLERANCE = 10;
 /** The part of a tile that has to differ. */
 const TILE_SHARE = 0.1;
 /** The part of the most changed screen that has to differ. A word or a date is less, a button's colour is more. */

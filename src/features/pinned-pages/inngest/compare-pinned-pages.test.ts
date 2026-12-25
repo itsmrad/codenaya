@@ -89,7 +89,6 @@ test("always ends the comparison: no page opened, no sandbox, or nobody takes th
   await compare();
   mocks.create.mockRejectedValueOnce(new Error("no room"));
   await compare();
-  mocks.mutation.mockResolvedValueOnce(false);
   expect(written()).toEqual([
     ["pinnedPages:finishComparison", "The build did not finish. Try again."],
     ["pinnedPages:finishComparison", COMPARISON_FAILED],
