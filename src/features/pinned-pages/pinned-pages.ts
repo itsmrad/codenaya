@@ -3,6 +3,7 @@
 export const MAX_PINNED_PAGES = 5;
 export const MAX_PIN_PATH_LENGTH = 200;
 export const MAX_PIN_NOTE_LENGTH = 200;
+export const COMPARISON_FAILED = "Something went wrong on our side. The next run tries again.";
 export const PICTURE_FAILED = "The picture could not be taken. Try again.";
 
 /** Off by default: each picture costs sandbox time. For the server; read per call. */

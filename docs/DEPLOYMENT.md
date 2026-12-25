@@ -127,17 +127,26 @@ paused sandboxes: nobody has confirmed that yet.
 ## Pinned pages
 
 Off by default. With `PINNED_PAGES_ENABLED=true` a user can pin up to 5 pages of a project,
-and Codenaya keeps a picture of each. The variable is read when the app is built, so set it and
-deploy again. Users pay no credits for it, so the sandbox time is yours: decide on that first.
+and Codenaya keeps a picture of each. After every run that changed files and whose build passed, a
+job compares the pages with their pictures, and the chat says which look different. The variable is
+read when the app is built, so set it and deploy again. Users pay no credits for it, so the sandbox
+time is yours: decide on that first.
 
-- **What it costs.** Each picture is one new sandbox that installs and builds the app, for at
-  most 4 minutes. One user can ask for 10 an hour per server instance, and one runs at a time.
+- **What it costs.** Each picture, and each comparison of all pages after a run, is one new
+  sandbox that installs and builds the app, for at most 4 minutes. One user gets 10 an hour, both
+  kinds together, per server instance. One of each kind runs at a time.
   Unpinning a page or deleting the project stops a running one within seconds.
 - **What the sandbox gets.** The project's files, without its environment variables. A page that
   needs them, or a sign-in, is pictured without.
+- **What counts as different.** At least 1 % of the most changed screenful, counted in tiles of 40 px.
+  A button in another colour, a moved block or a longer page is noticed. One changed word is not: it
+  can't be told from a date or a counter. A page that shows something else at each visit is always different.
+- **It never changes a run.** The job starts after the run has ended. If it fails, or a newer run,
+  a restore or a GitHub pull changed the files first, the chat says that nothing was compared.
 - **Where pictures are.** In Convex storage, shown to the project's owner only. They go with the
-  pin, the project or the account.
-- **Turning it off.** The button goes, and no more pictures are taken. Pins that exist stay stored.
+  pin, the project or the account. Only the newest differing picture of each page is kept, beside the
+  pinned one; older runs keep their words.
+- **Turning it off.** The button goes, and no more pictures are taken or compared. Pins that exist stay stored.
 
 TODO (privacy): update the subprocessor list BEFORE shipping any non-E2B adapter;
 the privacy page currently names E2B, and sandbox env secrets reach the provider.

@@ -16,7 +16,7 @@ import { getOwnedProject } from "./projects";
 /** The app's first page, on the project's dashboard card. */
 export const COVER_KEY = "cover";
 
-const pictureRow = (ctx: QueryCtx, projectId: Id<"projects">, key: string) =>
+export const pictureRow = (ctx: QueryCtx, projectId: Id<"projects">, key: string) =>
   ctx.db
     .query("projectPictures")
     .withIndex("by_projectId_and_key", (q) => q.eq("projectId", projectId).eq("key", key))
@@ -33,8 +33,12 @@ export async function currentCover(ctx: QueryCtx, projectId: Id<"projects">) {
  * next check: the picture it has now shows the version that was just undone.
  */
 export async function restoreCover(ctx: MutationCtx, projectId: Id<"projects">, cover: Doc<"checkpoints">["picture"]) {
-  if (cover) return void (await setProjectPicture(ctx, { projectId, key: COVER_KEY, ...cover }));
-  const now = await pictureRow(ctx, projectId, COVER_KEY);
+  if (cover) await setProjectPicture(ctx, { projectId, key: COVER_KEY, ...cover });
+  else await dropProjectPicture(ctx, projectId, COVER_KEY);
+}
+
+export async function dropProjectPicture(ctx: MutationCtx, projectId: Id<"projects">, key: string) {
+  const now = await pictureRow(ctx, projectId, key);
   if (!now) return;
   await ctx.db.delete("projectPictures", now._id);
   await releaseStorageIfUnreferenced(ctx, now.storageId);

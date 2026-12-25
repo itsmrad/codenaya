@@ -17,6 +17,7 @@ import { pullFromGithub } from "@/features/projects/inngest/pull-from-github";
 import { syncFolderRepo } from "@/features/projects/inngest/folder-repo";
 import { buildSandboxTemplate } from "@/features/sandbox-preview/inngest/build-sandbox-template";
 import { sweepRevokedRuntimes } from "@/features/sandbox-preview/inngest/sweep-revoked-runtimes";
+import { comparePinnedPages } from "@/features/pinned-pages/inngest/compare-pinned-pages";
 import { takePinPicture } from "@/features/pinned-pages/inngest/take-pin-picture";
 import { rewrapEnvKeys } from "@/features/integrations/inngest/rewrap-env-keys";
 
@@ -43,5 +44,6 @@ export const { GET, POST, PUT } = serve({
     startBotOnEvent,
     watchForChat,
     takePinPicture,
+    comparePinnedPages,
   ],
 });
