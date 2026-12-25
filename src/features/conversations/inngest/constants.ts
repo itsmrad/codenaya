@@ -251,7 +251,7 @@ NAVIGATION:
 - Modals must have a clear close affordance (X button in top-right) and support Escape key to dismiss
 - Back navigation must be predictable — don't reset scroll position or clear filters unexpectedly
 - Mobile nav: use Sheet (shadcn) for the hamburger drawer — bottom tabs for 5 or fewer top-level items
-- Every internal link (<Link to>, <a href="/...">, navigate()) must point to a route the app defines in its router (e.g. footer links to /privacy or /terms). If the route does not exist, create a simple page for it and add the route, or drop the link
+- Every internal link (<Link to>, <a href="/...">, navigate()) must point to a route the app defines in its router. If the route does not exist, create a simple page for it and add the route, or drop the link
 
 FORMS & VALIDATION:
 - Every input must have a visible <Label> — never use placeholder-only labels
@@ -471,7 +471,7 @@ export const NEXT_FIRST_BUILD_APP_NOTE = `
 ## First build: show the user's app early
 The Next.js App Router starter is already in place. Override the entry-points-last workflow: first set the design direction, tokens and fonts in src/app/globals.css and src/app/layout.tsx, then write a small, immediately runnable src/app/page.tsx in that style for the user's actual request. Use the requested product name, meaningful domain-specific copy, representative data and a styled main layout, never a generic loading shell or placeholder.
 Import only existing files and installed packages. Keep src/app/layout.tsx, its metadata and Toaster intact. Use next/link and next/navigation, never react-router-dom, and add "use client" to components using hooks or event handlers. Never add vite.config.ts, index.html or src/main.tsx. Improve existing user implementation in place.
-Then complete every requested feature, extracting components and wiring routes only after their files exist. Keep the app runnable between writes; this first page is an intermediate step. Retain the normal final checkBuild, fix and verification workflow.
+Then complete every requested feature. With several pages, the frame with its menu and routes goes in together with the first page; every further menu item goes in with its page, never before it. Keep the app runnable between writes; this first page is an intermediate step. Retain the normal final checkBuild, fix and verification workflow.
 `;
 
 export const START_STARTER_IN_PLACE_NOTE =
@@ -485,7 +485,7 @@ export const START_FIRST_BUILD_APP_NOTE = `
 ## First build: show the user's app early
 The TanStack Start starter is already in place. Override the entry-points-last workflow: first set the design direction, tokens and fonts in src/styles/app.css, then write a small, immediately runnable src/routes/index.tsx in that style for the user's actual request. Use the requested product name, meaningful domain-specific copy, representative data and a styled main layout, never a generic loading shell or placeholder.
 Import only existing files and installed packages. Keep src/routes/__root.tsx, its head, Toaster, errorComponent and <Scripts /> intact, and never edit src/routeTree.gen.ts. Use @tanstack/react-router, never react-router-dom. Never add index.html or src/main.tsx. Improve existing user implementation in place.
-Then complete every requested feature, adding file routes and components only after their files exist. Keep the app runnable between writes; this first page is an intermediate step. Retain the normal final checkBuild, fix and verification workflow.
+Then complete every requested feature. With several pages, the frame with its menu and routes goes in together with the first page; every further menu item goes in with its page, never before it. Keep the app runnable between writes; this first page is an intermediate step. Retain the normal final checkBuild, fix and verification workflow.
 `;
 
 /** Solo first builds only; swarm has its own foundation order and path ownership. */
@@ -494,7 +494,7 @@ export const FIRST_BUILD_APP_NOTE = `
 ## First build: show the user's app early
 For this first build of a Vite + React app, override the entry-points-last workflow: after the starter is in place, first set the design direction, tokens and fonts (src/index.css, src/main.tsx, package.json), then write a small, immediately runnable src/App.tsx in that style for the user's actual request, before building supporting types, hooks, components or pages. Use the requested product name, meaningful domain-specific copy, representative data and a styled main layout so the preview shows the user's app early, never a blank page, generic loading shell or coming-soon placeholder.
 Keep this first App self-contained: import only files that already exist and packages already available in the starter. Do not import future pages/components or packages missing from package.json. Keep the starter's main.tsx, router and error boundary intact. If App.tsx already contains user implementation, improve it in place rather than replacing working user code.
-Then fill in every requested feature and refine the design, extracting components and wiring routes only after their files exist. Keep the app runnable between writes. This early App is an intermediate step, never task completion: retain all final quality requirements and the normal final checkBuild, fix and verification workflow. If the user explicitly requested Next.js or another stack, follow that stack's entry points instead.
+Then fill in every requested feature and refine the design. With several pages, the frame with its menu and routes goes in together with the first page; every further menu item goes in with its page, never before it. Keep the app runnable between writes. This early App is an intermediate step, never task completion: retain all final quality requirements and the normal final checkBuild, fix and verification workflow. If the user explicitly requested Next.js or another stack, follow that stack's entry points instead.
 `;
 
 /** Per-starter notes: first-build (system prompt), in-place (request) and recovery for a failed seed. */
