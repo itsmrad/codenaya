@@ -279,6 +279,14 @@ export const PromptComposer = ({
                     )}
                   />
                 )}
+                {/* Here, so the row with the model's name stays as it was. */}
+                {pictures && (
+                  <ComposerAttachButton
+                    label="Attach pictures"
+                    hint="Attach pictures"
+                    className={cn(TOOL, "w-9 shrink-0 px-0 has-[>svg]:px-0")}
+                  />
+                )}
               </div>
               {tools}
               {showModelSelect && <ComposerModelSelect disabled={isSubmitting} />}
@@ -286,13 +294,6 @@ export const PromptComposer = ({
 
             {/* shrink-0: the model gives way first, so Start never leaves the box. */}
             <div data-testid="prompt-composer-actions" className="flex shrink-0 items-center gap-1.5 @max-[330px]:gap-0">
-              {pictures && (
-                <ComposerAttachButton
-                  label="Attach pictures"
-                  hint="Attach pictures"
-                  className={cn(TOOL, "w-9 px-0 has-[>svg]:px-0 @max-[330px]:w-8")}
-                />
-              )}
               {/* Signed-in composers only; not the landing page (#301). */}
               {signedIn && (
                 <EnhancePromptButton
