@@ -3,26 +3,49 @@ import type { ReactNode } from "react";
 import { Glyph } from "@/components/glyph/glyph";
 import type { GlyphName } from "@/components/glyph/glyphs";
 import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 /** A part of a settings page: a heading, a line about it, and its content. Space sets it apart, not a box. */
-export const SettingsSection = ({ title, description, children }: {
+export const SettingsSection = ({ title, description, actions, children }: {
   title: string;
   description?: ReactNode;
+  /** Buttons for the whole part, beside its heading, or below when they don't fit there. */
+  actions?: ReactNode;
   children?: ReactNode;
 }) => (
   <section className="space-y-4">
-    <div className="space-y-1">
-      <h2 className="text-lg font-semibold tracking-[-0.02em] sm:text-xl">{title}</h2>
-      {description && <p className="max-w-prose text-[15px] text-pretty text-muted-foreground">{description}</p>}
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0 flex-1 basis-64 space-y-1">
+        <h2 className="text-lg font-semibold tracking-[-0.02em] sm:text-xl">{title}</h2>
+        {description && <p className="max-w-prose text-[15px] text-pretty text-muted-foreground">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
     {children}
   </section>
 );
 
 /** Rows with a hairline between them. */
-export const SettingsRows = ({ children }: { children: ReactNode }) => (
-  <div className="divide-y divide-border border-y border-border">{children}</div>
+export const SettingsRows = ({ label, children }: {
+  /** Names a list, whose rows are each in a `SettingsListItem`. */
+  label?: string;
+  children: ReactNode;
+}) => (
+  <div role={label && "list"} aria-label={label} className="divide-y divide-border border-y border-border">{children}</div>
+);
+
+/** One thing the user has, such as a key, in a named list of rows. */
+export const SettingsListItem = ({ label, children }: { label?: string; children: ReactNode }) => (
+  <div role="listitem" aria-label={label} className="min-w-0">{children}</div>
+);
+
+/** While a page's data is on its way. */
+export const SettingsLoading = ({ children }: { children: ReactNode }) => (
+  <p role="status" className="flex items-center gap-2 py-4 text-[15px] text-muted-foreground">
+    <Spinner aria-hidden="true" className="size-4" />
+    {children}
+  </p>
 );
 
 /** A name and a line of help, with its control on the right, or below when it doesn't fit there. */

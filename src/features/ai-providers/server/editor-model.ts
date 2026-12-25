@@ -21,7 +21,7 @@ import type { Doc } from "../../../../convex/_generated/dataModel";
 
 /**
  * The model for the editor AI routes (`/api/suggestion`, `/api/quick-edit`,
- * `/api/enhance-prompt`):
+ * `/api/enhance-prompt`, `/api/blueprint`):
  * the user's default key when they set one, otherwise Codenaya's platform
  * model. Resolved per request on the server; the decrypted key never leaves it.
  *

@@ -65,3 +65,11 @@ it("announces the start steps but not the ticking seconds", async () => {
   await show("start");
   expect(announced()).toContain("Start dev server (in progress)");
 });
+
+it("goes back to the start steps when the app's picture doesn't load", async () => {
+  await act(async () =>
+    root.render(createElement(PreviewBootSteps, { projectId: "p1", phase: "install", log: "", cover: "https://files.test/gone" })));
+  expect(host.textContent).not.toContain("Start dev server");
+  await act(async () => { host.querySelector("img")!.dispatchEvent(new Event("error")); });
+  expect(host.textContent).toContain("Start dev server");
+});

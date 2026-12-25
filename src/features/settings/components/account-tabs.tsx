@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { tabsListClassName, tabsTriggerClassName } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 
 import { ACCOUNT_SETTINGS_URL } from "../nav";
 
@@ -18,7 +18,7 @@ export const AccountTabs = () => {
   const pathname = usePathname();
 
   return (
-    <nav aria-label="Account" className={tabsListClassName}>
+    <nav aria-label="Account" className="flex gap-5">
       {ACCOUNT_TABS.map(({ href, label }) => {
         const active = pathname === href;
         return (
@@ -26,8 +26,11 @@ export const AccountTabs = () => {
             key={href}
             href={href}
             aria-current={active ? "page" : undefined}
-            data-state={active ? "active" : "inactive"}
-            className={tabsTriggerClassName}
+            // As the dashboard's tabs: words, the current one in ink.
+            className={cn(
+              "flex items-center rounded-lg text-base font-semibold tracking-[-0.02em] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11 sm:text-xl",
+              active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
           >
             {label}
           </Link>

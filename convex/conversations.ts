@@ -44,6 +44,15 @@ const MAX_CONVERSATIONS_REMOVED = MAX_CONVERSATIONS_LISTED;
 
 const MAX_TITLE_LENGTH = 100;
 
+/** A chat's name as it is stored. */
+export const chatTitle = (text: string) => {
+  const title = text.trim();
+  if (!title || title.length > MAX_TITLE_LENGTH) {
+    throw appError("INVALID_ARGUMENT", `A chat's name needs 1 to ${MAX_TITLE_LENGTH} characters.`);
+  }
+  return title;
+};
+
 /** Results of one message search, and the messages it reads for them: a bot's are read and left out. */
 const MAX_SEARCH_HITS = 20;
 const MAX_SEARCH_READ = 60;
@@ -115,11 +124,7 @@ export const rename = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     await requireOwnChat(ctx, args.id);
-    const title = args.title.trim();
-    if (!title || title.length > MAX_TITLE_LENGTH) {
-      throw appError("INVALID_ARGUMENT", `A chat's name needs 1 to ${MAX_TITLE_LENGTH} characters.`);
-    }
-    await ctx.db.patch("conversations", args.id, { title });
+    await ctx.db.patch("conversations", args.id, { title: chatTitle(args.title) });
     return null;
   },
 });

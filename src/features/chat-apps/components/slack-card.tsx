@@ -15,11 +15,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { useProjects } from "@/features/projects/hooks/use-projects";
+import { SettingsLoading, SettingsRow, SettingsRows, SettingsSection } from "@/features/settings/components/settings-section";
 import { copyToClipboard } from "@/lib/clipboard";
 import { convexErrorMessage } from "@/lib/convex-error";
 
@@ -31,21 +30,16 @@ import { DAILY_LIMITS } from "../limits";
 export const SlackCard = () => {
   const link = useSlackLink();
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Slack</CardTitle>
-        <CardDescription>
+    <SettingsSection
+      title="Slack"
+      description={(
+        <>
           Type <code>/codenaya</code> and a request in Slack. The work starts in your project, and the answer comes back to you there.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        {link === undefined ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner className="size-4" /> Loading Slack...
-          </p>
-        ) : link ? <Connected link={link} /> : <ConnectWithCode />}
-      </CardContent>
-    </Card>
+        </>
+      )}
+    >
+      {link === undefined ? <SettingsLoading>Loading Slack...</SettingsLoading> : link ? <Connected link={link} /> : <ConnectWithCode />}
+    </SettingsSection>
   );
 };
 
@@ -121,43 +115,50 @@ const Connected = ({ link }: { link: NonNullable<ReturnType<typeof useSlackLink>
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="min-w-0 text-sm break-words">
-          Connected as <span className="font-medium">{link.slackUserName || "a Slack user"}</span>
-          {link.teamName && <> in <span className="font-medium">{link.teamName}</span></>}
-        </p>
-        <Button type="button" variant="outline" size="sm" onClick={() => setConfirmOpen(true)}>Disconnect</Button>
-      </div>
-      <Field>
-        <FieldLabel htmlFor="slack-project">Project</FieldLabel>
-        <Select
-          value={projectId ?? ""}
-          disabled={projects === undefined}
-          onValueChange={(value) => value && save({ projectId: value as Id<"projects"> })}
+      <SettingsRows>
+        <SettingsRow
+          label={(
+            <span className="font-normal break-words">
+              Connected as <span className="font-medium">{link.slackUserName || "a Slack user"}</span>
+              {link.teamName && <> in <span className="font-medium">{link.teamName}</span></>}
+            </span>
+          )}
         >
-          <SelectTrigger id="slack-project" className="w-full sm:w-80">
-            <SelectValue placeholder="Choose a project" />
-          </SelectTrigger>
-          <SelectContent position="popper" className="max-h-80">
-            {projects?.map(({ _id, name }) => <SelectItem key={_id} value={_id}>{name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <FieldDescription>
-          {projects && !projectId ? "Nothing starts from Slack until you choose one." : "Each request opens a new chat there."}
-        </FieldDescription>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="slack-limit">Requests per day</FieldLabel>
-        <Select value={String(link.dailyLimit)} onValueChange={(value) => value && save({ dailyLimit: Number(value) })}>
-          <SelectTrigger id="slack-limit" className="w-full sm:w-80">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper">
-            {DAILY_LIMITS.map((limit) => <SelectItem key={limit} value={String(limit)}>{limit}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <FieldDescription>Each request is a run on your default model, and costs what it costs in the chat.</FieldDescription>
-      </Field>
+          <Button type="button" variant="outline" size="sm" onClick={() => setConfirmOpen(true)}>Disconnect</Button>
+        </SettingsRow>
+        <SettingsRow
+          label="Project"
+          htmlFor="slack-project"
+          help={projects && !projectId ? "Nothing starts from Slack until you choose one." : "Each request opens a new chat there."}
+        >
+          <Select
+            value={projectId ?? ""}
+            disabled={projects === undefined}
+            onValueChange={(value) => value && save({ projectId: value as Id<"projects"> })}
+          >
+            <SelectTrigger id="slack-project" className="w-56 max-w-full">
+              <SelectValue placeholder="Choose a project" />
+            </SelectTrigger>
+            <SelectContent position="popper" className="max-h-80">
+              {projects?.map(({ _id, name }) => <SelectItem key={_id} value={_id}>{name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+        <SettingsRow
+          label="Requests per day"
+          htmlFor="slack-limit"
+          help="Each request is a run on your default model, and costs what it costs in the chat."
+        >
+          <Select value={String(link.dailyLimit)} onValueChange={(value) => value && save({ dailyLimit: Number(value) })}>
+            <SelectTrigger id="slack-limit" className="w-24">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {DAILY_LIMITS.map((limit) => <SelectItem key={limit} value={String(limit)}>{limit}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+      </SettingsRows>
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

@@ -1454,9 +1454,9 @@ export const processMessage = inngest.createFunction(
 
     // Changes that did not end on a verified build are not a working build.
     const noteBefore = unverifiedBuildNote(result.state.results);
-    const { verified, note: buildNote } = repair
+    const { verified, note: buildNote, leftOut } = repair
       ? repairOutcome(repair, noteBefore)
-      : { verified: !noteBefore, note: noteBefore };
+      : { verified: !noteBefore, note: noteBefore, leftOut: undefined };
 
     // The first run that wrote files and verified its build ends a seeded
     // project's first build (#338). Before the message completes, so the
@@ -1507,7 +1507,7 @@ export const processMessage = inngest.createFunction(
       return await convex.mutation(api.system.updateMessageContent, {
         internalKey,
         messageId,
-        content: buildNote && !stuck && !noAnswer ? `${reply}\n\n${buildNote}` : reply,
+        content: buildNote && !stuck && !noAnswer ? [reply, leftOut, buildNote].filter(Boolean).join("\n\n") : reply,
         // A bot's failures switch it off, so only a build that really failed is one, or a model that gave no answer.
         ...(stuck ? { stuck } : !noAnswer && (verified || creditStopped || (policy && buildNote !== BUILD_FAILED_NOTE)) ? {} : { outcome: "error" as const }),
         ...(suggestions.length ? { suggestions } : {}),

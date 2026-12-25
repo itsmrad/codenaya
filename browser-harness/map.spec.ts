@@ -99,6 +99,50 @@ test("a large app keeps its large folders closed", async ({ app }) => {
   await app.look("map-large-open");
 });
 
+/** Far above the goal of 1 s on a normal computer: CI's are slow, and four tests run at once. */
+const SLOWEST_MS = 10_000;
+
+test("a project of 150 files is drawn in time", async ({ app }) => {
+  const { page } = app;
+  const code = "export const row = (id: string) => ({ id, label: `Row ${id}` });\n".repeat(30);
+  const areas = ["orders", "menu", "account", "team", "reports", "shared"];
+  const files: Record<string, string> = {
+    "src/main.tsx": 'import App from "./App";',
+    "src/App.tsx": Array.from({ length: 24 }, (_, i) => `import Page${i} from "./pages/Page${i}";`).join("\n"),
+  };
+  for (let i = 0; i < 24; i++) files[`src/pages/Page${i}.tsx`] = `${areas.map((area) => `import "../components/${area}/Part${i % 16}";`).join("\n")}\n${code}`;
+  for (const area of areas) for (let i = 0; i < 16; i++) files[`src/components/${area}/Part${i}.tsx`] = `import "@/lib/tool${i}";\nimport "@/lib/tool${i + 1}";\n${code}`;
+  for (let i = 0; i < 28; i++) files[`src/lib/tool${i}.ts`] = code;
+  expect(Object.keys(files)).toHaveLength(150);
+  await seed(app, files);
+  await app.open();
+
+  // Timed in the page, so the test's own steps do not count. The files come from the harness's database.
+  const opened = await page.evaluate(async () => {
+    const start = performance.now();
+    const until = async (done: () => boolean) => {
+      while (!done()) await new Promise(requestAnimationFrame);
+      // Drawn: the frame after it is there.
+      await new Promise(requestAnimationFrame);
+      return Math.round(performance.now() - start);
+    };
+    [...document.querySelectorAll<HTMLElement>("[role=tab]")].find(({ textContent }) => textContent?.trim() === "Map")!.click();
+    const boxes = await until(() => document.querySelector("section[aria-label=Pages] li") !== null);
+    return { boxes, lines: await until(() => document.querySelector("svg > g > g > circle") !== null) };
+  });
+  await app.look("map-150");
+  const allOpen = await page.evaluate(async () => {
+    const start = performance.now();
+    for (const folder of document.querySelectorAll<HTMLElement>("section li button[title][aria-expanded=false]:not([aria-label])")) folder.click();
+    while (document.querySelectorAll("section li button[title]:not([aria-expanded], [aria-label])").length < 150) await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return Math.round(performance.now() - start);
+  });
+  await app.shot("map-150-open");
+  console.log(`Map of 150 files: boxes ${opened.boxes} ms, lines ${opened.lines} ms, every folder opened ${allOpen} ms (${test.info().project.name})`);
+  expect(Math.max(opened.lines, allOpen)).toBeLessThan(SLOWEST_MS);
+});
+
 test("the map of a project without code", async ({ app }) => {
   await app.open();
   await app.page.getByRole("tab", { name: "Map" }).click();
@@ -140,8 +184,8 @@ test("the files of an element picked in the preview", async ({ app }) => {
     await expect(preview.getByText("button", { exact: true })).toBeVisible({ timeout: 500 });
   }).toPass();
   await send.click();
-  // A phone goes on to the chat, with the element in the message.
-  if (app.phone) await page.getByRole("tab", { name: "Preview" }).click();
+  // A phone or tablet goes on to the chat, with the element in the message.
+  if (app.chatIsTab) await page.getByRole("tab", { name: "Preview" }).click();
   await expect(line).toContainText(/Made in.button\.tsx.*used in.OrderForm\.tsx/);
   expect(await send.boundingBox()).toEqual(before);
   await app.look("element-origin");
@@ -154,7 +198,7 @@ test("the files of an element picked in the preview", async ({ app }) => {
   await expect(page.getByRole("tab", { name: "Code", exact: true })).toHaveAttribute("aria-selected", "true");
 
   // Without the element in the message there is nothing to explain.
-  if (app.phone) await page.getByRole("tab", { name: "Chat" }).click();
+  if (app.chatIsTab) await page.getByRole("tab", { name: "Chat" }).click();
   await page.getByRole("button", { name: /^Remove <button>/ }).click();
   await page.getByRole("tab", { name: "Preview" }).click();
   await expect(line).toHaveCount(0);

@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   results: {} as Record<string, unknown>,
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
-vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useQuery: (query: Parameters<typeof getFunctionName>[0]) => mocks.results[getFunctionName(query)], useMutation: () => async () => undefined }));
+vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useQuery: (query: Parameters<typeof getFunctionName>[0]) => mocks.results[getFunctionName(query)], useQueries: () => ({}), useMutation: () => async () => undefined }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/projects/p", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/features/sandbox-preview/hooks/use-sandbox", () => ({
   useSandbox: ({ enabled }: { enabled: boolean }) => {

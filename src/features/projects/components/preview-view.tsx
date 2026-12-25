@@ -119,7 +119,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { showPinnedPages } from "@/features/pinned-pages/pinned-pages";
 
-import { useProject, useRecordFirstPreviewShown } from "../hooks/use-projects";
+import { useProject, useProjectCover, useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
 import { useRestartOnSetup } from "../hooks/use-restart-on-setup";
 import { isPreviewOnScreen, markPreviewOpened } from "../utils/first-run";
@@ -235,6 +235,7 @@ export const PreviewView = ({
     () => untouchedTemplate(files && !files.some((file) => file.storageId) ? buildFlatFileList(files) : []),
     [files],
   );
+  const lastPicture = useProjectCover(projectId);
   const sandboxOnly = needsSandbox(framework);
   const activeEngine = sandboxOnly ? "sandbox" : requestedEngine;
   // Opened from a project that used the in-browser engine, without a page load in
@@ -715,44 +716,63 @@ export const PreviewView = ({
       ? startFailure({ error, phase: activeEngine === "sandbox" ? bootPhase : null, log: terminalOutput })
       : null;
   const content = (
-    <PreviewContent
-      projectId={projectId}
-      onPreviewLoad={handlePreviewLoad}
-      iframeRef={iframeRef}
-      errorBanner={errorBanner}
-      error={error}
-      ended={ended ? (sandbox.endedByTime ? "time" : "other") : null}
-      isLoading={isLoading}
-      template={template}
-      bootPhase={bootPhase}
-      bootHistory={sandbox.bootHistory}
-      terminalOutput={terminalOutput}
-      activeEngine={activeEngine}
-      previewUrl={previewUrl}
-      refreshKey={refreshKey}
-      device={device}
-      zoom={zoom}
-      restart={restart}
-      errorKind={errorKind}
-      onOpenSetup={() => setSetupOpen(true)}
-      onUseWebContainer={() => switchEngine("webcontainer")}
-      canUseWebContainer={!sandboxOnly && !refused}
-      agentWorking={Boolean(activeRun)}
-      building={cover}
-      stillBuilding={stillBuilding}
-      failure={failure}
-      notes={notesOpen && previewUrl && !cover ? (
-        <PreviewNotes
-          key={previewKey}
-          frameRef={iframeRef}
+    <div className="flex size-full flex-col">
+      <div className="min-h-0 flex-1">
+        <PreviewContent
+          projectId={projectId}
+          onPreviewLoad={handlePreviewLoad}
+          iframeRef={iframeRef}
+          errorBanner={errorBanner}
+          error={error}
+          ended={ended ? (sandbox.endedByTime ? "time" : "other") : null}
+          isLoading={isLoading}
+          template={template}
+          lastPicture={lastPicture}
+          bootPhase={bootPhase}
+          bootHistory={sandbox.bootHistory}
+          terminalOutput={terminalOutput}
+          activeEngine={activeEngine}
           previewUrl={previewUrl}
-          onClose={(added) => {
-            setNotesOpen(false);
-            if (added > 0) onElementPicked();
-          }}
+          refreshKey={refreshKey}
+          device={device}
+          zoom={zoom}
+          restart={restart}
+          errorKind={errorKind}
+          onOpenSetup={() => setSetupOpen(true)}
+          onUseWebContainer={() => switchEngine("webcontainer")}
+          canUseWebContainer={!sandboxOnly && !refused}
+          agentWorking={Boolean(activeRun) && !stillBuilding}
+          building={cover}
+          failure={failure}
+          notes={notesOpen && previewUrl && !cover ? (
+            <PreviewNotes
+              key={previewKey}
+              frameRef={iframeRef}
+              previewUrl={previewUrl}
+              onClose={(added) => {
+                setNotesOpen(false);
+                if (added > 0) onElementPicked();
+              }}
+            />
+          ) : null}
         />
-      ) : null}
-    />
+      </div>
+      {/* Below the app, not over it: nothing is hidden, and the app stays where it is when the bar goes. */}
+      {stillBuilding && (
+        <div
+          role="status"
+          aria-label="Still building"
+          className="flex h-8 shrink-0 items-center gap-2 border-t border-brand/30 bg-card px-3 text-xs motion-safe:animate-in fade-in-0 duration-200"
+        >
+          <CodenayaLogo size={14} blinking={true} decorative />
+          <span className="shrink-0 font-medium text-foreground">Still building</span>
+          <span aria-hidden="true" className="text-muted-foreground">·</span>
+          <Shimmer as="span" className="min-w-0 truncate">
+            {stillBuilding}
+          </Shimmer>
+        </div>
+      )}
+    </div>
   );
 
   // Ticks the dashboard's "Open the preview" step.
@@ -1081,6 +1101,7 @@ const PreviewContent = ({
   ended,
   isLoading,
   template,
+  lastPicture,
   bootPhase,
   bootHistory,
   terminalOutput,
@@ -1096,7 +1117,6 @@ const PreviewContent = ({
   canUseWebContainer,
   agentWorking,
   building,
-  stillBuilding,
   failure,
   notes,
 }: {
@@ -1111,6 +1131,8 @@ const PreviewContent = ({
   isLoading: boolean;
   /** The starter template this project still is, file for file. */
   template: string | undefined;
+  /** The picture the agent's last check took of the app. */
+  lastPicture: string | undefined;
   bootPhase: BootPhase | null;
   bootHistory: BootHistory;
   terminalOutput: string;
@@ -1128,8 +1150,6 @@ const PreviewContent = ({
   agentWorking?: boolean;
   /** The first-build or fixing placeholder, shown over the engine. */
   building: ReactNode;
-  /** The first build's current step, while the agent writes into a running preview. */
-  stillBuilding: string | null;
   /** `error` in plain words; null when its own title already says what to do. */
   failure: ReturnType<typeof startFailure> | null;
   /** Laid over the running app while the user adds notes to it. */
@@ -1139,23 +1159,8 @@ const PreviewContent = ({
     {/* Laid over the engine so a pre-warmed preview loads underneath it. */}
     {building && <div className="absolute inset-0 z-10">{building}</div>}
 
-    {stillBuilding && (
-      <div
-        role="status"
-        aria-label="Still building"
-        className="pointer-events-none absolute inset-x-0 top-0 z-40 flex h-8 items-center gap-2 border-b border-brand/30 bg-card/95 px-3 text-xs backdrop-blur-md motion-safe:animate-in fade-in-0 slide-in-from-top-1 duration-200"
-      >
-        <CodenayaLogo size={14} blinking={true} decorative />
-        <span className="shrink-0 font-medium text-foreground">Still building</span>
-        <span aria-hidden="true" className="text-muted-foreground">·</span>
-        <Shimmer as="span" className="min-w-0 truncate">
-          {stillBuilding}
-        </Shimmer>
-      </div>
-    )}
-
     {/* Hidden under the first build: PreviewBuilding and the bar already say the same. */}
-    {agentWorking && !building && !stillBuilding && (
+    {agentWorking && !building && (
       <div role="status" className="pointer-events-none absolute top-3 right-3 z-40 flex items-center gap-2 px-2.5 py-1.5 rounded-full bg-card/95 backdrop-blur-md border border-brand/30 shadow-lg text-xs font-medium text-foreground motion-safe:animate-in fade-in-0 duration-200">
         <span className="relative flex size-2">
           <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-brand opacity-75" />
@@ -1236,6 +1241,7 @@ const PreviewContent = ({
         log={terminalOutput}
         firstStepLabel={activeEngine === "webcontainer" ? "Start WebContainer" : undefined}
         template={template}
+        cover={lastPicture}
       />
     )}
 

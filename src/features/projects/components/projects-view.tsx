@@ -170,7 +170,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       initialMode={handoff.draft?.mode}
       initialFramework={handoff.draft?.framework}
       initialDesignKit={handoff.draft?.designKit}
-      onSubmit={(prompt, mode, framework, designKit) => {
+      onSubmit={(prompt, mode, framework, designKit, planFirst) => {
         dropLinkedPrompt();
         // An unedited template prompt still creates from its template.
         const templateId = handoff.draft?.prompt === prompt ? handoff.draft?.templateId : undefined;
@@ -180,10 +180,10 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
           if (hadPending) {
             savePendingPrompt(prompt, draft.mode, framework, designKit);
             return await resumePendingPrompt((pending) =>
-              createProject(pending.prompt, undefined, true, pending.mode, pending.framework, pending.designKit),
+              createProject(pending.prompt, undefined, true, pending.mode, pending.framework, pending.designKit, planFirst),
             ) === true;
           }
-          return createProject(prompt, templateId, false, mode, framework, designKit);
+          return createProject(prompt, templateId, false, mode, framework, designKit, planFirst);
         }, () => hadPending ? peekPendingPromptDraft() : draft);
       }}
       isSubmitting={isSubmitting}

@@ -10,6 +10,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
+import { SettingsRows } from "@/features/settings/components/settings-section";
 
 import { useUserConnections } from "../hooks/use-integrations";
 import { getProvider } from "../catalog";
@@ -86,7 +87,7 @@ export const IntegrationsDialogBody = ({
             )}
             <section aria-label="Account connections" className="space-y-2">
               <h3 className="text-xs font-medium text-muted-foreground">Your connections</h3>
-              {connections.map((connection) => <ConnectionCard key={connection._id} connection={connection} />)}
+              <SettingsRows>{connections.map((connection) => <ConnectionCard key={connection._id} connection={connection} />)}</SettingsRows>
             </section>
           </CollapsibleContent>
         </Collapsible>
@@ -112,7 +113,7 @@ export const IntegrationsDialogBody = ({
             </p>
           ) : managing ? (
             <>
-              {selectedConnections.map((connection) => <ConnectionCard key={connection._id} connection={connection} />)}
+              <SettingsRows>{selectedConnections.map((connection) => <ConnectionCard key={connection._id} connection={connection} />)}</SettingsRows>
               <Button type="button" variant="outline" size="sm" onClick={() => setAddingConnection(true)}>Add another connection</Button>
             </>
           ) : (

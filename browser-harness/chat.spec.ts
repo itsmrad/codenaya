@@ -183,8 +183,28 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
     const last = (await page.locator("[data-message-id]").last().boundingBox())!;
     const button = (await page.getByRole("button", { name: "Find in this chat" }).boundingBox())!;
     return button.y - last.y - last.height;
-  }, "the floating buttons are under the chat's end").toBeGreaterThan(0);
+  }, "the round buttons are under the chat's end").toBeGreaterThan(0);
   await app.look("chat-end");
+  const model = page.getByRole("combobox", { name: "Agent model" });
+  const name = model.getByText("GPT-5.6 Luna");
+  // The text as shown, so a name that is not rendered at all would be missing.
+  await expect(model).toHaveText("GPT-5.6 Luna", { useInnerText: true });
+  if (app.phone) {
+    expect((await name.boundingBox())!.width, "the name is for screen readers only").toBeLessThanOrEqual(1);
+    await expect(model.locator("[aria-hidden]").first()).toBeVisible();
+  } else {
+    expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth), "the model's name is whole").toBeLessThanOrEqual(0);
+  }
+  // A tall screen has to go back by more than one to leave the end.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Previous request" }).click();
+    await expect(page.getByRole("button", { name: "Scroll to bottom" })).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  expect(await page.getByRole("log").evaluate((log) => {
+    const text = log.firstElementChild!.getBoundingClientRect().bottom;
+    return Math.min(...[...log.querySelectorAll("button")].filter((button) => !button.closest("[data-message-id]")).map((button) => button.getBoundingClientRect().top)) - text;
+  }), "no round button covers the messages").toBeGreaterThanOrEqual(0);
+  await app.look("chat-middle");
   await app.box.click();
   // Playwright's Safari says it is on a Mac.
   await page.keyboard.press(browserName === "webkit" ? "Meta+f" : "Control+f");
@@ -192,7 +212,7 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   const field = page.getByRole("textbox", { name: "Find in this chat" });
   await expect(field).toHaveValue("bread");
   await expect(app.box).toHaveValue("");
-  await expect(page.getByText(/ of 20$/)).toBeVisible();
+  await expect(page.getByText(/^\d+ of 20$/)).toBeVisible();
   await page.keyboard.press("Enter");
   await app.look("find");
   await page.keyboard.press("Escape");
@@ -359,6 +379,41 @@ test("version history and a restore", async ({ app }) => {
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName), "focus after Restore closes").not.toBe("BODY");
+});
+
+test("version history with pictures", async ({ app }) => {
+  const { page } = app;
+  await app.message("user", "Change the footer");
+  const ownerId = (await app.t.run((ctx) => ctx.db.get(app.projectId)))!.ownerId;
+  for (const [label, isNew] of [["Add the opening hours of every day to the footer", true], ["Add a map", false], ["Add a price list", true]] as const) {
+    if (isNew) {
+      await app.t.run(async (ctx) => {
+        const old = await ctx.db.query("projectPictures").first();
+        if (old) await ctx.db.delete(old._id);
+        const storageId = await ctx.storage.store(new Blob([label], { type: "image/jpeg" }));
+        await ctx.db.insert("projectPictures", { projectId: app.projectId, ownerId, key: "cover", storageId, takenAt: Date.now() });
+      });
+    }
+    const messageId = await app.message("assistant", "Done.");
+    await app.t.mutation(api.system.createProjectCheckpoint, { internalKey: KEY, projectId: app.projectId, messageId, label });
+  }
+  await app.open();
+  await app.press("Version history");
+  const history = page.getByRole("dialog", { name: "Version history" });
+  const slider = history.getByRole("slider", { name: "Version" });
+  await expect(slider).toHaveAttribute("aria-valuetext", /^Now\. No new picture since /);
+  await slider.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", /Before: Add a price list\. Picture from /);
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", /Before: Add a map\. No new picture since /);
+  await expect(history.getByRole("button", { name: "Add a map" })).toHaveAttribute("aria-pressed", "true");
+  await expect(history.getByRole("img")).toHaveJSProperty("complete", true);
+  await app.look("history-pictures");
+  await history.getByRole("button", { name: "Add the opening hours of every day to the footer" }).click();
+  await expect(slider).toHaveValue("0");
+  await history.getByRole("button", { name: "Restore" }).last().click();
+  await expect(page.getByRole("alertdialog")).toContainText("Restore to before this run?");
 });
 
 test("a bot pipeline that waits", async ({ app }) => {

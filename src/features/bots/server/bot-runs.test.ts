@@ -973,7 +973,11 @@ describe("starting a bot on an event", () => {
     await work();
     expect(await runs()).toHaveLength(1);
     let last = 0;
-    for (let calls = 0; calls < 60; calls += 1) last = (await call(hook.hookId, "x", { authorization: "Bearer guess" })).status;
+    for (let calls = 0; calls < 61; calls += 1) last = (await call(hook.hookId, "x", { authorization: "Bearer guess" })).status;
+    expect(last).toBe(429);
+    // Those have a limit of their own, so the sender's next event still comes in.
+    expect((await call(hook.hookId, "Build fixed", bearer(hook))).status).toBe(202);
+    for (let calls = 0; calls < 60; calls += 1) last = (await call(hook.hookId, "Build fixed", bearer(hook))).status;
     expect(last).toBe(429);
   });
 

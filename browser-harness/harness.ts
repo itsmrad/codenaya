@@ -102,6 +102,15 @@ export class App {
     return this.alice.mutation(makeFunctionReference<"mutation">("files:createFile"), { projectId: this.projectId, name, content });
   }
 
+  /** An uploaded picture. convex-test keeps no content type, which the real storage does. */
+  picture(content: string) {
+    return this.t.run(async (ctx) => {
+      const id = await ctx.storage.store(new Blob([content]));
+      await ctx.db.patch(id as unknown as Id<"projects">, { contentType: "image/png" } as never);
+      return id;
+    });
+  }
+
   skill(name: string, description: string) {
     return this.alice.mutation(makeFunctionReference<"mutation">("skills:create"), { projectId: this.projectId, name, description, body: "Do it." });
   }
@@ -109,7 +118,7 @@ export class App {
   /** Opens the project and waits for its chat. */
   async open() {
     await this.page.goto(`/projects/${this.projectId}`);
-    if (this.phone) await this.page.getByRole("tab", { name: "Chat" }).click();
+    if (this.chatIsTab) await this.page.getByRole("tab", { name: "Chat" }).click();
     await expect(this.box).toBeVisible({ timeout: 30_000 });
   }
 
@@ -124,6 +133,11 @@ export class App {
 
   get phone() {
     return this.page.viewportSize()!.width < 768;
+  }
+
+  /** Phones and tablets show the chat in place of the app, not beside it. */
+  get chatIsTab() {
+    return this.page.viewportSize()!.width < 1024;
   }
 
   /** A control of the chat's or the project's top bar, which a phone keeps in the project menu. */
