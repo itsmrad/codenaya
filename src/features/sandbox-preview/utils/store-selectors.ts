@@ -36,19 +36,19 @@ const NEW_VALUE = new RegExp(`^(?:${[
   String.raw`.*\.(?:filter|map|flatMap|slice|concat|toSorted|toReversed|toSpliced)\(\)`,
   String.raw`(?:Object\.(?:keys|values|entries|fromEntries)|Array\.from)\(\)`,
   String.raw`new (?:Set|Map|Array|Date)\(\)`,
-].join("|")})$`, "s");
+].join("|")})$`);
 
 /** Whether an expression can come to a list or object made on the spot. */
 const makesNew = (text: string, from: number): boolean => {
   const start = from + text.slice(from, from + 200).search(/\S/);
-  const skeleton = skeletonAt(text, start)?.trim();
+  const skeleton = skeletonAt(text, start)?.trim().replace(/\s+/g, " ");
   if (!skeleton) return false;
   // `(…)` around all of it, as an object literal needs.
-  if (/^\(\)(?:\s+as\s.*)?$/s.test(skeleton)) return makesNew(text, start + 1);
+  if (/^\(\)(?: as .*)?$/.test(skeleton)) return makesNew(text, start + 1);
   // `a ?? b`, `a || b` and `c ? a : b` come to one of their parts; what stands before `?` or `&&` is only asked.
   const parts = skeleton.split(/(\?\?|\|\||&&|\?(?!\.)|:)/);
   return parts.some((part, index) =>
-    index % 2 === 0 && !/^(?:\?|&&)$/.test(parts[index + 1] ?? "") && NEW_VALUE.test(part.trim().replace(/\s+as\s.*$/s, "")));
+    index % 2 === 0 && !/^(?:\?|&&)$/.test(parts[index + 1] ?? "") && NEW_VALUE.test(part.trim().replace(/ as .*$/, "")));
 };
 
 /** A zustand older than 5 remembers what a selector gave; from 5 on, a new value each time renders without end. */

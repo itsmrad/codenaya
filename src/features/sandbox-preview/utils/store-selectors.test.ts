@@ -14,7 +14,7 @@ export const useShelf = create<Shelf>()(persist((set) => ({ books: {}, add: (boo
 const found = (content: string, ...more: { path: string; content: string }[]) => unstableSelectors([STORE, { path: "src/page.tsx", content }, ...more]);
 
 describe("unstableSelectors", () => {
-  it("passes the starter", () => expect(unstableSelectors(VITE_REACT_STARTER)).toEqual([]));
+  it("passes the starter", () => expect(unstableSelectors([...VITE_REACT_STARTER])).toEqual([]));
 
   it("says where it is and what to write instead", () => {
     const [line, ...others] = found("\n\nconst books = useShelf((state) => state.books[list] ?? []);");
