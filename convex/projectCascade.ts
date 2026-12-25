@@ -301,6 +301,12 @@ export async function deleteProjectBatch(
     .withIndex("by_project_status", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "messages", messages)) return false;
 
+  const sketches = await ctx.db
+    .query("sketches")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "sketches", sketches)) return false;
+
   // After the messages, whose runs read their goal.
   const goals = await ctx.db
     .query("chatGoals")

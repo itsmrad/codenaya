@@ -13,6 +13,25 @@ export const todoValidator = v.object({
   status: v.union(v.literal("pending"), v.literal("in_progress"), v.literal("done")),
 });
 
+/** A new app's sketch (#347), as `sketchSchema` in features/genesis leaves it: short plain text and checked colours. */
+export const sketchContentValidator = v.object({
+  name: v.string(),
+  layout: v.union(v.literal("site"), v.literal("dashboard"), v.literal("list"), v.literal("shop")),
+  font: v.union(v.literal("sans"), v.literal("serif"), v.literal("rounded"), v.literal("mono")),
+  background: v.string(),
+  surface: v.string(),
+  text: v.string(),
+  accent: v.string(),
+  menu: v.array(v.string()),
+  headline: v.string(),
+  intro: v.string(),
+  action: v.string(),
+  sections: v.array(v.object({
+    title: v.string(),
+    items: v.array(v.object({ title: v.string(), text: v.string() })),
+  })),
+});
+
 /** One thing a run has to prove (#348). Bounded: see proof-points.ts. */
 export const proofPointValidator = v.object({
   text: v.string(),
@@ -1898,6 +1917,23 @@ export default defineSchema({
     periodStartsAt: v.number(),
     spentUsd: v.number(),
   }).index("by_userId_modelId", ["userId", "modelId"]),
+
+  /**
+   * The sketch of a new app (#347), at most one per project. The row is made before the model
+   * is asked, so it counts toward the owner's limit; the rest comes with the answer.
+   * The platform pays: what it cost is here, and never in `creditLedger`.
+   */
+  sketches: defineTable({
+    ownerId: v.string(),
+    projectId: v.id("projects"),
+    content: v.optional(sketchContentValidator),
+    modelId: v.optional(v.string()),
+    inputTokens: v.optional(v.number()),
+    outputTokens: v.optional(v.number()),
+    costUsd: v.optional(v.number()),
+  })
+    .index("by_projectId", ["projectId"])
+    .index("by_ownerId", ["ownerId"]),
 
   /** The user's default model. No `defaultKeyId` means the Codenaya platform key. */
   userAiPreferences: defineTable({
