@@ -77,7 +77,9 @@ const visit = async (browser: Browser) => {
   const at = (key: keyof Seen) => page.waitForFunction((name) => (window as unknown as { __perf: Seen }).__perf[name], key, { timeout: 90_000 });
   try {
     await at("ready");
-    if (SCENE === "click-code") {
+    if (SCENE.startsWith("click-code")) {
+      // The newer version fetches the editor once the page has been quiet for a while.
+      if (SCENE === "click-code-later") await page.waitForTimeout(PROFILE === "phone" ? 15_000 : 8_000);
       await page.getByRole("tab", { name: "Code", exact: true }).click();
       await at("editor");
     }
@@ -88,11 +90,12 @@ const visit = async (browser: Browser) => {
   const result = await page.evaluate(() => {
     const { ready, editor, clicked, blocked, lcp } = (window as unknown as { __perf: Seen }).__perf;
     const until = performance.getEntriesByType("resource").filter((entry) => (entry as PerformanceResourceTiming).responseEnd <= ready) as PerformanceResourceTiming[];
+    const css = until.filter(({ name }) => new URL(name).pathname.endsWith(".css"));
     const js = until.filter(({ name }) => new URL(name).pathname.endsWith(".js"));
     return {
       ready, blocked, lcp, fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
       click: editor && clicked ? editor - clicked : null,
-      requests: until.length, jsFiles: js.length, jsKiB: js.reduce((sum, { encodedBodySize }) => sum + encodedBodySize, 0) / 1024,
+      requests: until.length, jsFiles: js.length, cssFiles: css.length, cssKiB: css.reduce((sum, { encodedBodySize }) => sum + encodedBodySize, 0) / 1024, jsKiB: js.reduce((sum, { encodedBodySize }) => sum + encodedBodySize, 0) / 1024,
     };
   });
   if (ROUND === "1") {

@@ -62,9 +62,9 @@ jobs:
     strategy:
       fail-fast: false
       # Leaves room for the other pull requests' checks.
-      max-parallel: 9
+      max-parallel: 10
       matrix:
-        what: [landing, pricing, docs, showcase, sign-in, dashboard, project, code, click-code]
+        what: [landing, pricing, docs, showcase, sign-in, dashboard, project, code, click-code, click-code-later]
         form: [phone, laptop]
         include:
           - kind: page
@@ -72,6 +72,7 @@ jobs:
           - { what: project, kind: app }
           - { what: code, kind: app }
           - { what: click-code, kind: app }
+          - { what: click-code-later, kind: app }
     steps:
       - uses: actions/checkout@v5
         with: { path: tools }

@@ -27,8 +27,9 @@ const lab = [
 ];
 const app = [
   ["Ready to use, s", (r) => r.ready / 1000, 2], ["Click on Code to editor, s", (r) => r.click === null ? null : r.click / 1000, 2],
-  ["First paint, s", (r) => r.fcp / 1000, 2], ["Largest paint so far, s", (r) => r.lcp / 1000, 2], ["Blocking time, ms", (r) => r.blocked, 0],
+  ["First paint, s", (r) => r.fcp / 1000, 2], ["Largest paint so far, s", (r) => (r.lcp ? r.lcp / 1000 : null), 2], ["Blocking time, ms", (r) => r.blocked, 0],
   ["Requests until ready", (r) => r.requests, 0], ["JavaScript until ready, KiB", (r) => r.jsKiB, 0],
+  ["CSS until ready, KiB", (r) => r.cssKiB ?? null, 0], ["CSS files until ready", (r) => r.cssFiles ?? null, 0],
 ];
 console.log("| Page | What | Old, median (range) | New, median (range) | Difference | Verdict | Visits |\n|---|---|---:|---:|---:|---|---|");
 for (const dir of readdirSync(root).sort()) {
