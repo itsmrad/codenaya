@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { api } from "../convex/_generated/api";
 import { ALICE, type App, expect, KEY, test } from "./harness";
@@ -23,6 +23,16 @@ const closeWithEsc = async (page: Page, role: "dialog" | "alertdialog", name: st
   await page.keyboard.press("Escape");
   await expect(page.getByRole(role)).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName), `focus after ${name} closes`).not.toBe("BODY");
+};
+
+/** Moves the mouse there in steps, and holds the button for a moment. */
+const clickSlowly = async (target: Locator) => {
+  const { x, y, width, height } = (await target.boundingBox())!;
+  const { mouse } = target.page();
+  await mouse.move(x + width / 2, y + height / 2, { steps: 15 });
+  await mouse.down();
+  await target.page().waitForTimeout(90);
+  await mouse.up();
 };
 
 test("the dashboard on the first visit", async ({ app }) => {
@@ -142,9 +152,11 @@ test("publish to the showcase, with the upload from the keyboard", async ({ app 
   await page.keyboard.press("Space");
   await (await chooser).setFiles(path.join(__dirname, "../public/og.png"));
   await expect(dialog.getByText("Uploaded")).toBeVisible();
-  // With the keyboard: a mouse as fast as a test sometimes left the list open.
-  await dialog.getByLabel("Category").press("Enter");
-  await page.getByRole("option", { name: "Blog" }).press("Enter");
+  // At a person's pace: the list can still move under a click as fast as a test's.
+  await clickSlowly(dialog.getByLabel("Category"));
+  await page.waitForTimeout(300);
+  await clickSlowly(page.getByRole("option", { name: "Blog" }));
+  await expect(page.getByRole("listbox")).toHaveCount(0);
   await expect(dialog.getByLabel("Category")).toHaveText("Blog");
   await dialog.getByRole("button", { name: "react", exact: true }).click();
   await app.look("publish-filled");
