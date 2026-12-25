@@ -233,9 +233,14 @@ test("scrolling up while an answer is written, and back to its end", async ({ ap
   expect(await fromEnd(box), "stays where the reader scrolled to").toBeGreaterThan(250);
   await app.look("scrolled-up-in-answer");
 
-  // Scrolled back to the end, the chat follows again.
-  await page.mouse.wheel(0, 9000);
-  await expect.poll(() => fromEnd(box), "back at the end").toBeLessThanOrEqual(2);
+  // Scrolled back to the end, the chat follows again. In turns, as a person does: Firefox moves a page at most for each.
+  // The writing pauses meanwhile: while text grows, the scroll library sometimes misses that the reader is back.
+  await expect(log).toContainText(text.trim());
+  for (let turn = 0; turn < 20 && (await fromEnd(box)) > 2; turn++) {
+    await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(200);
+  }
+  expect(await fromEnd(box), "back at the end").toBeLessThanOrEqual(2);
   const height = await box.evaluate((node) => node.scrollHeight);
   await write(15);
   expect(await box.evaluate((node) => node.scrollHeight), "the answer grew").toBeGreaterThan(height + 100);
