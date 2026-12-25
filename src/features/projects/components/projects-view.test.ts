@@ -123,7 +123,7 @@ describe("landing prompt resume effect", () => {
     harness.render();
     const props = composer(ProjectsView({}));
     expect(props).toMatchObject({ initialPrompt: "A portfolio site", initialMode: mode === "build" ? undefined : mode, initialFramework: "next", initialDesignKit: "arcade" });
-    expect(harness.create).toHaveBeenCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "arcade", undefined);
+    expect(harness.create).toHaveBeenCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "arcade");
     harness.create.mockResolvedValueOnce(true);
     expect(await props!.onSubmit("A portfolio site", mode, "next", "bright-shop")).toBe(true);
     expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "bright-shop", undefined);
@@ -188,7 +188,7 @@ describe("landing prompt resume effect", () => {
     action.onClick();
     await vi.waitFor(() => expect(peekPendingPrompt()).toBeNull());
     expect(harness.create).toHaveBeenCalledTimes(2);
-    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, "plan", undefined, undefined, undefined);
+    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, "plan", undefined, undefined);
     render()();
     expect(harness.create).toHaveBeenCalledTimes(2);
   });
@@ -197,7 +197,7 @@ describe("landing prompt resume effect", () => {
     savePendingPrompt("A blog", undefined, "next");
     harness.create.mockResolvedValue(true);
     render()();
-    await vi.waitFor(() => expect(harness.create).toHaveBeenCalledWith("A blog", undefined, true, undefined, "next", undefined, undefined));
+    await vi.waitFor(() => expect(harness.create).toHaveBeenCalledWith("A blog", undefined, true, undefined, "next", undefined));
   });
 
   it("renders the dashboard at once when no handoff is pending", () => {
