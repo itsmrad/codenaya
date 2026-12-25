@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: perf-compare
+  group: perf-compare-${{ github.sha }}
   cancel-in-progress: true
 
 env:
@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       # Leaves room for the other pull requests' checks.
-      max-parallel: 10
+      max-parallel: 6
       matrix:
         what: [landing, pricing, docs, showcase, sign-in, dashboard, project, code, click-code, click-code-later]
         form: [phone, laptop]
