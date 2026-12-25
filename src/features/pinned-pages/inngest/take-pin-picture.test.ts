@@ -81,8 +81,8 @@ test("releases the upload when nobody takes it", async () => {
 });
 
 test.each([
-  [`${BUILD_CHECK_UNFINISHED} (timeout: SECRET)`, "The build did not finish. Try again."],
-  ["Error: Build failed. SECRET", "The app doesn't build right now. Fix that, then try again."],
+  [`${BUILD_CHECK_UNFINISHED} (timeout: SECRET)`, "The build did not finish."],
+  ["Error: Build failed. SECRET", "The app doesn't build right now."],
   [`${APP_NOT_OPENING}. SECRET`, "The app builds, but its first page could not be opened in a browser."],
   [BUILD_VERIFIED, "The app builds, but its first page could not be opened in a browser."],
   [BUILD_NOT_CHECKED, "This kind of project can't be opened for a picture."],

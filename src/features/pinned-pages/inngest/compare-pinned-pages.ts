@@ -1,3 +1,4 @@
+import type { FunctionArgs } from "convex/server";
 import ky from "ky";
 import { NonRetriableError } from "inngest";
 
@@ -18,21 +19,23 @@ import { UPLOAD_MS, takePictures } from "../server/take-pictures";
 const giveUp = (internalKey: string, messageId: Id<"messages">, note?: string) =>
   convex.mutation(api.pinnedPages.finishComparison, { internalKey, messageId, note, pages: [] });
 
+type ComparedPage = FunctionArgs<typeof api.pinnedPages.finishComparison>["pages"][number];
+
 /** The page now against its picture. A page that no longer opens is not "changed": we can't tell why. */
 const comparePage = async (
   internalKey: string,
   { pinId, pictureId: pinnedId, pictureUrl }: { pinId: Id<"pinnedPages">; pictureId: Id<"_storage">; pictureUrl: string | null },
   outcome: PageOutcome | undefined,
-) => {
-  const unknown = (note: string) => ({ pinId, pinnedId, result: "unknown" as const, note });
+): Promise<ComparedPage> => {
+  const unknown = (note: string): ComparedPage => ({ pinId, pinnedId, result: "unknown", note });
   if (!outcome) return unknown(COMPARISON_FAILED);
   if ("note" in outcome) return unknown(outcome.note);
   try {
     if (!pictureUrl) return unknown("Its picture could not be read.");
     const pinned = new Uint8Array(await ky.get(pictureUrl, { timeout: UPLOAD_MS }).arrayBuffer());
-    if (!(await looksDifferent(pinned, outcome.picture))) return { pinId, pinnedId, result: "same" as const };
+    if (!(await looksDifferent(pinned, outcome.picture))) return { pinId, pinnedId, result: "same" };
     const pictureId = await uploadBlob(internalKey, Buffer.from(outcome.picture), UPLOAD_MS, "image/jpeg");
-    return { pinId, pinnedId, result: "changed" as const, pictureId };
+    return { pinId, pinnedId, result: "changed", pictureId };
   } catch (error) {
     console.error("[pinned-pages] could not compare a page", errorLabel(error));
     return unknown(COMPARISON_FAILED);
@@ -59,7 +62,7 @@ const compare = async (internalKey: string, messageId: Id<"messages">) => {
   }
 
   // One after the other: each holds two decoded pictures.
-  const pages: Awaited<ReturnType<typeof comparePage>>[] = [];
+  const pages: ComparedPage[] = [];
   for (const [index, pin] of now.pins.entries()) pages.push(await comparePage(internalKey, pin, outcome[index]));
   let saved = false;
   try {
@@ -68,7 +71,7 @@ const compare = async (internalKey: string, messageId: Id<"messages">) => {
     // The daily cleanup takes them when this fails.
     if (!saved) {
       for (const page of pages) {
-        if ("pictureId" in page) await convex.mutation(api.system.releaseUpload, { internalKey, storageId: page.pictureId }).catch(() => {});
+        if (page.pictureId) await convex.mutation(api.system.releaseUpload, { internalKey, storageId: page.pictureId }).catch(() => {});
       }
     }
   }

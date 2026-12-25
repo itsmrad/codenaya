@@ -14,12 +14,12 @@ export const UPLOAD_MS = 10_000;
 
 /** Why the app never got as far as the page, from the check's result. */
 const noPageNote = (result: string) => {
-  if (result.startsWith(BUILD_CHECK_UNFINISHED)) return "The build did not finish. Try again.";
+  if (result.startsWith(BUILD_CHECK_UNFINISHED)) return "The build did not finish.";
   if (result.startsWith(BUILD_VERIFIED) || result.startsWith(APP_NOT_OPENING)) {
     return "The app builds, but its first page could not be opened in a browser.";
   }
   return toolResultError({ data: result })
-    ? "The app doesn't build right now. Fix that, then try again."
+    ? "The app doesn't build right now."
     : "This kind of project can't be opened for a picture.";
 };
 
