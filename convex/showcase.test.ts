@@ -833,7 +833,8 @@ describe("weekly showcase", () => {
     expect((await t.query(api.showcase.list, { sortBy: "week", now, techStack: ["react"], paginationOpts: page(10) })).page).toEqual([]);
     const creators = await t.query(api.showcase.getTopCreators, { now, limit: 100 });
     expect(creators.map((creator) => creator.score)).toEqual([2, 1]);
-    expect(Object.keys(creators[0]).sort()).toEqual(["avatarUrl", "name", "score"]);
+    expect(Object.keys(creators[0]).sort()).toEqual(["avatarUrl", "handle", "name", "score"]);
+    expect(creators.map((creator) => creator.handle)).toEqual([null, null]); // Nobody chose one.
   });
 
   test("returns an empty weekly page and creators for legacy entries with no events", async () => {
