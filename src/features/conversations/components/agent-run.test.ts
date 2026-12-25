@@ -9,7 +9,7 @@ import { ProofPointList } from "./proof-point-list";
 import { RunTodoList } from "./run-todo-list";
 
 // The run diff loads from Convex; the header under test doesn't need it.
-vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
+vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined, useRestoreInfo: () => undefined }));
 // So does the text a live run writes.
 const liveText = vi.hoisted((): { current: { text: string } | null } => ({ current: null }));
 vi.mock("../hooks/use-conversations", async (original) => ({
