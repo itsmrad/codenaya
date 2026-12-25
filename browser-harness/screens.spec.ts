@@ -21,6 +21,12 @@ test("pages that are not there, and pages that fail", async ({ app }) => {
   const { page, t, projectId } = app;
   await page.goto("/nothing-here");
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible({ timeout: 30_000 });
+  // The button knows the theme only once the page's own code runs.
+  await expect(page.getByRole("button", { name: test.info().project.name.endsWith("dark") ? "Switch to light theme" : "Switch to dark theme" })).toBeVisible();
+  if (app.phone) {
+    const home = (await page.getByRole("link", { name: "Back to home" }).boundingBox())!;
+    expect(home.x + home.width, "ends before the sun").toBeLessThan(342);
+  }
   await app.look("not-found");
   await page.goto("/broken");
   await expect(page.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeVisible();
@@ -38,8 +44,8 @@ test("pages that are not there, and pages that fail", async ({ app }) => {
 test("a first app that can't be created, and a template that opens on its preview", async ({ app }) => {
   const { page, t, projectId } = app;
   await page.goto("/");
-  const checklist = page.getByRole("button", { name: /^Get started/ });
-  if (await checklist.isVisible()) await checklist.click();
+  // A phone shows the list as one line until it is pressed.
+  if (app.phone) await page.getByRole("button", { name: /^Get started/ }).click({ timeout: 30_000 });
   await expect(page.getByRole("heading", { name: "Get started" })).toBeVisible({ timeout: 30_000 });
   await app.look("get-started");
   app.routes["/api/projects/create-with-prompt"] = () => Response.json({}, { status: 504 });

@@ -32,3 +32,23 @@
   min-height: calc(100svh - 3.5rem - 1px);
 }
 
+/* No second line under the button or the box, so the same room above and below. */
+.not-found-in-app .auth-ask,
+.auth-ask:has(.not-found-invite) {
+  padding-bottom: 28px;
+}
+
+@media (max-width: 555px) {
+  /* The words and links end before the sun, which at night is a moon as light as they are. */
+  .not-found-in-app .auth-words p,
+  .auth-words p:has(+ .not-found-links),
+  .auth-words .not-found-links {
+    padding-right: 38px;
+  }
+  .auth-words .not-found-links {
+    gap: 10px 16px;
+  }
+  .auth-words .not-found-links a {
+    font-size: 16px;
+  }
+}
