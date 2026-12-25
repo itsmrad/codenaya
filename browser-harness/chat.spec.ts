@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { api } from "../convex/_generated/api";
+import type { Locator } from "@playwright/test";
+
+import { api, internal } from "../convex/_generated/api";
 import { contextText } from "../src/features/conversations/attached-documents";
 import { ALICE, expect, KEY, test } from "./harness";
 
@@ -35,7 +37,7 @@ test("a chat with answers, a chart, a quote and an attached file", async ({ app 
 });
 
 test("a wide code block and table scroll with the keyboard", async ({ app, browserName }) => {
-  await app.message("user", "How do I start it?");
+  await app.message("user", `How do I start it? ${"averylongword".repeat(20)}`);
   await app.message("assistant", `Run this:\n\n\`\`\`sh\nnpm run dev\n\`\`\`\n\nThen this:\n\n\`\`\`sh\nnpm run seed -- ${"--with-a-long-option ".repeat(12)}\n\`\`\`\n\n| ${"Column | ".repeat(24)}\n|${" --- |".repeat(24)}\n| ${"value | ".repeat(24)}`);
   await app.open();
   const code = app.page.getByRole("group", { name: "Code, scrolls sideways" });
@@ -60,6 +62,14 @@ test("a wide code block and table scroll with the keyboard", async ({ app, brows
     }).toPass({ timeout: 10_000 });
     await app.look(`wide-${name}`);
   }
+  // Only the blocks scroll sideways, not the chat around them, and it cuts nothing off earlier than its own edge.
+  const box = app.page.getByRole("log").locator("> div").first();
+  expect(await box.evaluate((node) => node.scrollWidth - node.clientWidth), "wider than the chat").toBe(0);
+  expect(await box.evaluate((node) => node.clientWidth - node.firstElementChild!.clientWidth), "from edge to edge").toBe(0);
+  await app.page.getByText("How do I start it?").hover();
+  await app.page.mouse.wheel(300, 0);
+  await app.page.waitForTimeout(300);
+  expect(await box.evaluate((node) => node.scrollLeft), "the chat stays in place").toBe(0);
 });
 
 test("the question card takes an answer", async ({ app }) => {
@@ -170,6 +180,71 @@ test("a chat at its end follows a new message after its box got taller", async (
   await app.refresh();
   await expect(last).toContainText("The newest.");
   await expect.poll(under, "follows to the new end").toBeLessThan(0);
+});
+
+/** How far the chat is from its end. */
+const fromEnd = (box: Locator) => box.evaluate((node) => Math.round(node.scrollHeight - node.clientHeight - node.scrollTop));
+
+test("scrolling up while the chat glides to a new message", async ({ app }) => {
+  const { page } = app;
+  for (let i = 0; i < 12; i++) await app.message("assistant", `Answer ${i}. ${"More words about it. ".repeat(20)}`);
+  await app.open();
+  const log = page.getByRole("log");
+  const box = log.locator("> div").first();
+  await expect(log.locator("[data-message-id]")).toHaveCount(12);
+  await expect.poll(() => fromEnd(box), "opens at its end").toBeLessThanOrEqual(2);
+  await log.hover();
+  await app.message("assistant", `The newest. ${"More words about it. ".repeat(60)}`);
+  await app.refresh();
+  await expect(log.locator("[data-message-id]").last()).toContainText("The newest.");
+  await page.mouse.wheel(0, -300);
+  // Longer than the glide takes.
+  await page.waitForTimeout(1500);
+  expect(await fromEnd(box), "stays where the reader scrolled to").toBeGreaterThan(200);
+});
+
+test("scrolling up while an answer is written, and back to its end", async ({ app }) => {
+  const { page, t } = app;
+  for (let i = 0; i < 12; i++) await app.message("assistant", `Answer ${i}. ${"More words about it. ".repeat(20)}`);
+  const messageId = await app.message("assistant", "", { status: "processing", runModel: MODEL });
+  await app.open();
+  const log = page.getByRole("log");
+  const box = log.locator("> div").first();
+  await expect(log.locator("[data-message-id]")).toHaveCount(13);
+  await expect.poll(() => fromEnd(box), "opens at its end").toBeLessThanOrEqual(2);
+  await log.hover();
+  let text = "";
+  /** Each write comes before the one before it is all shown, so the text grows without a pause. */
+  const write = async (writes: number) => {
+    for (let i = 0; i < writes; i++) {
+      text += "The agent writes a few more words here. ".repeat(4);
+      await t.mutation(internal.liveText.write, { messageId, turn: 0, attempt: 0, start: 0, text });
+      await app.refresh();
+      await page.waitForTimeout(100);
+    }
+  };
+  await write(15);
+  await expect(log).toContainText("The agent writes a few more words here.");
+  await page.mouse.wheel(0, -300);
+  await write(5);
+  const top = await box.evaluate((node) => node.scrollTop);
+  await write(15);
+  expect(await box.evaluate((node) => node.scrollTop), "stays while the answer goes on").toBe(top);
+  expect(await fromEnd(box), "stays where the reader scrolled to").toBeGreaterThan(250);
+  await app.look("scrolled-up-in-answer");
+
+  // Scrolled back to the end, the chat follows again. In turns, as a person does: Firefox moves a page at most for each.
+  // The writing pauses meanwhile: while text grows, the scroll library sometimes misses that the reader is back.
+  await expect(log).toContainText(text.trim());
+  for (let turn = 0; turn < 20 && (await fromEnd(box)) > 2; turn++) {
+    await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(200);
+  }
+  expect(await fromEnd(box), "back at the end").toBeLessThanOrEqual(2);
+  const height = await box.evaluate((node) => node.scrollHeight);
+  await write(15);
+  expect(await box.evaluate((node) => node.scrollHeight), "the answer grew").toBeGreaterThan(height + 100);
+  await expect.poll(() => fromEnd(box), "follows again").toBeLessThanOrEqual(2);
 });
 
 test("find in the chat, typed right after the shortcut", async ({ app, browserName }) => {
