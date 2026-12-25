@@ -23,6 +23,7 @@ import {
 } from "./constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { designKitNote, designKitSection, isDesignKit, pickDesignKit } from "../design-kits";
+import { parseStyle, worldNamed, worldsFor, type Style } from "../design-kits/style";
 import { createSearchFilesTool } from './tools/search-files';
 import { createReadFilesTool } from './tools/read-files';
 import { createListFilesTool } from './tools/list-files';
@@ -50,7 +51,7 @@ import { TODO_PROMPT, createUpdateTodosTool } from './tools/update-todos';
 import { TODO_TOOL } from '../run-todos';
 import { MAX_PROOF_REQUEST, PROOF_AGENT_NAME, PROOF_SYSTEM_PROMPT, parseProofPoints, proofPointsPromptSection } from './lib/proof-points';
 import { proofNote } from '../proof-points';
-import { MAX_READING_REQUEST, READING_AGENT_NAME, READING_SYSTEM_PROMPT, parseReading, readingSection, type Reading } from '../reading';
+import { MAX_READING_REQUEST, READING_AGENT_NAME, STARTING_WORLDS, PICKED_WORLD_LINE, parseReading, readingPrompt, readingSection, type Reading } from '../reading';
 import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
@@ -594,6 +595,7 @@ export const processMessage = inngest.createFunction(
     let projectNotes: Doc<'projects'>['notes'];
     let projectTheme: ProjectTheme | undefined;
     let chosenKit: string | undefined;
+    let pickedWorld: { name: string; seed: string } | undefined;
 
     try {
       // Fetched unconditionally: checkBuild needs the owner whether or not this
@@ -607,6 +609,7 @@ export const processMessage = inngest.createFunction(
       projectNotes = project?.notes;
       projectTheme = project?.theme;
       chosenKit = project?.designKit;
+      pickedWorld = project?.styleWorld;
 
       let entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
         internalKey,
@@ -870,7 +873,9 @@ export const processMessage = inngest.createFunction(
         const files = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
         if (files.length > 0 && starterFramework(files) === null) return null;
         if (isDesignKit(chosenKit)) return chosenKit;
-        return pickDesignKit([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message].join("\n"), projectId);
+        return pickDesignKit([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message].join("\n"), projectId)
+          // Words that name a look no kit has do not undo a style picked on a card.
+          ?? (pickedWorld ? worldNamed(pickedWorld.name, "", pickedWorld.seed)?.kit ?? null : null);
       } catch (error) {
         console.error("[process-message] design kit failed", error);
         return null;
@@ -891,13 +896,26 @@ export const processMessage = inngest.createFunction(
       if (answer?.type !== "text") return "";
       return typeof answer.content === "string" ? answer.content : answer.content.map(({ text }) => text).join("");
     };
-    // What the person means (feeling, wishes, colour), read once an app is to be started: nothing is built yet, or only the starter.
+    const reads = !policy && !planMode && (starter !== null || pickedKit !== null);
+    const composes = pickedKit !== null && !isDesignKit(chosenKit);
+    // The name of a picked style is no wish: a colour word in it is not theirs. Cut, because all this runs again on every replay.
+    const ownWords = (text: string) => text.slice(0, MAX_READING_REQUEST).replace(PICKED_WORLD_LINE, "");
+    const words = ownWords([...new Set([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message])].join("\n\n"));
+    const lookRequest = ownWords(firstRequest);
+    // Kept for every replay: other projects of the owner may start meanwhile.
+    const recentStyles = (composes && await step.run("recent-styles", () =>
+      convex.query(api.system.getRecentStyles, { internalKey, projectId }).catch((error) => {
+        console.error("[process-message] recent styles failed", error);
+        return null;
+      }))) || [];
+    const picked = composes && pickedWorld ? worldNamed(pickedWorld.name, words, pickedWorld.seed) : null;
+    const worlds = picked ? [picked] : !reads ? [] : worldsFor(words, projectId, recentStyles.flatMap((used) => Object.values(used)), STARTING_WORLDS);
+    // What the person means (feeling, wishes, look), read once an app is to be started: nothing is built yet, or only the starter.
     const readPerson = async (): Promise<Reading | null> => {
       try {
-        const words = [...new Set([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message])].join("\n\n");
-        const read = parseReading(await askSmallModel(READING_AGENT_NAME, READING_SYSTEM_PROMPT, words.slice(0, MAX_READING_REQUEST), "record-reading-usage"));
+        const read = parseReading(await askSmallModel(READING_AGENT_NAME, readingPrompt(worlds), words, "record-reading-usage"), worlds);
         // A saved theme already holds the colours they picked.
-        return read && projectTheme ? { ...read, colours: null } : read;
+        return read && projectTheme ? { ...read, coloursAsked: false } : read;
       } catch (error) {
         if (error instanceof AccessUnconfirmedError) throw error;
         // The run can do without it. A refusal meets the coding agent too, which reports it.
@@ -905,12 +923,23 @@ export const processMessage = inngest.createFunction(
         return null;
       }
     };
-    const reading = !policy && !planMode && (starter !== null || pickedKit !== null) ? await readPerson() : null;
-    // The user's own pick, else the reading's, also when it says that none fits. The words decide only without a reading.
-    const designKit = kitAllowed && reading && !isDesignKit(chosenKit) ? reading.kit : pickedKit;
-    // Without a reading the colours are undefined, and the kit looks for them in the words; null means none is wished for.
+    const reading = reads ? await readPerson() : null;
+    // The colours they asked for: null means none, undefined that nobody read the request, so the kit looks for them in the words.
+    const askedColours = reading ? (reading.coloursAsked && reading.style?.colours) || null : undefined;
+    // A style picked on a card is the only starting point, so it stays as shown but for what their own words change.
+    const style: Style | null = composes ? reading?.style ?? parseStyle({}, worlds) : null;
+    // The user's own pick of a kit, else the style made for them.
+    const look = composes ? style : pickedKit;
+    const designKit = style?.kit ?? pickedKit;
+    if (style) {
+      // Only a name of ours is kept, nothing a model or the user wrote.
+      const world = worlds.find(({ name }) => name === style.name)?.name;
+      await step.run("save-style-used", () =>
+        convex.mutation(api.system.saveStyleUsed, { internalKey, projectId, style: { kit: style.kit, fonts: style.fonts, ...(world ? { world } : {}) } })
+          .catch((error) => { console.error("[process-message] saving the style failed", error); }));
+    }
     // The Expo rules ride only on Expo runs, and reach swarm workers this way too.
-    const guidance = (app === "expo" ? EXPO_NOTE : "") + projectGuidance + designKitSection(designKit, projectId, firstRequest, reading?.colours) + readingSection(reading, designKit !== null);
+    const guidance = (app === "expo" ? EXPO_NOTE : "") + projectGuidance + designKitSection(look, projectId, lookRequest, askedColours) + readingSection(reading, designKit !== null);
 
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
@@ -981,7 +1010,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId, firstRequest, reading?.colours)].filter(Boolean).join("\n\n");
+    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(look, projectId, lookRequest, askedColours)].filter(Boolean).join("\n\n");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message

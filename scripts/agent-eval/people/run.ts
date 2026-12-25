@@ -14,9 +14,10 @@ import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { chromium, type Browser } from "playwright";
 
-import { designKitNote, designKitSection, pickDesignKit } from "../../../src/features/conversations/design-kits";
+import { designKitNote, designKitSection } from "../../../src/features/conversations/design-kits";
+import { parseStyle, worldsFor } from "../../../src/features/conversations/design-kits/style";
 import { CODING_AGENT_SYSTEM_PROMPT, STARTER_NOTES, envVarsPromptSection } from "../../../src/features/conversations/inngest/constants";
-import { MAX_READING_REQUEST, READING_SYSTEM_PROMPT, parseReading, readingSection } from "../../../src/features/conversations/reading";
+import { MAX_READING_REQUEST, STARTING_WORLDS, parseReading, readingPrompt, readingSection } from "../../../src/features/conversations/reading";
 import { TODO_PROMPT } from "../../../src/features/conversations/inngest/tools/update-todos";
 import { VITE_REACT_STARTER } from "../../../src/features/conversations/inngest/vite-starter";
 import { PEOPLE, type Person } from "./people";
@@ -114,9 +115,12 @@ if (built) {
   console.log(JSON.stringify(await pictures(existsSync(join(folder, "then.md")) ? "then-" : ""), null, 2));
 } else {
   const { first, followUps: [followUp] } = person;
-  const read = claude("reading", READING_SYSTEM_PROMPT, first.slice(0, MAX_READING_REQUEST), ["--tools", ""]);
-  const reading = parseReading(read.answer);
-  const kit = reading ? reading.kit : pickDesignKit(first, person.id);
+  const worlds = worldsFor(first, person.id, [], STARTING_WORLDS);
+  const read = claude("reading", readingPrompt(worlds), first.slice(0, MAX_READING_REQUEST), ["--tools", ""]);
+  const reading = parseReading(read.answer, worlds);
+  const style = reading?.style ?? parseStyle({}, worlds);
+  const asked = reading ? (reading.coloursAsked && reading.style?.colours) || null : undefined;
+  const kit = style?.kit ?? null;
   writeFileSync(join(folder, "request.txt"), first);
   writeFileSync(join(folder, "kit.txt"), kit ?? "");
   const here = import.meta.dirname;
@@ -125,7 +129,7 @@ if (built) {
 
   const system = [
     CODING_AGENT_SYSTEM_PROMPT,
-    designKitSection(kit, person.id, first, reading?.colours),
+    designKitSection(style, person.id, first, asked),
     readingSection(reading, kit !== null),
     envVarsPromptSection([], true),
     projectTree(),
@@ -133,11 +137,11 @@ if (built) {
     TODO_PROMPT,
     TOOLS,
   ].join("");
-  const request = [first, STARTER_NOTES.vite.inPlace, designKitNote(kit, person.id, first, reading?.colours)].filter(Boolean).join("\n\n");
+  const request = [first, STARTER_NOTES.vite.inPlace, designKitNote(style, person.id, first, asked)].filter(Boolean).join("\n\n");
   console.log(`${person.id}: kit ${kit}, ${system.length + request.length} characters, ${model}`);
   const build = claude("build", system, request, BUILDER);
   writeFileSync(join(folder, "answer.md"), build.answer || "No answer: the run was cut off.");
-  const facts: Record<string, unknown> = { model, reading, kit, build: { ...build, answer: undefined, ...(await pictures("")) } };
+  const facts: Record<string, unknown> = { model, reading, style, kit, build: { ...build, answer: undefined, ...(await pictures("")) } };
 
   // The app exists now: no reading, no kit and no first-build note, and the talk so far goes along.
   cpSync(join(app, "src"), join(folder, "src-before-follow-up"), { recursive: true });

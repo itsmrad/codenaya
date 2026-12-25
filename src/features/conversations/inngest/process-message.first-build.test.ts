@@ -20,6 +20,7 @@ vi.mock("@/lib/convex-client", async () => {
 });
 
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
+import { worldsFor } from "../design-kits/style";
 import { BUILD_NOT_BUILT_NOTE, BUILD_UNVERIFIED_NOTE } from "./build-check-gate";
 import { FIRST_BUILD_APP_NOTE, NEXT_FIRST_BUILD_APP_NOTE, NEXT_STARTER_IN_PLACE_NOTE, NEXT_STARTER_RECOVERY_NOTE, START_FIRST_BUILD_APP_NOTE, START_STARTER_IN_PLACE_NOTE, START_STARTER_RECOVERY_NOTE, STARTER_IN_PLACE_NOTE } from "./constants";
 import { NEXT_APP_STARTER } from "./next-starter";
@@ -221,12 +222,14 @@ describe("processMessage first build (#338)", () => {
     ]);
   });
 
+  const styled = `<design_kit name=\\"${worldsFor("professional clinic app", "p1")[0].kit}`;
+
   it("gives a new app one design kit, the same to a swarm's workers, and an app of its own none", async () => {
     projectFiles = VITE_REACT_STARTER.map(({ path }) => ({ _id: `id:${path}`, name: path, type: "file" }));
     const kits = async (request: string, options?: Parameters<typeof drive>[3]) =>
       codingRequest((await drive(MODEL, [{ data: text("Built it.") }], request, options)).inferenceBodies).system.match(/<design_kit name=\\"[\w-]+/g);
-    expect(await kits("professional clinic app")).toEqual(['<design_kit name=\\"warm-dashboard']);
-    expect(await kits("professional clinic app", { mode: "swarm" })).toEqual(['<design_kit name=\\"warm-dashboard']);
+    expect(await kits("professional clinic app")).toEqual([styled]);
+    expect(await kits("professional clinic app", { mode: "swarm" })).toEqual([styled]);
     expect(await kits("professional clinic app", { mode: "plan" })).toBeNull();
     expect(await kits("minimalist clinic app")).toBeNull();
 
@@ -246,7 +249,7 @@ describe("processMessage first build (#338)", () => {
     expect(await kits("arcade")).toEqual(['<design_kit name=\\"arcade']);
     expect(await kits("arcade", { mode: "swarm" })).toEqual(['<design_kit name=\\"arcade']);
     expect(await kits("arcade", { mode: "plan" })).toBeNull();
-    expect(await kits("no-such-kit")).toEqual(['<design_kit name=\\"warm-dashboard']);
+    expect(await kits("no-such-kit")).toEqual([styled]);
     expect(await kits("arcade", undefined, { theme: { primary: "#112233", accent: "#445566", font: "Inter", radius: "md", mode: "light" } })).toBeNull();
 
     projectFiles = [...projectFiles, { _id: "page", name: "clinic.tsx", type: "file" }];
