@@ -245,7 +245,7 @@ test("publish to the showcase, with the upload from the keyboard", async ({ app 
   await page.route("**/api/storage/upload**", async (route) => {
     const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
-    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["x"], { type: "image/png" })));
+    const storageId = await app.picture("x");
     return route.fulfill({ headers, json: { storageId } });
   });
   await app.open();
