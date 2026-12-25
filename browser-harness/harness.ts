@@ -60,8 +60,10 @@ export class App {
     });
     // WebKit reports a link looked up ahead as an error when the test leaves the page before the answer.
     const leftBehind = /^\/localhost:3123\/\S*[?&]_rsc=\S+ due to access control checks\.$/;
+    // The browser tells of a size change one frame later, which breaks nothing on the page.
+    const toldLater = "ResizeObserver loop completed with undelivered notifications.";
     page.on("pageerror", ({ message }) => {
-      if (!(this.name.startsWith("webkit-") && leftBehind.test(message))) this.errors.push(`uncaught: ${message}`);
+      if (message !== toldLater && !(this.name.startsWith("webkit-") && leftBehind.test(message))) this.errors.push(`uncaught: ${message}`);
     });
     await page.exposeFunction("__convex", async (kind: "query" | "mutation" | "action", name: string, args: Record<string, Value>) => {
       try {
