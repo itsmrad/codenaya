@@ -8,12 +8,12 @@ import type { STARTER_TEMPLATES } from "./templates";
  * the pictures and the fingerprints are new.
  */
 export const TEMPLATE_FINGERPRINTS: Record<(typeof STARTER_TEMPLATES)[number]["id"], string> = {
-  "landing-page": "12kdizp",
-  "saas-dashboard": "15x7dkb",
-  portfolio: "11xjaqz",
-  blog: "qrxkbi",
-  "ecommerce-storefront": "ocnsq",
-  "admin-crud": "1hjtv6m",
+  "landing-page": "lt0spj",
+  "saas-dashboard": "5gfzzt",
+  portfolio: "12m6g55",
+  blog: "1x9c014",
+  "ecommerce-storefront": "m6cok4",
+  "admin-crud": "1dgl0ko",
 };
 
 /** FNV-1a over the files in path order; tells versions apart, keeps nothing safe. */
