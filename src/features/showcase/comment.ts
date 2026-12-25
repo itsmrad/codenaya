@@ -9,5 +9,6 @@ export const MAX_COMMENT_LENGTH = 1000;
 export const commentAsPrompt = (body: string) =>
   `A visitor of my showcase page wrote:\n${body.split(/\r\n|[\n\r\u2028\u2029]/).map((line) => `> ${line}`).join("\n")}\n`;
 
+/** The line to fill in comes first, so a long comment never hides it. */
 export const commentAsReport = ({ id, author, title, body }: { id: string; author: string; title: string; body: string }) =>
-  `Showcase comment by ${author} on "${title}" (${id}):\n${body}\n\nWhat is wrong with it: `;
+  `What is wrong with it: \n\nShowcase comment by ${author} on "${title}" (${id}):\n${body}`;

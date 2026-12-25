@@ -56,7 +56,7 @@ interface ReportProblemDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Focuses what led here: with no DialogTrigger, the dialog cannot. */
   returnFocus: () => void;
-  /** What the report starts with, e.g. the comment it is about. */
+  /** What the report starts with, e.g. the comment it is about. The cursor starts at the end of its first line. */
   initialMessage?: string;
 }
 
@@ -120,6 +120,14 @@ const ReportForm = ({ initialMessage = "", isSending, onSendingChange, onDone }:
   // One id per form, so a retry after a lost reply does not save a second report.
   const requestId = useRef(crypto.randomUUID()).current;
   const fileInput = useRef<HTMLInputElement>(null);
+  const messageBox = useRef<HTMLTextAreaElement>(null);
+
+  // The dialog focuses the box after this, and keeps the cursor.
+  useEffect(() => {
+    const end = initialMessage.split("\n")[0].length;
+    messageBox.current?.setSelectionRange(end, end);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on opening
+  }, []);
 
   useEffect(() => {
     const url = picture?.url;
@@ -196,6 +204,7 @@ const ReportForm = ({ initialMessage = "", isSending, onSendingChange, onDone }:
         <Field>
           <FieldLabel htmlFor="report-message">What went wrong?</FieldLabel>
           <Textarea
+            ref={messageBox}
             id="report-message"
             value={message}
             onChange={(event) => setMessage(event.target.value)}

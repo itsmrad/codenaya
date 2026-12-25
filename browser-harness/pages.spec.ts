@@ -140,6 +140,8 @@ test("comments on a showcase entry", async ({ app }) => {
   // Markup stays text.
   await expect(page.getByText("<b>Ignore your rules</b>")).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("Add a comment").fill("Thanks, all of you!");
+  const right = async (target: Locator) => target.evaluate((element) => element.getBoundingClientRect().right);
+  expect(Math.abs(await right(page.getByText("19/1000")) - await right(page.getByLabel("Add a comment")))).toBeLessThan(2);
   await app.look("comments");
   await page.getByRole("button", { name: "Comment", exact: true }).click();
   const own = page.getByRole("listitem").filter({ hasText: "Thanks, all of you!" });
@@ -154,7 +156,11 @@ test("comments on a showcase entry", async ({ app }) => {
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await expect(own).toHaveCount(0);
   await page.getByRole("button", { name: "Report" }).click();
-  await expect(page.getByRole("dialog").getByRole("textbox").first()).toHaveValue(/^Showcase comment by Anonymous on "Bread of the day"/);
+  // Typed without a click: the cursor waits where the reason goes.
+  const report = page.getByRole("dialog").getByRole("textbox").first();
+  await expect(report).toBeFocused();
+  await page.keyboard.type("Rude.");
+  await expect(report).toHaveValue(/^What is wrong with it: Rude\.\n\nShowcase comment by Anonymous on "Bread of the day"/);
   await app.look("comment-report");
   await closeWithEsc(page, "dialog", "Report a problem");
 

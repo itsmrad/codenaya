@@ -137,7 +137,7 @@ const CommentForm = ({ showcaseProjectId }: { showcaseProjectId: Id<"showcasePro
         />
         <FieldDescription id="showcase-comment-note" className="flex flex-wrap justify-between gap-x-4">
           <span>Everyone can read it, with your name and picture.</span>
-          <span>{body.length}/{MAX_COMMENT_LENGTH}</span>
+          <span className="ml-auto">{body.length}/{MAX_COMMENT_LENGTH}</span>
         </FieldDescription>
         {error && <FieldError>{error}</FieldError>}
       </Field>
