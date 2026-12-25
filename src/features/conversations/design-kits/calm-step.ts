@@ -1,7 +1,7 @@
 import type { DesignKit } from "./kit";
 
 export const calmStep: DesignKit = {
-  look: "one calm step, for people who are tired, stressed or soon overwhelmed: a soft, nearly empty page with one round shape that breathes slowly, one sentence, one small thing to do, everything else folded away",
+  look: "one calm step: for people who are tired, stressed or soon overwhelmed, a soft, nearly empty page with one round shape that breathes slowly, one sentence, one small thing to do, everything else folded away",
   asked: /\b(?:calm(?:ing|er)?|soothing|relax(?:ing|ed)?|peaceful|gentle(?! (?:on|colou?r))|slow (?:pace|design)|overwhelm(?:ed|ing)|anxi(?:ous|ety)|panic(?![- ](?:button|alarm|switch|bar|room|buying))|burn(?:t|ed)? ?out|stress(?:ed|ful)?\b(?![- ]?test)|(?:can'?t|cannot|hard to) (?:focus|sleep|concentrate)|adhd)\b/gi,
   subject: /\b(?:anxiety|panic(?![- ](?:button|alarm|switch|bar|room|buying))|stress(?![- ]?test)|breath(?:e|ing)?|meditations?|mindful(?:ness)?|sleep|grief|therapy|self-?care|mental health|rest|worr(?:y|ies)|burnout|relaxation)\b/gi,
   themes: [

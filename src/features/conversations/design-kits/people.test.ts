@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { coloursInWords } from "./colour-words";
-import { pickDesignKit, type DesignKitName } from "./index";
+import { DESIGN_KITS, pickDesignKit, type DesignKitName } from "./index";
 
 const picks = (words: string) => [...new Set(Array.from({ length: 40 }, (_, index) => pickDesignKit(words, `project${index}`)))].sort();
 const SOFT_APPS: DesignKitName[] = ["calm-step", "small-drawings", "warm-dashboard"];
@@ -43,6 +43,10 @@ describe("what people of very different kinds get", () => {
   it("does not take a website for an app, or an app for a website", () => {
     for (const words of ["website for my planner shop", "website for a literary magazine", "website to sell my candles", "site for our choir"]) for (const name of picks(words)) expect(["drawn-site", "software-site", "bright-shop", "front-page"], words).toContain(name);
     for (const words of ["website to write down my recipes", "a web page where I can note my dreams", "diary website"]) for (const name of picks(words)) expect(["quiet-page", "small-drawings", "warm-dashboard", "night-lime", "colour-blocks"], words).toContain(name);
+  });
+
+  it("says behind the colon of each new look who it is for, where the reading model sees it", () => {
+    for (const name of ["sticker-book", "calm-step", "large-print", "sober-site"] as const) expect(DESIGN_KITS[name].look.split(": ")[1]).toMatch(/^for \w+/);
   });
 
   it("does not send people to a kit for a word with two meanings", () => {

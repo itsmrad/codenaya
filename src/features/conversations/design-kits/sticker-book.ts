@@ -29,7 +29,7 @@ export function Mascot({ animal, className }: { animal: "bear" | "bunny" | "cat"
 }`;
 
 export const stickerBook: DesignKit = {
-  look: "sticker book, for people who like it cute and cosy: soft paper held with tape, one small animal, and stickers with a white edge that people place, move and take off",
+  look: "sticker book: for people who like it cute and cosy, soft paper held with tape, one small animal, and stickers with a white edge that people place, move and take off",
   asked: /\b(?:cute(?:sy)?|kawaii|coquette|dreamy|cos[yi]e?|cozy|adorable|sweet (?:look|design|style)|stickers?|scrap ?book(?:ing)?|cottage ?core|pretty(?=\s*(?:$|[,.;:!?)]|(?:and|but|for|with|in|look|design|style|colou?rs?)\b))|pastel)\b/gi,
   subject: /\b(?:scrap ?books?|stickers?|bucket list|wish ?list|bullet journal|gratitude)\b/gi,
   site: true,
