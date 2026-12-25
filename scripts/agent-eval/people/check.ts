@@ -10,7 +10,7 @@ import { join, relative } from "node:path";
 import type { DesignKitName } from "../../../src/features/conversations/design-kits";
 import { bannedStyles, bannedStylesWarning } from "../../../src/features/conversations/inngest/tools/banned-styles";
 import { designFaults, designWarning } from "../../../src/features/conversations/inngest/tools/design-check";
-import { linksWithoutRoutes, missingReferencedFiles, undeclaredPackages, unresolvedImports } from "../../../src/features/sandbox-preview/utils/missing-references";
+import { linksWithoutRoutes, missingReferencedFiles, pagesOutOfReach, undeclaredPackages, unresolvedImports } from "../../../src/features/sandbox-preview/utils/missing-references";
 
 const folder = process.argv[2];
 const app = join(folder, "app");
@@ -40,6 +40,6 @@ const kit = (readFileSync(join(folder, "kit.txt"), "utf8") || null) as DesignKit
 const banned = bannedStyles(files, words);
 // The design warning comes once per run, as in the real tool.
 const seen = join(folder, "design-checked");
-const faults = existsSync(seen) ? [] : designFaults(files, words, kit);
+const faults = existsSync(seen) ? [] : [...pagesOutOfReach(files, paths).slice(0, 6), ...designFaults(files, words, kit)];
 if (faults.length) writeFileSync(seen, "");
 console.log(`Build passed.${banned.length ? bannedStylesWarning(banned) : ""}${faults.length ? designWarning(faults) : ""}`);
