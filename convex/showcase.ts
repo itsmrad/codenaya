@@ -12,7 +12,7 @@ import { remixProject } from "./projectCopy";
 import { getUnclaimedStorage, releaseBlobs } from "./projectCascade";
 import { recordProjectEvent } from "./activationEvents";
 import schema from "./schema";
-import { entryWithStatus, liveEntry } from "./showcaseEntry";
+import { entryWithStatus, liveEntry, unreadCount } from "./showcaseEntry";
 import { findingLocations, projectTextFiles, publicEnvVars } from "./secretScan";
 import { isChatImageType } from "../src/features/conversations/chat-images";
 import { normalizeHandle } from "../src/features/showcase/handle";
@@ -90,7 +90,7 @@ const toPublicEntries = async (
   await Promise.all(
     entries.map(
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out on purpose
-      async ({ projectId, ownerId, previewImageId, secretScanAcknowledged, filesChangedAt, ...entry }) => {
+      async ({ projectId, ownerId, previewImageId, secretScanAcknowledged, filesChangedAt, unreadComments, ...entry }) => {
         const previewUrl = previewImageId
           ? await ctx.storage.getUrl(previewImageId)
           : null;
@@ -121,7 +121,7 @@ const WEEK_MS = 7 * DAY_MS;
 const WEEKLY_EVENT_LIMIT = 500;
 const WEEKLY_PAGE_MAX = 50;
 const publicEntryValidator = schema.tables.showcaseProjects.validator
-  .omit("projectId", "ownerId", "previewImageId", "secretScanAcknowledged", "filesChangedAt")
+  .omit("projectId", "ownerId", "previewImageId", "secretScanAcknowledged", "filesChangedAt", "unreadComments")
   .extend({
     _id: v.id("showcaseProjects"),
     _creationTime: v.number(),
@@ -363,7 +363,8 @@ export const isProjectPublished = query({
 
 /**
  * What the owner published of this project, to edit it, and whether the
- * project's files changed since; null when it isn't published. Owner-only.
+ * project's files changed since, and how many comments they haven't seen; null
+ * when it isn't published. Owner-only.
  */
 export const getOwnEntry = query({
   args: { projectId: v.id("projects") },
@@ -375,6 +376,7 @@ export const getOwnEntry = query({
         _id: v.id("showcaseProjects"),
         previewUrl: v.union(v.string(), v.null()),
         changed: v.boolean(),
+        unreadComments: v.number(),
       }),
   ),
   handler: async (ctx, args) => {
@@ -388,6 +390,7 @@ export const getOwnEntry = query({
       _id, title, description, category, techStack, designStyle,
       previewUrl: entry.previewImageId ? await ctx.storage.getUrl(entry.previewImageId) : null,
       changed: entry.filesChangedAt !== undefined,
+      unreadComments: unreadCount(entry) ?? 0,
     };
   },
 });

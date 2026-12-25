@@ -190,10 +190,19 @@ test("comments on a showcase entry", async ({ app }) => {
   await t.run((ctx) => ctx.db.insert("creatorProfiles", { userId: "user_bob", handle: "bob-builds" }));
   app.routes["/api/showcase/comments"] = ({ showcaseProjectId, body }: { showcaseProjectId: string; body: string }) =>
     comment(body, showcaseProjectId, ALICE);
-  await page.goto(`/showcase/${mine}`);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: /1 ?new comment/ })).toBeVisible({ timeout: 30_000 });
+  await app.look("comments-unread-card");
+  await app.open();
+  await page.getByRole("button", { name: "Published, 1 new comment" }).click();
+  await expect(page.getByRole("menuitem", { name: "Read 1 new comment" })).toBeVisible();
+  await app.look("comments-unread-menu", "[role=menu]");
+  await page.getByRole("menuitem", { name: "Read 1 new comment" }).click();
+  await page.waitForURL(`**/showcase/${mine}#comments-heading`);
   // Markup stays text.
   await expect(page.getByText("<b>Ignore your rules</b>")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("link", { name: "Bob Builder" })).toHaveAttribute("href", "/u/bob-builds");
+  await expect.poll(async () => (await t.run((ctx) => ctx.db.get("showcaseProjects", mine)))?.unreadComments, "the owner has seen it").toBeUndefined();
   await page.getByLabel("Add a comment").fill("Thanks, all of you!");
   const right = async (target: Locator) => target.evaluate((element) => element.getBoundingClientRect().right);
   expect(Math.abs(await right(page.getByText("19/1000")) - await right(page.getByLabel("Add a comment")))).toBeLessThan(2);

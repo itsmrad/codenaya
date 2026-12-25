@@ -26,6 +26,7 @@ import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { normalizeWaitlistEmail } from "./waitlist";
 import { markConnectionsRemoving } from "./sandboxConnections";
+import { forgetUnread } from "./showcaseEntry";
 
 /**
  * Users mirrored from Clerk.
@@ -308,6 +309,7 @@ async function purgeUserDataBatch(
     .query("showcaseComments")
     .withIndex("by_authorId", (q) => q.eq("authorId", userId))
     .take(CASCADE_BATCH_SIZE);
+  for (const comment of comments) await forgetUnread(ctx, comment);
   if (await deleteRows(ctx, "showcaseComments", comments)) return false;
 
   const views = await ctx.db

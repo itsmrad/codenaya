@@ -80,7 +80,7 @@ test("a keyboard can reach the screenshot upload", () => {
 test("a published entry fills the form in, and Update sends only what changed of the picture", async () => {
   const entry = {
     _id: "entry" as Id<"showcaseProjects">, title: "My site", description: "Words", category: "tools",
-    techStack: ["react"], designStyle: [], previewUrl: "https://files.test/old", changed: true,
+    techStack: ["react"], designStyle: [], previewUrl: "https://files.test/old", changed: true, unreadComments: 0,
   };
   const draw = (open: boolean) => {
     mocks.cursor = 0;
