@@ -5,7 +5,6 @@ import { useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { type CheckoutSku, startCheckout } from "@/features/billing/checkout";
 import { useBillingManagement } from "@/features/billing/hooks/use-billing-management";
@@ -16,6 +15,7 @@ import { formatBillingDate } from "@/features/billing/usage";
 
 import type { api } from "../../../../convex/_generated/api";
 import { BillingManagement } from "./billing-management";
+import { SettingsRows, SettingsSection } from "./settings-section";
 
 type Summary = FunctionReturnType<typeof api.billingSummary.mine>;
 
@@ -33,31 +33,27 @@ const blockedMessage = ({ reason }: Summary) => {
 };
 
 const Row = ({ label, value }: { label: string; value: string }) => (
-  <div className="flex items-baseline justify-between gap-4 text-sm">
+  <div className="flex items-baseline justify-between gap-4 py-3.5 text-[15px]">
     <span className="text-muted-foreground">{label}</span>
-    <span className="tabular-nums font-medium">{value}</span>
+    <span className="font-semibold text-foreground tabular-nums">{value}</span>
   </div>
 );
 
-const BillingSummaryCard = ({ summary }: { summary: Summary | undefined }) => (
-  <Card>
-    <CardHeader>
-      <CardTitle>Current plan</CardTitle>
-      <CardDescription>{planLabel(summary)}</CardDescription>
-    </CardHeader>
-    <CardContent className="space-y-3">
-      {summary === undefined ? (
-        <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-          <Spinner className="size-4" />
-          Loading credits...
-        </div>
-      ) : (
-        <>
-          {!summary.platformAllowed && (
-            <Alert variant="destructive">
-              <AlertDescription>{blockedMessage(summary)}</AlertDescription>
-            </Alert>
-          )}
+const BillingSummarySection = ({ summary }: { summary: Summary | undefined }) => (
+  <SettingsSection title="Current plan" description={planLabel(summary)}>
+    {summary === undefined ? (
+      <div className="flex items-center gap-2 text-[15px] text-muted-foreground">
+        <Spinner className="size-4" />
+        Loading credits...
+      </div>
+    ) : (
+      <>
+        {!summary.platformAllowed && (
+          <Alert variant="destructive">
+            <AlertDescription>{blockedMessage(summary)}</AlertDescription>
+          </Alert>
+        )}
+        <SettingsRows>
           <Row label="Available to use now" value={formatCredits(summary.creditsLeft)} />
           {/* Balances only while they can be spent: a held account must not read as having credits. */}
           {summary.platformAllowed && (
@@ -69,19 +65,19 @@ const BillingSummaryCard = ({ summary }: { summary: Summary | undefined }) => (
             </>
           )}
           {summary.debt > 0 && <Row label="Credits owed" value={formatCredits(summary.debt)} />}
-          {summary.platformAllowed && summary.dayLeft !== null && summary.paidCreditsRemaining > 0 && (
-            <p className="text-xs text-muted-foreground">
-              Without Pro, you can use up to {PLANS.free.dailyCreditCap} credits a day.
-            </p>
-          )}
-        </>
-      )}
-    </CardContent>
-  </Card>
+        </SettingsRows>
+        {summary.platformAllowed && summary.dayLeft !== null && summary.paidCreditsRemaining > 0 && (
+          <p className="text-sm text-muted-foreground">
+            Without Pro, you can use up to {PLANS.free.dailyCreditCap} credits a day.
+          </p>
+        )}
+      </>
+    )}
+  </SettingsSection>
 );
 
 /** The caller's plan and credits, live: fulfillment updates it once Dodo confirms a payment. */
-export const BillingSummary = () => <BillingSummaryCard summary={useBillingSummary()} />;
+export const BillingSummary = () => <BillingSummarySection summary={useBillingSummary()} />;
 
 export const BillingSettings = ({ enabled, topUpsEnabled }: { enabled: boolean; topUpsEnabled: boolean }) => {
   const management = useBillingManagement();
@@ -115,8 +111,8 @@ export const BillingSettings = ({ enabled, topUpsEnabled }: { enabled: boolean; 
   };
 
   return (
-    <div className="space-y-6">
-      <BillingSummaryCard summary={summary} />
+    <>
+      <BillingSummarySection summary={summary} />
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -139,6 +135,6 @@ export const BillingSettings = ({ enabled, topUpsEnabled }: { enabled: boolean; 
       {management?.hasBillingAccount && (
         <BillingManagement state={management} proUntilMs={summary?.platformAllowed ? summary.paidThroughMs : null} />
       )}
-    </div>
+    </>
   );
 };

@@ -327,7 +327,16 @@ const CATALOG = {
     trustedHostnames: ["mcp.stripe.com"],
     supportsReadOnly: false,
     scope: NO_URL_SCOPING,
-    destructiveTools: ["stripe_api_write", "create_refund"],
+    // Every tool of https://docs.stripe.com/mcp#tools that writes, spends or moves money
+    // (reviewed 2026-12-25), then the single-purpose writes of earlier versions of the
+    // server. Listed by name, so neither a read-only hint nor a stored baseline skips approval.
+    destructiveTools: [
+      "stripe_api_write", "send_money", "transfer_money", "convert_currency", "setup_recipient",
+      "atlas_company_formation", "send_stripe_feedback",
+      "create_refund", "create_customer", "create_product", "create_price", "create_coupon",
+      "create_payment_link", "create_invoice", "create_invoice_item", "finalize_invoice",
+      "cancel_subscription", "update_subscription", "update_dispute",
+    ],
     // Reads from https://docs.stripe.com/mcp#tools. stripe_api_read dispatches any GET method, so it stays gated.
     readOnlyTools: [
       "get_balance_summary", "get_stripe_account_info", "search_stripe_documentation",
