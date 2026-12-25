@@ -1,4 +1,5 @@
 import type { Id } from "../convex/_generated/dataModel";
+import { injectPreviewBridge } from "../src/features/sandbox-preview/utils/preview-bridge";
 import { type App, expect, test } from "./harness";
 
 /** Puts files into the project, with the folders they need. */
@@ -104,4 +105,57 @@ test("the map of a project without code", async ({ app }) => {
   await expect(app.page.getByText(/No pages or components yet/)).toBeVisible();
   await expect(app.page.getByRole("group", { name: "Show as" }), "nothing to switch yet").toHaveCount(0);
   await app.look("map-empty");
+});
+
+test("the files of an element picked in the preview", async ({ app }) => {
+  const { page } = app;
+  await seed(app, SHOP);
+  app.routes["/api/sandbox"] = () =>
+    new Response(`${JSON.stringify({ type: "ready", sandboxId: "harness", previewUrl: "https://preview.test/" })}\n`);
+  // The real bridge, on a page with what development React leaves on an element (scripts/check-element-source.ts has the real app).
+  await page.route("https://preview.test/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: injectPreviewBridge(`<!doctype html><html lang="en"><head><title>Bakery</title></head><body>
+        <h1 style="margin-top:4rem">Order bread</h1><button>Send order</button>
+        <script>
+          const madeIn = (path, owner) => ({ _debugStack: { stack: "Error\\n at X (" + location.origin + path + ":1:1)" }, _debugOwner: owner });
+          document.querySelector("button").__reactFiber$x = madeIn("/src/components/ui/button.tsx", madeIn("/src/components/OrderForm.tsx"));
+        </script></body></html>`),
+    }));
+  await app.open();
+  await page.getByRole("tab", { name: "Preview" }).click();
+  const preview = page.frameLocator("iframe[title=Preview]");
+  const send = preview.getByRole("button", { name: "Send order" });
+  await expect(send).toBeVisible({ timeout: 30_000 });
+  const before = await send.boundingBox();
+  const line = page.getByRole("group", { name: "Files of the selected element" });
+  await expect(line).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Select element" }).click();
+  // The page hears of it a moment later, and then outlines what is under the mouse.
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    await send.hover();
+    await expect(preview.getByText("button", { exact: true })).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await send.click();
+  // A phone goes on to the chat, with the element in the message.
+  if (app.phone) await page.getByRole("tab", { name: "Preview" }).click();
+  await expect(line).toContainText(/Made in.button\.tsx.*used in.OrderForm\.tsx/);
+  expect(await send.boundingBox()).toEqual(before);
+  await app.look("element-origin");
+
+  await line.getByRole("button", { name: "Where OrderForm.tsx came from" }).click();
+  await expect(page.getByRole("dialog", { name: "Where OrderForm.tsx came from" }).getByText("Created by")).toBeVisible();
+  await app.look("element-origin-card");
+  await page.keyboard.press("Escape");
+  await line.getByRole("button", { name: "Open OrderForm.tsx in Code" }).click();
+  await expect(page.getByRole("tab", { name: "Code", exact: true })).toHaveAttribute("aria-selected", "true");
+
+  // Without the element in the message there is nothing to explain.
+  if (app.phone) await page.getByRole("tab", { name: "Chat" }).click();
+  await page.getByRole("button", { name: /^Remove <button>/ }).click();
+  await page.getByRole("tab", { name: "Preview" }).click();
+  await expect(line).toHaveCount(0);
 });
