@@ -106,6 +106,10 @@ async function isStorageReferenced(
       .query("feedbackReports")
       .withIndex("by_pictureId", (q) => q.eq("pictureId", storageId))
       .first(),
+    ctx.db
+      .query("pinnedPages")
+      .withIndex("by_pictureId", (q) => q.eq("pictureId", storageId))
+      .first(),
   ]);
   return refs.some((ref) => ref !== null);
 }
@@ -368,6 +372,15 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "chatImages", chatImages)) {
     await releaseBlobs(ctx, chatImages.map((image) => image.storageId));
+    return false;
+  }
+
+  const pinnedPages = await ctx.db
+    .query("pinnedPages")
+    .withIndex("by_projectId_and_path", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "pinnedPages", pinnedPages)) {
+    await releaseBlobs(ctx, pinnedPages.map((pin) => pin.pictureId));
     return false;
   }
 

@@ -104,6 +104,15 @@ export class App {
     return this.alice.mutation(makeFunctionReference<"mutation">("files:createFile"), { projectId: this.projectId, name, content });
   }
 
+  /** An uploaded picture. convex-test keeps no content type, which the real storage does. */
+  picture(content: string) {
+    return this.t.run(async (ctx) => {
+      const id = await ctx.storage.store(new Blob([content]));
+      await ctx.db.patch(id as unknown as Id<"projects">, { contentType: "image/png" } as never);
+      return id;
+    });
+  }
+
   skill(name: string, description: string) {
     return this.alice.mutation(makeFunctionReference<"mutation">("skills:create"), { projectId: this.projectId, name, description, body: "Do it." });
   }
