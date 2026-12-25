@@ -203,17 +203,14 @@ const ProjectConnectionItem = ({ row }: ProjectConnectionItemProps) => {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-            <span>{providerName}</span>
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              ·
-            </span>
-            <span>
-              {scopeParts.length > 0
-                ? scopeParts.join(" · ")
-                : "The provider's own limits"}
-            </span>
-          </div>
+          <p className="text-[11px] wrap-anywhere text-muted-foreground">
+            {[
+              providerName,
+              ...(scopeParts.length > 0
+                ? scopeParts
+                : ["The provider's own limits"]),
+            ].join(" · ")}
+          </p>
 
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             {row.toolCount !== undefined

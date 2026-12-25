@@ -181,6 +181,31 @@ test("the showcase", async ({ app }) => {
   await app.look("creator");
 });
 
+test("a phone's theme switch stays put when Clerk answers", async ({ app }) => {
+  const { page } = app;
+  // A wide header has other buttons.
+  if (!app.phone) return;
+  await page.addInitScript(() => { window.__auth = { isLoaded: false }; });
+  await page.goto("/showcase");
+  const header = page.locator("header").first();
+  const toggle = header.getByRole("button", { name: /^Switch to/ }).last();
+  const signUp = header.getByRole("link", { name: "Sign up" }).last();
+  await expect(toggle).toBeVisible({ timeout: 30_000 });
+  await expect(header.getByRole("button", { name: "Account" })).toHaveCount(0);
+  await expect(signUp).toHaveCount(0);
+  const before = await toggle.boundingBox();
+  await app.shot("header-waiting");
+  for (const isSignedIn of [false, true]) {
+    await page.evaluate((answer) => {
+      window.__auth = { isLoaded: true, isSignedIn: answer };
+      window.dispatchEvent(new Event("auth"));
+    }, isSignedIn);
+    await expect(isSignedIn ? header.getByRole("button", { name: "Account" }).last() : signUp).toBeVisible();
+    expect(await toggle.boundingBox()).toEqual(before);
+    await app.shot(isSignedIn ? "header-signed-in" : "header-signed-out");
+  }
+});
+
 test("comments on a showcase entry", async ({ app }) => {
   const { page, t } = app;
   const mine = await published(app, "Bread of the day", { projectId: app.projectId, ownerId: ALICE });
@@ -408,6 +433,7 @@ test("two accounts of one service", async ({ app }) => {
   const linked = page.getByRole("dialog").getByRole("region", { name: "Project connections" });
   await linked.getByRole("button", { name: /Supabase 2/ }).click();
   await expect(linked.getByRole("button", { name: "Edit scope for Supabase 2" })).toBeVisible();
+  await expect(linked.getByText("Supabase · The provider's own limits").first()).toBeVisible();
   await app.look("project-connections");
   await linked.getByRole("button", { name: "Edit scope for Supabase 2" }).click();
   await app.look("project-connections-scope");
