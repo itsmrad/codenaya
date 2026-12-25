@@ -68,6 +68,16 @@ test("the map of an app, its list and a run", async ({ app }) => {
   await form.press("Enter");
   await expect(page.getByRole("tab", { name: "Code", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: /OrderForm\.tsx/ }).first()).toBeVisible();
+
+  // From a file to the message that changed it.
+  await page.getByRole("tab", { name: "Map" }).click();
+  await page.getByRole("button", { name: "Where Orders.tsx came from" }).click();
+  const origin = page.getByRole("dialog", { name: "Where Orders.tsx came from" });
+  await expect(origin.getByText("Last changed by")).toBeVisible();
+  await app.look("map-origin");
+  await origin.getByRole("button", { name: "Make the order form shorter" }).last().click();
+  await expect(origin).toHaveCount(0);
+  await expect(page.locator("[data-message-id]", { hasText: "Make the order form shorter" })).toBeInViewport();
 });
 
 test("a large app keeps its large folders closed", async ({ app }) => {
