@@ -175,7 +175,7 @@ export const BlueprintEditor = ({
                           value={row.name}
                           maxLength={MAX_ROW_NAME_LENGTH}
                           onChange={(event) => set({ name: event.target.value })}
-                          className="font-medium"
+                          className="font-medium text-ellipsis"
                         />
                         <Button
                           type="button"

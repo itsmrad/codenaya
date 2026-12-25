@@ -71,6 +71,7 @@ import type * as messageSteps from "../messageSteps.js";
 import type * as modelRelay from "../modelRelay.js";
 import type * as modelSpend from "../modelSpend.js";
 import type * as pausedPreviews from "../pausedPreviews.js";
+import type * as pinnedPages from "../pinnedPages.js";
 import type * as platformCatalog from "../platformCatalog.js";
 import type * as projectCascade from "../projectCascade.js";
 import type * as projectCopy from "../projectCopy.js";
@@ -175,6 +176,7 @@ declare const fullApi: ApiFromModules<{
   modelRelay: typeof modelRelay;
   modelSpend: typeof modelSpend;
   pausedPreviews: typeof pausedPreviews;
+  pinnedPages: typeof pinnedPages;
   platformCatalog: typeof platformCatalog;
   projectCascade: typeof projectCascade;
   projectCopy: typeof projectCopy;

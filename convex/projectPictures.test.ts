@@ -129,3 +129,22 @@ test("a checkpoint's picture goes with the last one that shows it", async () => 
   expect(await blobs()).toEqual([second]);
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
+
+test("the owner gets the pictures of all versions, and equal ones have one address", async () => {
+  const { t, projectId, upload, save } = await setup();
+  const alice = t.withIdentity({ subject: ALICE });
+  const snapshot = (label: string) => t.run((ctx) => createCheckpoint(ctx, { projectId, label }));
+  await snapshot("none");
+  expect(await alice.query(api.checkpoints.pictures, { projectId })).toEqual({ now: null, versions: [] });
+  await save(projectId, await upload());
+  const [a, b] = [await snapshot("a"), await snapshot("b")];
+  await save(projectId, await upload());
+  const { now, versions } = await alice.query(api.checkpoints.pictures, { projectId });
+  expect(versions.map(({ checkpointId }) => checkpointId)).toEqual([b, a]);
+  expect(versions[0].url).toBe(versions[1].url);
+  expect(now).toEqual({ url: expect.any(String), takenAt: expect.any(Number) });
+  expect(now!.url).not.toBe(versions[0].url);
+
+  await expect(t.withIdentity({ subject: BOB }).query(api.checkpoints.pictures, { projectId })).rejects.toThrow(/Unauthorized/);
+  await expect(t.query(api.checkpoints.pictures, { projectId })).rejects.toThrow(/Unauthorized/);
+});
