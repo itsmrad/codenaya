@@ -17,6 +17,7 @@ import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { pauseForFailedImport } from "./messageQueue";
 import { deleteProjectBatch, hideShowcaseEntries } from "./projectCascade";
+import { coverUrls } from "./projectPictures";
 import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { markEntryChanged } from "./showcaseEntry";
@@ -255,8 +256,8 @@ export const getPartial = query({
 });
 
 /**
- * The user's projects, each with optional `published`, `lastRun` and
- * `runFinishedAt` for its dashboard card (#318). All come from a fixed number
+ * The user's projects, each with optional `published`, `lastRun`,
+ * `runFinishedAt` and `coverUrl` for its dashboard card (#318). All come from a fixed number
  * of reads per user, not per project.
  */
 export const get = query({
@@ -300,12 +301,15 @@ export const get = query({
     // A bot's run with nothing to report is no news for the card.
     const finishedAt = new Map(finished.filter((run) => !run.quiet).reverse().map((run) => [run.projectId, run.at]));
 
+    const covers = await coverUrls(ctx, userId, MAX_PROJECTS_LISTED);
+
     // Unset rather than false/absent values, so older clients see the same docs.
     return projects.map((project) => ({
       ...project,
       published: published.has(project._id) || undefined,
       lastRun: lastRun.get(project._id),
       runFinishedAt: finishedAt.get(project._id),
+      coverUrl: covers.get(project._id),
     }));
   },
 });

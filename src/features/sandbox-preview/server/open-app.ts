@@ -82,6 +82,8 @@ const probeSchema = z.object({
   thrown: exceptionsSchema.optional(),
   /** A picture of the page after the steps was saved. */
   pictured: z.boolean().optional(),
+  /** So was one of the first page, before them. */
+  covered: z.boolean().optional(),
 });
 type Probe = z.infer<typeof probeSchema>;
 
@@ -98,6 +100,8 @@ export interface OpenedApp {
   cutShort?: boolean;
   /** Absent when no step was tried. */
   tried?: TriedSteps;
+  /** The first page as it opened, as a JPEG; only when asked for, and of an app that works. */
+  cover?: Uint8Array;
 }
 
 interface TriedSteps {
@@ -198,12 +202,18 @@ const readPicture = async (sandbox: Sandbox, path: string) => {
 export const openApp = async (
   sandbox: Sandbox,
   dir: string,
-  { framework, hasEnvVars, timeLeftMs, steps = [] }: { framework: Framework; hasEnvVars: boolean; timeLeftMs: number; steps?: TryStep[] },
+  { framework, hasEnvVars, timeLeftMs, steps = [], withCover = false }: {
+    framework: Framework; hasEnvVars: boolean; timeLeftMs: number; steps?: TryStep[]; withCover?: boolean;
+  },
 ): Promise<OpenedApp> => {
   if (timeLeftMs < MIN_OPEN_MS) return { opened: null, failed: false, reason: "The check had no time left to open the app." };
   const budgetMs = Math.min(OPEN_BUDGET_MS + (steps.length > 0 ? TRY_BUDGET_MS : 0), timeLeftMs - OPEN_SLACK_MS);
   const picturePath = `${dir}/.codenaya-picture.jpg`;
-  const options = { serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, picture: picturePath, steps };
+  const coverPath = `${dir}/.codenaya-cover.jpg`;
+  const options = {
+    serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, picture: picturePath, steps,
+    ...(withCover && { cover: coverPath }),
+  };
   const timeoutMs = budgetMs + OPEN_SLACK_MS;
   let probe: Probe | null = null;
   try {
@@ -219,8 +229,10 @@ export const openApp = async (
   const withoutPort = (text: string) => text.replace(/http:\/\/127\.0\.0\.1:\d+/g, "").trim();
   const tried = reportTriedSteps(steps, probe);
   const picture = tried && probe.pictured ? await readPicture(sandbox, picturePath) : undefined;
+  const cover = withCover && probe.covered && !result.failed ? await readPicture(sandbox, coverPath) : undefined;
   return {
     ...result,
+    ...(cover && { cover }),
     details: (result.details && withoutPort(result.details)) || undefined,
     ...(tried ? { tried: { ...tried, report: withoutPort(tried.report), ...(picture ? { picture } : {}) } } : {}),
   };

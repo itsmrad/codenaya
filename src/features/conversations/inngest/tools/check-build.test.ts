@@ -1558,6 +1558,20 @@ describe("checkBuild tool (#465)", () => {
     expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "internal", messageId: "reply_1", storageId: "blob_1" });
   });
 
+  it.each([
+    ["puts the picture of the first page on the project's card", true, ["projectPictures:saveCover"]],
+    ["releases one that can't be used", false, ["projectPictures:saveCover", "system:releaseUpload"]],
+  ])("%s", async (_case, taken, expected) => {
+    mocks.upload.mockResolvedValue("blob_1");
+    mocks.mutation.mockResolvedValue(taken);
+    const probe = { status: 200, page: { exceptions: [], failedAssets: [], visible: true }, covered: true };
+    const sandbox = sandboxWith((command) => (isOpening(command) ? opening(probe) : undefined));
+    e2b.create.mockResolvedValue({ ...sandbox, files: { ...sandbox.files, read: async () => new Uint8Array([0xff, 0xd8, 0xff, 0xe0]) } });
+    expect(await runTool([])).toMatch(/^Build verified\n/);
+    expect(mocks.mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(expected);
+    expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "internal", projectId: "proj_1", storageId: "blob_1" });
+  });
+
   const VIOLET = { path: "src/pages/home.tsx", content: 'export default () => <main className="bg-violet-600" />;' };
   const withViolet = () => mocks.query.mockImplementation(async (ref) =>
     getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf([...starter(), VIOLET]));

@@ -1233,6 +1233,19 @@ export default defineSchema({
     .index("by_storageId", ["storageId"])
     .index("by_projectId", ["projectId"]),
 
+  /** Pictures of a project's own app, one per project and key (convex/projectPictures.ts). */
+  projectPictures: defineTable({
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // "cover": the first page, on the dashboard card.
+    key: v.string(),
+    storageId: v.id("_storage"),
+    takenAt: v.number(),
+  })
+    .index("by_projectId_and_key", ["projectId", "key"])
+    .index("by_ownerId_and_key", ["ownerId", "key"])
+    .index("by_storageId", ["storageId"]),
+
   // ─── Showcase ───
   showcaseProjects: defineTable({
     projectId: v.id("projects"),

@@ -263,7 +263,7 @@ const trySteps = async (send, origin, steps, tried, { waitMs = 4000, settleMs = 
  * everything it started, by its own deadline at the latest.
  */
 export const OPEN_APP_SOURCE = String.raw`
-const openApp = async ({ serve, budgetMs, profile, picture, steps }) => {
+const openApp = async ({ serve, budgetMs, profile, picture, cover, steps }) => {
   const { spawn } = require("node:child_process");
   const { createServer } = require("node:net");
   const result = {};
@@ -335,12 +335,17 @@ const openApp = async ({ serve, budgetMs, profile, picture, steps }) => {
     if (binary) {
       opened = await openPage(launchBrowser(start, binary, profile), url);
       result.page = opened.report();
+      const takePicture = async (path) => {
+        const { data } = await opened.send("Page.captureScreenshot", { format: "jpeg", quality: 70 });
+        require("node:fs").writeFileSync(path, Buffer.from(data, "base64"));
+        return true;
+      };
+      // Before the steps, which change the page. They go on without it.
+      if (cover && result.page.visible) result.covered = await takePicture(cover).catch(() => false);
       if (steps.length && result.page.visible) {
         result.tried = [];
         await trySteps(opened.send, new URL(url).origin, steps, result.tried);
-        const { data } = await opened.send("Page.captureScreenshot", { format: "jpeg", quality: 70 });
-        require("node:fs").writeFileSync(picture, Buffer.from(data, "base64"));
-        result.pictured = true;
+        result.pictured = await takePicture(picture);
       }
     }
   } catch { /* What is missing from the result was not seen. */ }

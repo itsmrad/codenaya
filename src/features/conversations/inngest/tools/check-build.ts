@@ -17,6 +17,7 @@ import {
 import { FILES_ONLY_SCOPE, builtScope, scopeLines } from "@/features/conversations/build-check-scope";
 import { resolveProjectEnv, secretValuesFrom } from "@/features/integrations/server/env/resolve-env";
 import { redact } from "@/features/integrations/server/env/stream-redactor";
+import { saveCover } from "@/features/projects/server/save-cover";
 import { MAX_TRY_STEPS, type OpenedApp, type TryStep, openApp, tryStepSchema } from "@/features/sandbox-preview/server/open-app";
 import {
   MAX_LIVE_SANDBOXES,
@@ -174,6 +175,8 @@ type BuildJob = {
   steps: TryStep[];
   /** Gets the picture of the app after the steps. */
   onPicture?: (picture: Uint8Array) => void;
+  /** Gets the picture of the app's first page, when the app works. */
+  onCover?: (picture: Uint8Array) => void;
   /** The project has variables; the check runs without them. */
   hasEnvVars: boolean;
 };
@@ -295,7 +298,7 @@ const lint = async (sandbox: Sandbox, dir: string, deadline: number) => {
 const buildIn = async (
   sandbox: Sandbox,
   dir: string,
-  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, hasEnvVars }: BuildJob,
+  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, onCover, hasEnvVars }: BuildJob,
   path: Where["path"],
 ) => {
   const buildDeadline = Math.min(Date.now() + CHECK_TIMEOUT_MS, deadline);
@@ -328,8 +331,9 @@ const buildIn = async (
   }
   const lintNotes = linted?.notes ? `\nLint notes (these do not fail the check):\n${redact(linted.notes, secrets)}` : "";
 
-  const app = open ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps }) : null;
+  const app = open ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps, withCover: !!onCover }) : null;
   if (app?.tried?.picture) onPicture?.(app.tried.picture);
+  if (app?.cover) onCover?.(app.cover);
   if (app?.cutShort) await killBuildProcesses(sandbox, dir);
   if (app?.failed) return `${APP_NOT_OPENING}. Fix this, then call checkBuild again:\n${openedAppText(app, dir, secrets)}`;
   const appNote = app?.reason
@@ -576,6 +580,7 @@ type CheckOptions = {
   /** What to try in the opened app; the check then builds in a sandbox of its own, never in the preview's. */
   steps?: TryStep[];
   onPicture?: BuildJob["onPicture"];
+  onCover?: BuildJob["onCover"];
   /** The project has environment variables, or may have: a page that fails without them is no error. */
   hasEnvVars?: boolean;
 };
@@ -604,6 +609,7 @@ export const checkProjectBuild = async ({
   open = true,
   steps = [],
   onPicture,
+  onCover,
   hasEnvVars = false,
 }: CheckOptions): Promise<string> => {
   const problems = [
@@ -633,6 +639,7 @@ export const checkProjectBuild = async ({
     open: open && !setup?.buildCommand,
     steps,
     onPicture,
+    onCover,
     // The project's own .env files are kept out of every check too.
     hasEnvVars: hasEnvVars || [...paths].some((path) => /\.env/i.test(path) && isSecretPath(path)),
   };
@@ -808,6 +815,7 @@ export const createCheckBuildTool = ({
           const input = await readCheckInput(projectId, internalKey);
           secrets = input.secrets;
           const pictures: Uint8Array[] = [];
+          const covers: Uint8Array[] = [];
           const result = await checkProjectBuild({
             files: input.files,
             paths: input.paths,
@@ -821,7 +829,9 @@ export const createCheckBuildTool = ({
             hasEnvVars: !input.hasNoVariables,
             steps,
             onPicture: (picture) => pictures.push(picture),
+            onCover: (picture) => covers.push(picture),
           });
+          if (covers[0]) await saveCover(internalKey, projectId, covers[0]);
           if (pictures[0] && messageId) await savePicture(internalKey, messageId, pictures[0]);
           // A failed check has errors to fix first; its next passing one brings the warning.
           const words = toolResultError({ data: result }) ? null : userWords?.() ?? null;
