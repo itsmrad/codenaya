@@ -15,7 +15,8 @@ describe("checkStarterManifest", () => {
     // vite/plugin-react pins see the starters' newer ones as info, not failures.
     const result = checkStarterManifest((name) => pins.filter((pin) => pin.name === name).map((pin) => pin.version));
     expect(result.failures).toEqual([]);
-    expect(result.info.every((line) => line.includes("(webcontainer)"))).toBe(true);
+    // Expo sets its own React and TypeScript versions, so they differ from the web starters' too.
+    expect(result.info.filter((line) => !/\(webcontainer\)|^info: (?:react|react-dom|typescript)@/.test(line))).toEqual([]);
     expect(result.summary).toContain(`${pins.length} exact pins; 0 failures`);
   });
 
