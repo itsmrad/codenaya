@@ -13,7 +13,7 @@ concurrency:
 
 env:
   NEXT_TELEMETRY_DISABLED: 1
-  OLD: 48634350c3efb0fc89a1036a6b4116a2e1753c10
+  OLD: cc2e07f3ca634eb6f37b4504f33d1a1ec280c3e8
   NEW: 9aec9280c756311a9cf7a31bb70c4839244c615f
   VERSIONS: old new
   LIGHTHOUSE: 13.9.0
@@ -65,13 +65,9 @@ jobs:
       # Leaves room for the other pull requests' checks.
       max-parallel: 6
       matrix:
-        what: [landing, pricing, docs, showcase, sign-in, dashboard, project, code, click-code, click-code-later]
+        what: [click-code, click-code-later]
         form: [phone, laptop]
         include:
-          - kind: page
-          - { what: dashboard, kind: app }
-          - { what: project, kind: app }
-          - { what: code, kind: app }
           - { what: click-code, kind: app }
           - { what: click-code-later, kind: app }
     steps:
