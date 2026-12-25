@@ -1,6 +1,6 @@
-export type Framework = "vite" | "next" | "tanstack-start";
+export type Framework = "vite" | "next" | "tanstack-start" | "expo";
 
-type PackageJson = { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
+type PackageJson = { scripts?: Record<string, unknown>; dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
 
 const hasDep = (pkg: PackageJson | null | undefined, name: string) =>
   !!(pkg?.dependencies?.[name] ?? pkg?.devDependencies?.[name]);
@@ -8,7 +8,7 @@ const hasDep = (pkg: PackageJson | null | undefined, name: string) =>
 /**
  * The framework a project is built with, from its root file paths (and its
  * parsed package.json, when given): Next.js wins over TanStack Start, which
- * wins over plain Vite (a Start app has a vite.config too); null when none.
+ * wins over plain Vite (a Start app has a vite.config too), then Expo; null when none.
  */
 export const detectFramework = (paths: Iterable<string>, pkg?: PackageJson | null): Framework | null => {
   const all = [...paths];
@@ -21,9 +21,17 @@ export const detectFramework = (paths: Iterable<string>, pkg?: PackageJson | nul
   if (hasDep(pkg, "@tanstack/react-start") || (!pkg && usesVite && all.includes("src/routes/__root.tsx"))) {
     return "tanstack-start";
   }
-  return usesVite ? "vite" : null;
+  if (usesVite) return "vite";
+  if (!pkg) {
+    // Expo Router's root layout beside an app config is the tell.
+    return all.some((path) => /^app\.(?:json|config\.[cm]?[jt]s)$/.test(path)) &&
+      all.some((path) => /^(?:src\/)?app\/_layout\.[jt]sx?$/.test(path)) ? "expo" : null;
+  }
+  // A dev script that runs something else (a server beside the app) keeps deciding for itself.
+  const dev = pkg.scripts?.dev;
+  return hasDep(pkg, "expo") && (typeof dev !== "string" || /\bexpo\b/.test(dev)) ? "expo" : null;
 };
 
-/** Frameworks with a server the in-browser engine can't run, so the preview always uses the E2B sandbox. */
+/** Frameworks whose dev server the in-browser engine can't run, so the preview always uses the E2B sandbox. */
 export const needsSandbox = (framework: Framework | null | undefined) =>
-  framework === "next" || framework === "tanstack-start";
+  framework === "next" || framework === "tanstack-start" || framework === "expo";

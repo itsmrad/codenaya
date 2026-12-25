@@ -21,6 +21,7 @@ import {
   installWithDevServerStopped,
   isBootInstall,
   BOOT_INSTALL_ENVS,
+  devServerGone,
   isPortOpen,
   killTreeCommand,
   proxyTargetPort,
@@ -60,6 +61,33 @@ describe("isPortOpen", () => {
     await expect(isPortOpen(sandbox, 5173)).resolves.toBe(false);
     run.mockRejectedValue(new Error("probe timeout"));
     await expect(isPortOpen(sandbox, 5173)).resolves.toBe(false);
+  });
+});
+
+describe("devServerGone (#345)", () => {
+  const INSTALL = [{ pid: 3, cmd: "npm", args: ["install"], envs: {} }];
+  /** One probe and one process list per check, the last one repeated. */
+  const watched = (checks: Array<[open: boolean, processes?: unknown[] | Error]>) => {
+    let at = -1;
+    return {
+      run: vi.fn(async () => ({ exitCode: 0, stdout: checks[Math.min(++at, checks.length - 1)][0] ? "open" : "", stderr: "" })),
+      listCommands: vi.fn(async () => {
+        const processes = checks[Math.min(at, checks.length - 1)][1] ?? [];
+        if (processes instanceof Error) throw processes;
+        return processes;
+      }),
+    };
+  };
+
+  it("needs three checks in a row without an answer", async () => {
+    const sandbox = watched([[false], [false], [true], [false]]);
+    await expect(devServerGone(sandbox as never, 8081, () => false, 1)).resolves.toBe(true);
+    expect(sandbox.run).toHaveBeenCalledTimes(6);
+  });
+
+  it.each([["an install has it stopped", INSTALL], ["the sandbox can't be asked", new Error("gone")]])("says nothing while %s", async (_name, processes) => {
+    const sandbox = watched([[false, processes]]);
+    await expect(devServerGone(sandbox as never, 8081, () => sandbox.run.mock.calls.length >= 5, 1)).resolves.toBe(false);
   });
 });
 

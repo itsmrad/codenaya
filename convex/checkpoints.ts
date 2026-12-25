@@ -318,7 +318,7 @@ async function restoreCheckpoint(
 }
 
 /** Tools that may have changed files, whatever their step says: a stopped write can have saved some. */
-const CHANGING_TOOLS: ReadonlySet<string> = new Set([...FILE_WRITE_TOOLS, "scaffoldViteApp", "delegateTasks"]);
+const CHANGING_TOOLS: ReadonlySet<string> = new Set([...FILE_WRITE_TOOLS, "scaffoldViteApp", "scaffoldExpoApp", "delegateTasks"]);
 
 /**
  * After a restore of `restored`: the runs whose changes it took back end as

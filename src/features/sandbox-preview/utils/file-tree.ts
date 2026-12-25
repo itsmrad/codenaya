@@ -32,7 +32,7 @@ export const hasRootPackageJson = (files: FileDoc[]) =>
 
 /** Whether a page still has the "App" heading every starter comes with: nothing of the user's to show yet. */
 export const hasStarterPage = (files: readonly { content?: string }[]) =>
-  files.some((file) => file.content?.includes('tracking-tight">App</h1>'));
+  files.some((file) => file.content?.includes('tracking-tight">App</h1>') || file.content?.includes("colors.text }]}>App</Text>"));
 
 /**
  * Convert flat Convex files to a flat list of { path, content } for E2B.

@@ -530,6 +530,37 @@ describe("POST /api/sandbox after ready (#492)", () => {
     }
   });
 
+  it("boots Expo's web version on its port, and says so when its server is gone (#345)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const boot = bootableSandbox("sbx_expo");
+    let down = false;
+    const run = boot.run.getMockImplementation()!;
+    boot.run.mockImplementation(async (cmd, options) => (down && cmd.startsWith("node -e ") ? { exitCode: 0, stdout: "", stderr: "" } : run(cmd, options)));
+    mocks.sandboxCreate.mockResolvedValue(boot.sandbox);
+    const res = await POST(new Request("http://localhost/api/sandbox", {
+      method: "POST",
+      body: JSON.stringify({ files: [{ path: "package.json", content: JSON.stringify({ dependencies: { expo: "58.1.5" } }) }] }),
+    }));
+    const reader = res.body!.getReader();
+    try {
+      await vi.waitFor(() => expect(boot.pendingInstalls()).toBe(1));
+      boot.finishInstall();
+      await readUntil(reader, "ready");
+      expect(boot.run).toHaveBeenCalledWith(DEV_START_COMMAND, expect.objectContaining({
+        envs: expect.objectContaining({ [DEV_COMMAND_ENV]: "EXPO_NO_TELEMETRY=1 npx expo start --web --port 8081" }),
+      }));
+      down = true;
+      const failure = readUntil(reader, "error");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await failure).toContain("The app's server stopped");
+      expect(boot.sandbox.kill).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      await drain(reader);
+      forgetSandbox("sbx_expo");
+    }
+  });
+
   it.each([
     ["a new boot, by the provider's word", undefined, async () => ({ metadata: { userId: "user_1" }, endAt: new Date(Date.now() + 3_600_000) }), 3_600_000],
     ["a resumed boot, whose sandbox is older", "sbx_ends", async () => ({ metadata: { userId: "user_1" }, endAt: new Date(Date.now() + 1_200_000) }), 1_200_000],

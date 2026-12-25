@@ -1,4 +1,4 @@
-import { appendHostFlag, detectFrameworkFromFiles } from "../utils/dev-command";
+import { appendHostFlag, EXPO_PORT, detectFrameworkFromFiles } from "../utils/dev-command";
 import { listCommands, runOrThrow } from "./provider/helpers";
 import type { Sandbox, SandboxCommand } from "./provider/types";
 
@@ -124,7 +124,7 @@ export const fallbackDevStart = (
   const framework = detectFrameworkFromFiles(files, devCommand);
   const command = devCommand || appendHostFlag("npm run dev", framework);
   // A sync carries only changed files, so non-Next means Vite even without vite.config.
-  const readyPort = proxyPort ?? (framework === "next" ? 3000 : 5173);
+  const readyPort = proxyPort ?? (framework === "next" ? 3000 : framework === "expo" ? EXPO_PORT : 5173);
   return { command, cwd, envs: { ...DEV_SERVER_ENVS, [DEV_COMMAND_ENV]: command }, readyPort };
 };
 
@@ -233,6 +233,29 @@ export const restartDevServerIfDown = async (sandbox: Sandbox, { port, start }: 
   await stopDevServers(sandbox, running, start.cwd, timeoutMs);
   await startDevServer(sandbox, start, { requestTimeoutMs: timeoutMs });
   return true;
+};
+
+/** Checks in a row without an answer before a dev server counts as gone: more than a restart takes. */
+const DOWN_CHECKS = 3;
+
+/**
+ * Resolves with true once the dev server stopped answering for good, such as Metro killed for
+ * its memory, and with false when `isOver` ends the watch. An install stops it on purpose, and a
+ * sandbox that can't be asked says nothing about it.
+ */
+export const devServerGone = async (sandbox: Sandbox, port: number, isOver: () => boolean, everyMs = 10_000) => {
+  let misses = 0;
+  while (true) {
+    await new Promise((resolve) => setTimeout(resolve, everyMs));
+    if (isOver()) return false;
+    if (await isPortOpen(sandbox, port)) {
+      misses = 0;
+      continue;
+    }
+    const running = await listCommands(sandbox, { requestTimeoutMs: SHORT_CALL_MS }).catch(() => null);
+    misses = !running || running.some((command) => isBootInstall(command)) ? 0 : misses + 1;
+    if (misses >= DOWN_CHECKS) return !isOver();
+  }
 };
 
 const devStartOf = (dev: SandboxCommand): DevStart => ({ command: dev.envs[DEV_COMMAND_ENV], envs: dev.envs, cwd: dev.cwd });

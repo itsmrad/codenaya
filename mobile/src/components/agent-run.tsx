@@ -42,6 +42,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   createImage: ImagePlus,
   createFolder: FolderPlus,
   scaffoldViteApp: FolderPlus,
+  scaffoldExpoApp: FolderPlus,
   updateFile: FilePen,
   editFile: FilePen,
   renameFile: FileSymlink,
@@ -200,7 +201,7 @@ const TINTS: Record<string, string> = {
 
 /** The icon's tint by what the step did: added green, edited orange, removed red, the rest their own colour. */
 const toolTint = (tool = "", c: Colors) =>
-  ["writeFiles", "createFiles", "createImage", "createFolder", "scaffoldViteApp"].includes(tool) ? c.success
+  ["writeFiles", "createFiles", "createImage", "createFolder", "scaffoldViteApp", "scaffoldExpoApp"].includes(tool) ? c.success
   : ["updateFile", "editFile", "renameFile"].includes(tool) ? c.brandText
   : tool === "deleteFiles" ? c.destructive
   : (TINTS[tool] ?? (tool.includes("__") ? "#6366f1" : c.mutedForeground));

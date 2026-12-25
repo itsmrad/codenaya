@@ -1,5 +1,6 @@
 import { DIRECTION_PARTS, STYLE_BAN, STYLE_GUIDE } from "../design-style";
 import { KNOWN_GOOD_VERSIONS_LINES } from "./known-good-versions";
+import { EXPO_MODULES_LINE } from "./expo-starter";
 import type { Framework } from "@/features/sandbox-preview/utils/framework";
 
 /**
@@ -394,7 +395,7 @@ Add a gallery page with my own photos
 </response_format>`;
 
 export const CODING_AGENT_SYSTEM_PROMPT = codingPrompt(true);
-/** For a run without the scaffoldViteApp tool: a Next.js or TanStack Start app, or a swarm worker. */
+/** For a run without the scaffoldViteApp tool: a Next.js, TanStack Start or Expo app, or a swarm worker. */
 export const CODING_AGENT_PROMPT_NO_SCAFFOLD = codingPrompt(false);
 
 /** Added to the system prompt only for a TanStack Start project or an explicit Start request, so other runs don't pay for it. */
@@ -430,6 +431,35 @@ TANSTACK START:
 - Server code goes in createServerFn from "@tanstack/react-start" (createServerFn({ method: "POST" }).validator(schema).handler(...); .inputValidator() no longer exists) or *.server.ts files. Browser code reads only import.meta.env.VITE_*; process.env and secrets stay inside server functions
 - Routing: Link and useNavigate from @tanstack/react-router, never react-router-dom
 </tanstack_start>
+`;
+
+/** Added to the system prompt only for an Expo project or a clear phone app request, with EXPO_ENABLED, so other runs don't pay for it. */
+export const EXPO_NOTE = `
+
+<expo>
+This is a phone app for iOS and Android: Expo SDK 58, managed workflow, Expo Router, TypeScript. These rules replace the ones above on Vite, Next.js, index.html, Tailwind, shadcn/ui, CSS files, lucide-react, sonner, web fonts and stack versions. The rest still holds.
+- Screens are files in src/app/ (index.tsx, settings.tsx, item/[id].tsx, a (tabs)/ folder with its own _layout.tsx). Each default-exports its component; src/app/_layout.tsx holds the root Stack. Navigate with Link and useRouter from expo-router. Everything else goes in src/components, src/hooks and src/lib, never in src/app/.
+- Only React Native components: View, Text, Pressable, TextInput, ScrollView, FlatList (every long list), Image, Modal. No HTML tags, className, DOM or window APIs. Every string sits inside a Text.
+- Style with StyleSheet.create, and colors and spacing from src/theme.ts: change that file for the app's look, light and dark. Icons come from @expo/vector-icons.
+- Keep content clear of the notch with SafeAreaView or useSafeAreaInsets from react-native-safe-area-context, and inputs clear of the keyboard with KeyboardAvoidingView. Touch targets are at least 44 points; give every icon button an accessibilityLabel.
+- The preview is the web version, the phone runs the same code in Expo Go: use only modules that Expo Go has, and give a feature the web lacks a plain fallback with Platform.OS. A .web.tsx or .native.tsx file needs a plain .tsx beside it.
+- Keep the versions in package.json. Add modules with these: ${EXPO_MODULES_LINE}. Never create ios/ or android/ folders, and leave the dev script as it is.
+- Browser and phone code reads only process.env.EXPO_PUBLIC_* variables, and anyone can read those: no secrets.
+- Tell the user it is a phone app that the preview shows as its web version. Never say it is in an app store.
+</expo>
+`;
+
+export const EXPO_STARTER_IN_PLACE_NOTE =
+  "(This project already has the Expo starter and nothing else: package.json, app.json, tsconfig.json, expo-env.d.ts, src/theme.ts, src/app/_layout.tsx and src/app/index.tsx. It runs in the preview as it is, so don't scaffold it again: build on these files, set the app's name in app.json, and replace the placeholder screen in src/app/index.tsx.)";
+
+export const EXPO_STARTER_RECOVERY_NOTE =
+  "(The original user prompt asks for a phone app, but its Expo starter is incomplete or missing. Call scaffoldExpoApp first; it keeps files that exist. Then make src/app/index.tsx the first runnable screen for the actual request, preserving any existing user code. Never add index.html, vite.config.ts or src/main.tsx. Keep the app runnable between writes and complete the normal final checkBuild, fix and verification workflow.)";
+
+export const EXPO_FIRST_BUILD_APP_NOTE = `
+
+## First build: show the user's app early
+Override the entry-points-last workflow: with the Expo starter in place, first set the app's colors in src/theme.ts, then write a small, immediately runnable src/app/index.tsx in that style for the user's actual request. Use the requested product name, meaningful domain-specific copy and representative data, never a generic loading shell or placeholder.
+Import only existing files and installed packages, and keep the root Stack, StatusBar and ErrorBoundary in src/app/_layout.tsx. Then complete every requested feature, adding screens and components only after their files exist. Keep the app runnable between writes; this first screen is an intermediate step. Retain the normal final checkBuild, fix and verification workflow.
 `;
 
 /** Added to the request when the project holds only the seeded Vite starter (#338). */
@@ -478,6 +508,7 @@ export const STARTER_NOTES: Record<Framework, { firstBuild: string; inPlace: str
   vite: { firstBuild: FIRST_BUILD_APP_NOTE, inPlace: STARTER_IN_PLACE_NOTE },
   next: { firstBuild: NEXT_FIRST_BUILD_APP_NOTE, inPlace: NEXT_STARTER_IN_PLACE_NOTE, recovery: NEXT_STARTER_RECOVERY_NOTE },
   "tanstack-start": { firstBuild: START_FIRST_BUILD_APP_NOTE, inPlace: START_STARTER_IN_PLACE_NOTE, recovery: START_STARTER_RECOVERY_NOTE },
+  expo: { firstBuild: EXPO_FIRST_BUILD_APP_NOTE, inPlace: EXPO_STARTER_IN_PLACE_NOTE, recovery: EXPO_STARTER_RECOVERY_NOTE },
 };
 
 /** Trials of install and start commands one run may make; each uses a sandbox for up to four minutes. */

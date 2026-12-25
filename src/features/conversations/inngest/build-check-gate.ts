@@ -19,6 +19,7 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   "deleteFiles",
   "createImage",
   "scaffoldViteApp",
+  "scaffoldExpoApp",
   "delegateTasks",
 ]);
 

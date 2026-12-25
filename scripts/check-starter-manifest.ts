@@ -6,6 +6,7 @@ import semver from "semver";
 import { VITE_REACT_STARTER } from "../src/features/conversations/inngest/vite-starter";
 import { NEXT_APP_STARTER } from "../src/features/conversations/inngest/next-starter";
 import { TANSTACK_START_STARTER } from "../src/features/conversations/inngest/tanstack-start-starter";
+import { EXPO_STARTER } from "../src/features/conversations/inngest/expo-starter";
 import { WEBCONTAINER_VITE_PINS } from "../src/features/webcontainer-preview/utils/vite-pin";
 
 type Pin = { name: string; version: string; users: string[] };
@@ -20,7 +21,7 @@ export function starterPins(): Pin[] {
       pins.set(`${name}@${version}`, pin);
     }
   };
-  for (const [kind, files] of Object.entries({ vite: VITE_REACT_STARTER, next: NEXT_APP_STARTER, start: TANSTACK_START_STARTER })) {
+  for (const [kind, files] of Object.entries({ vite: VITE_REACT_STARTER, next: NEXT_APP_STARTER, start: TANSTACK_START_STARTER, expo: EXPO_STARTER })) {
     const pkg = JSON.parse(files.find(({ path }) => path === "package.json")!.content);
     add(kind, pkg.dependencies);
     add(kind, pkg.devDependencies);
