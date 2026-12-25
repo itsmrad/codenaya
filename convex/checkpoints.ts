@@ -400,7 +400,7 @@ export const list = query({
       messageId,
       label,
       fileCount,
-      version,
+      ...(version === undefined ? {} : { version }),
     }));
   },
 });
