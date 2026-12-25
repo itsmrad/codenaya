@@ -29,7 +29,7 @@ export function Face({ name, src, className }: { name: string; src?: string; cla
   );
 }
 
-// src/components/chat-frame.tsx: open only matters on phones
+// src/components/chat-frame.tsx: open is for phones
 type Chat = { id: string; name: string; last: string; when: string; unread: number; src?: string };
 export function ChatFrame({ title, chats, picked, open, onPick, theme, children }: { title: string; chats: Chat[]; picked: string; open: boolean; onPick: (id: string) => void; theme: ReactNode; children: ReactNode }) {
   const [slim, setSlim] = useState(false);
@@ -61,7 +61,7 @@ export function ChatFrame({ title, chats, picked, open, onPick, theme, children 
   );
 }
 
-// src/components/thread.tsx: from "me" is the user; plain is the assistant’s name
+// src/components/thread.tsx: from "me" is the user; plain the assistant’s name
 type Message = { id: string; from: string; at: string; text: string };
 export function Thread({ name, about, messages, newFrom, waiting, writing, plain, onBack, onSend }: { name: string; about: string; messages: Message[]; newFrom?: string; waiting?: string; writing?: string; plain?: string; onBack: () => void; onSend: (text: string) => void }) {
   const [text, setText] = useState(""), end = useRef<HTMLDivElement>(null);
@@ -93,7 +93,7 @@ export function Thread({ name, about, messages, newFrom, waiting, writing, plain
         <div ref={end} />
       </div>
       <form className="flex gap-2.5 px-4 pt-1.5 pb-4 md:px-6 md:pb-5" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onSend(text.trim()); setText(""); }}>
-        <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message" placeholder="Write a message" autoComplete="off" className="h-[54px] min-w-0 flex-1 rounded-full bg-secondary px-5 text-[17px] outline-3 outline-transparent focus:bg-border placeholder:text-muted-foreground" />
+        <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message" placeholder="Write a message" autoComplete="off" className="h-[54px] min-w-0 flex-1 rounded-full border border-input bg-secondary px-5 text-[17px] outline-3 outline-transparent focus:bg-border placeholder:text-muted-foreground" />
         <button aria-label="Send" className="grid size-[54px] shrink-0 place-items-center rounded-full bg-field-1 text-field-foreground transition active:scale-90"><ArrowUp className="size-6" strokeWidth={2.6} /></button>
       </form>
     </>

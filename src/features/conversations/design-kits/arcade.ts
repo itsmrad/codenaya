@@ -69,7 +69,7 @@ export function QuestList({ quests, onToggle, onAdd }: { quests: { id: string; n
         </button>
       ))}
       <form className="mt-4 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onAdd(name.trim()); setName(""); }}>
-        <input value={name} onChange={(event) => setName(event.target.value)} aria-label="New quest" placeholder="New quest" className="h-14 min-w-0 flex-1 border-b-3 border-muted-foreground/60 bg-transparent placeholder:text-muted-foreground" />
+        <input value={name} onChange={(event) => setName(event.target.value)} aria-label="New quest" placeholder="New quest" className="h-14 min-w-0 flex-1 border-b-3 border-input bg-transparent placeholder:text-muted-foreground" />
         <Button className="steps h-14 rounded-none px-6 text-base">Add quest</Button>
       </form>
     </section>

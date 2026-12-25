@@ -36,6 +36,7 @@ describe("paletteFrom", () => {
           ...theme.fields.map((_, at) => ["field-foreground", `field-${at + 1}`])];
         for (const [front, on] of pairs) if (contrast(tokens[front], tokens[on]) < 4.5) weak.push(`${main} ${second} ${mode} ${front} ${tokens[front]} on ${on} ${tokens[on]} ${contrast(tokens[front], tokens[on]).toFixed(2)}`);
         if (contrast(tokens.ring, tokens.background) < 3) weak.push(`${main} ${mode} ring`);
+        for (const ground of ["background", "card"]) if (contrast(tokens.input, tokens[ground]) < 3) weak.push(`${main} ${mode} input on ${ground}`);
       }
     }
     expect(weak).toEqual([]);
@@ -122,7 +123,7 @@ describe("coloursInWords", () => {
 describe("a kit in the user's colours", () => {
   const NAMES = Object.keys(DESIGN_KITS) as DesignKitName[];
   /** Tokens, class names and code apart: what the text tells the agent. */
-  const prose = (section: string) => section.replace(/^[\s\S]*?design direction of this new app is decided: [^:]*:/, "").split("Theme file, over")[0].split("Do not name another")[0] + section.split(/Fonts: .*\n/)[1].split("```tsx")[0].replace("Light and dark:", "");
+  const prose = (section: string) => section.replace(/^[\s\S]*?design direction of this new app is decided: [^:]*:/, "").split("Theme file, over")[0].split("It replaces the style guide")[0] + section.split(/Fonts: .*\n/)[1].split("```tsx")[0].replace("Light and dark:", "");
 
   // The edge under a button and the layer that makes words readable on a photo stay dark.
   const KEPT = /darker lower edge|plain dark layer|font-black/g;
