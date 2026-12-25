@@ -1,11 +1,16 @@
-@import "tailwindcss";
+/* This file blocks the first paint of every page, so Tailwind reads the app's own code only. What the agent
+   writes into other people's projects (design kits, starters) and the tests name hundreds of classes nobody here shows. */
+@import "tailwindcss" source("..");
 @import "tw-animate-css";
 @import "@clerk/ui/themes/shadcn.css";
 
 /* Streamdown marks ordered lists with `list-decimal`, but Tailwind does not scan
    node_modules and nothing in src/ uses it, so Preflight would strip the
-   numbers (#286). */
-@source inline("list-decimal");
+   numbers (#286). The others are its too: rules, wide blocks and the spinner of a diagram. */
+@source inline("list-decimal list-inside my-6 h-[46px] w-4 space-x-2 border-b-2 appearance-none");
+@source not "../**/*.test.{ts,tsx}";
+@source not "../features/conversations/design-kits";
+@source not "../features/conversations/inngest";
 
 /* The nearest `.light` or `.dark` wins, so the landing page can pick its own
    theme inside the app's: a `.light` subtree of a dark app, or the reverse. */
