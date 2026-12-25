@@ -142,13 +142,14 @@ export const MarketingNavbar = ({
         </div>
 
         <div className="-mr-2 ml-auto flex items-center gap-1 md:hidden">
-          {themeToggle}
           {isSignedIn === true && <UserMenu avatarClassName="size-7" />}
           {signedOut && (
             <Button asChild className={navButton}>
               <Link href={SIGN_UP_URL}>Sign up</Link>
             </Button>
           )}
+          {/* After the account's button, which comes late, once Clerk has answered: it must not push the switch aside. */}
+          {themeToggle}
           <Sheet>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" aria-label="Toggle menu" className="rounded-md">

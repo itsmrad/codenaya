@@ -1,8 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
-/** A user who is always signed in. Only what the app imports from Clerk. */
+/** A user who is signed in, unless a test says otherwise. Only what the app imports from Clerk. */
 const session = {
   isLoaded: true,
   isSignedIn: true,
@@ -17,7 +17,17 @@ const user = {
 };
 const Children = ({ children }: { children?: ReactNode }) => <>{children}</>;
 
-export const useAuth = () => session;
+declare global {
+  interface Window {
+    /** What a test has Clerk say about the visitor; an "auth" event tells the page. Undefined inside: no answer yet. */
+    __auth?: { isLoaded: boolean; isSignedIn?: boolean };
+  }
+}
+const onAnswer = (tell: () => void) => {
+  window.addEventListener("auth", tell);
+  return () => window.removeEventListener("auth", tell);
+};
+export const useAuth = () => useSyncExternalStore<{ isLoaded: boolean; isSignedIn?: boolean }>(onAnswer, () => window.__auth ?? session, () => session);
 export const useUser = () => user;
 export const useReverification = <T,>(action: T) => action;
 export const ClerkProvider = Children;
