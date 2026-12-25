@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { chromium, firefox, webkit } from "@playwright/test";
 
 import { VITE_REACT_STARTER } from "../src/features/conversations/inngest/vite-starter";
@@ -43,13 +44,28 @@ export function Panel() {
 `;
 const PANEL = "/src/components/Panel.tsx";
 const APP = "/src/App.tsx";
-const EXPECTED: Record<string, string[]> = {
-  plain: [PANEL, APP],
-  two: [PANEL, APP],
-  ui: ["/src/components/ui/button.tsx", PANEL],
-  icon: [PANEL, APP],
-  library: ["/src/components/ui/tabs.tsx", PANEL],
-  inner: [PANEL, APP],
+const MAIN = "/src/main.tsx";
+interface Sources {
+  own: boolean;
+  files: string[];
+}
+const EXPECTED: Record<string, Sources> = {
+  plain: { own: true, files: [PANEL, APP, MAIN] },
+  two: { own: true, files: [PANEL, APP, MAIN] },
+  ui: { own: true, files: ["/src/components/ui/button.tsx", PANEL, APP] },
+  icon: { own: false, files: [PANEL, APP, MAIN] },
+  library: { own: false, files: ["/src/components/ui/tabs.tsx", PANEL, APP] },
+  inner: { own: true, files: [PANEL, APP, MAIN] },
+};
+// Safari's stacks lack a component that returns the element straight away, so a file can be missing.
+// Never a wrong one, and never "made in" for a file that only uses the element.
+const EXPECTED_WEBKIT: Record<string, Sources> = {
+  plain: { own: true, files: [PANEL, MAIN] },
+  two: { own: true, files: [PANEL, MAIN] },
+  ui: { own: false, files: [PANEL, MAIN] },
+  icon: { own: false, files: [PANEL, MAIN] },
+  library: { own: false, files: [PANEL, MAIN] },
+  inner: { own: true, files: [PANEL, MAIN] },
 };
 
 const write = (path: string, content: string) => {
@@ -61,7 +77,7 @@ const write = (path: string, content: string) => {
 const ide = createServer((_request, response) => {
   response.setHeader("content-type", "text/html").end(`<!doctype html><title>IDE</title>
 <iframe src="http://localhost:${APP_PORT}/" width="800" height="600"></iframe>
-<script>window.picked = []; addEventListener("message", ({ data }) => { if (data.kind === "select:picked") picked.push(data.element.sources ?? []); });</script>`);
+<script>window.picked = []; addEventListener("message", ({ data }) => { if (data.kind === "select:picked") picked.push(data.element.sources ?? null); });</script>`);
 });
 
 const problems: string[] = [];
@@ -95,8 +111,8 @@ try {
         // Dispatched, as a mark on top of the page or a moving element is not what this is about.
         await app.locator(`#${id}`).dispatchEvent("click");
         await page.waitForFunction((count) => (window as unknown as { picked: unknown[] }).picked.length > count, before, { timeout: 10_000 });
-        const sources = await page.evaluate(() => (window as unknown as { picked: string[][] }).picked.at(-1)!);
-        const right = EXPECTED[id].every((file, i) => sources[i] === file);
+        const sources = await page.evaluate(() => (window as unknown as { picked: (Sources | null)[] }).picked.at(-1)!);
+        const right = isDeepStrictEqual(sources, (type === webkit ? EXPECTED_WEBKIT : EXPECTED)[id]);
         console.log(`${right ? "ok " : "BAD"} ${type.name()} ${when} #${id}: ${JSON.stringify(sources)}`);
         if (!right) problems.push(`${type.name()} ${when} #${id}`);
       };

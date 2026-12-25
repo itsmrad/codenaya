@@ -98,10 +98,13 @@ export function installPreviewBridge(
   };
   // Development React notes where each element was made: React 19 as a stack with the
   // module's address, React 18 as a file name. The nearest file first, then those of the
-  // components around it. Files of packages are left out.
+  // components around it. Files of packages are left out. `own` is false when the element's own
+  // file is not known, only what uses it: a package made it, or Safari left its caller out of the
+  // stack, which it does for the element a component returns (proper tail calls).
   const sourcesOf = (target: Element) => {
     type Fiber = { _debugStack?: { stack?: unknown } | string | null; _debugSource?: { fileName?: unknown } | null; _debugOwner?: Fiber | null };
     const files: string[] = [];
+    let own = false;
     try {
       let fiber: Fiber | null | undefined;
       // Nothing of React's on it, as in text set as HTML: the element around it.
@@ -119,12 +122,13 @@ export function installPreviewBridge(
         if (fiber._debugSource?.fileName) found.push(String(fiber._debugSource.fileName).split("\\").join("/"));
         const file = found.find((path) => !path.includes("/node_modules/") && !path.startsWith("/@"));
         if (file && file.length <= 512 && !files.includes(file)) files.push(file);
+        if (i === 0) own = files.length > 0;
         fiber = fiber._debugOwner;
       }
     } catch {
       // React's own fields can change with any version.
     }
-    return files.length > 0 ? files : undefined;
+    return files.length > 0 ? { own, files } : undefined;
   };
   const describe = (target: Element) => {
     const rect = target.getBoundingClientRect();
@@ -404,8 +408,8 @@ export const pickedElement = z.object({
   domPath: z.string().max(512),
   siblingText: z.string().max(300).optional(),
   rect: z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite(), height: z.number().finite() }),
-  /** The files it was made in, nearest first, as the page names them. Untrusted: match them with the project's own files. */
-  sources: z.array(z.string().max(512)).max(3).optional(),
+  /** The files it was made in (`own`) and used in, nearest first, as the page names them. Untrusted: match them with the project's own files. */
+  sources: z.object({ own: z.boolean(), files: z.array(z.string().max(512)).min(1).max(3) }).optional(),
 });
 export type PickedElement = z.infer<typeof pickedElement>;
 

@@ -218,14 +218,15 @@ describe("installPreviewBridge", () => {
       const target = Object.assign(new ElementStub(), { "__reactFiber$x1": fiber });
       listeners.message({ source: win.parent, origin: "https://ide.example", data: { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "select:on" } });
       listeners.click({ target, preventDefault: vi.fn(), stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn() });
-      return (posted[0] as unknown as { element: { sources?: string[] } }).element.sources;
+      return (posted[0] as unknown as { element: { sources?: unknown } }).element.sources;
     };
     const deps = `${origin}/node_modules/.vite/deps/react-dom_client.js?v=1:1:1`;
     const app = { _debugStack: { stack: `App@${origin}/src/App.tsx:3:4\nreact_stack_bottom_frame@${deps}\nx@${origin}/src/main.tsx:1:1` } };
     const button = { _debugStack: { stack: `Error: react-stack-top-frame\n    at Form (${origin}/src/my%20forms/Form.tsx?t=17:20:5)` }, _debugOwner: app };
     expect(pick({ _debugStack: { stack: `Error\n    at jsxDEV (${deps})\n    at Slot (https://cdn.example/src/evil.js:1:1)` }, _debugOwner: button }))
-      .toEqual(["/src/my forms/Form.tsx", "/src/App.tsx"]);
-    expect(pick({ _debugSource: { fileName: "/home/user/app/src/App.tsx" } })).toEqual(["/home/user/app/src/App.tsx"]);
+      .toEqual({ own: false, files: ["/src/my forms/Form.tsx", "/src/App.tsx"] });
+    expect(pick(button)).toEqual({ own: true, files: ["/src/my forms/Form.tsx", "/src/App.tsx"] });
+    expect(pick({ _debugSource: { fileName: "/home/user/app/src/App.tsx" } })).toEqual({ own: true, files: ["/home/user/app/src/App.tsx"] });
     expect(pick({})).toBeUndefined();
   });
   it("finds the element a circled area or a click is about, for the parent only", () => {
