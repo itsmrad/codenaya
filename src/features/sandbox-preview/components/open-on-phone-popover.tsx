@@ -23,7 +23,7 @@ interface OpenOnPhonePopoverProps {
 }
 
 /** Expo Go's form of a running Expo preview's address, while opening it on a phone is switched on (#345). */
-export const expoGoUrl = (framework: string, previewUrl: string | null | undefined) =>
+export const expoGoUrl = (framework: string | null, previewUrl: string | null | undefined) =>
   process.env.SHOW_EXPO_PHONE === "true" && framework === "expo" && previewUrl ? `exps://${new URL(previewUrl).host}` : null;
 
 export const OpenOnPhonePopover = ({
