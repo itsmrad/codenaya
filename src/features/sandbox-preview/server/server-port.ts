@@ -42,7 +42,9 @@ export function parsePortFromOutput(output: string): number | null {
  * 2. Check if the port was already detected from stdout
  * 3. If not, poll common dev server ports
  *
- * Returns the port number, or null if nothing found.
+ * A printed port is only a hint: it counts once it accepts a connection.
+ *
+ * Returns the port number, or null if none answered in time.
  */
 export async function waitForServerPort(
   sandbox: Sandbox,
@@ -56,7 +58,8 @@ export async function waitForServerPort(
 
   while (Date.now() - start < maxWaitMs) {
     // First, check if stdout already told us the port
-    const detected = savedPort ? null : getDetectedPort();
+    const seen = getDetectedPort();
+    const detected = savedPort ? null : seen;
     if (detected) {
       // Verify the port is actually responding
       const isOpen = await isPortOpen(sandbox, detected);
@@ -65,16 +68,19 @@ export async function waitForServerPort(
 
     // Fall back to scanning common ports
     for (const port of commonPorts) {
+      if (getDetectedPort() !== seen) break; // The server just named its port: try that one
       if (port === 4000) continue; // Skip proxy port
       const isOpen = await isPortOpen(sandbox, port);
       if (isOpen) return port;
     }
 
-    await new Promise((resolve) => setTimeout(resolve, checkInterval));
+    // Cut short as soon as the output names a port (#338): reading it costs no sandbox call.
+    const nextScan = Date.now() + checkInterval;
+    while (Date.now() < nextScan && getDetectedPort() === seen) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
 
-  if (savedPort) return null;
-  // Last resort: return the detected port even if we couldn't verify
-  // (the server might be slow to respond to curl but is actually running)
-  return getDetectedPort();
+  // A port that was only printed is not a running server.
+  return null;
 }
