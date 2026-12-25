@@ -15,7 +15,7 @@ const Pictures = ({ path, before, after }: { path: string } & Omit<PinPictures, 
       Compare the pictures<span className="sr-only"> of {path}</span>
       <ChevronRightIcon className="size-3.5 transition-transform group-open/pin:rotate-90 motion-reduce:transition-none" aria-hidden />
     </summary>
-    <div className="mt-2 grid grid-cols-2 gap-3">
+    <div className="mt-2 grid gap-3">
       {[{ label: "Pinned", url: before }, { label: "After this run", url: after }].map(({ label, url }) => (
         <figure key={label} className="min-w-0">
           <a href={url} target="_blank" rel="noreferrer" className="block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -26,7 +26,8 @@ const Pictures = ({ path, before, after }: { path: string } & Omit<PinPictures, 
               crossOrigin="anonymous"
               alt={`${path}, ${label.toLowerCase()}`}
               loading="lazy"
-              className="h-40 w-full rounded-md border object-cover object-top"
+              // The full width of the page, or a change at its side would not show here.
+              className="max-h-60 w-full rounded-md border object-cover object-top"
             />
           </a>
           <figcaption className="mt-1">{label}</figcaption>
