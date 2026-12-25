@@ -36,7 +36,7 @@ import { useEsbuildRecovery } from "@/features/sandbox-preview/hooks/use-esbuild
 import { useWebContainer } from "@/features/webcontainer-preview/hooks/use-webcontainer";
 import { PreviewAddress, previewAddressUrl } from "./preview-address";
 import { PreviewSelectToggle } from "./preview-select-toggle";
-import { OpenOnPhonePopover } from "@/features/sandbox-preview/components/open-on-phone-popover";
+import { expoGoUrl, OpenOnPhonePopover } from "@/features/sandbox-preview/components/open-on-phone-popover";
 import { logsAfterClear } from "@/features/sandbox-preview/utils/cleared-logs";
 import { PreviewPane, type PreviewPaneTab } from "@/features/sandbox-preview/components/preview-pane";
 import { useAppActivity } from "@/features/sandbox-preview/hooks/use-app-activity";
@@ -988,6 +988,7 @@ export const PreviewView = ({
           <div className="ml-3.5 flex items-center gap-px">
             <OpenOnPhonePopover
               previewUrl={previewUrl ? addressUrl : null}
+              expoUrl={expoGoUrl(framework, previewUrl)}
               status={status}
               activeEngine={activeEngine}
             />
