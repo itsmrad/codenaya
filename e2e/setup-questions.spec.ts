@@ -10,13 +10,14 @@ const DETAILED_PROMPT =
   "Build a habit tracker for small teams with a weekly dashboard, streaks per person and a minimal black and white look";
 
 /** What they pick below, and the answer that is picked for them. */
-const DECISIONS = "- How it should feel: Calm and soft\n- Audience: A small team\n- Where it is kept: in the browser of this device; no sign-in and no service";
+const decisions = (world: string) =>
+  `- Style: ${world}\n- How it should feel: but with blue\n- Where it is kept: in the browser of this device; no sign-in and no service`;
 
-// #344: a short first prompt, or one that implies services, gets up to 3 chip questions; Skip costs nothing.
+// #344: a first prompt that leaves something open gets up to 3 questions, one at a time; Skip costs nothing.
 test.describe("setup questions before the first build", () => {
   test.skip(!hasClerkCredentials(), "Needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
 
-  test("ask on a short prompt only; Skip sends it unchanged, answers go to the prompt and the instructions", async ({ page }) => {
+  test("ask only what the prompt leaves open; Skip sends it unchanged, answers go to the prompt and the instructions", async ({ page }) => {
     test.setTimeout(180_000);
     const errors = collectConsoleErrors(page);
     await page.setViewportSize({ width: 375, height: 800 });
@@ -29,7 +30,7 @@ test.describe("setup questions before the first build", () => {
       prompts.push((route.request().postDataJSON() as { prompt: string }).prompt);
       await route.fulfill({ status: 200, json: { projectId } });
     });
-    const questions = page.getByRole("dialog", { name: "A few quick choices" });
+    const questions = page.getByRole("dialog", { name: "Which of these feels like you?" });
     const submit = async (prompt: string) => {
       await page.goto("/");
       await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
@@ -61,24 +62,26 @@ test.describe("setup questions before the first build", () => {
       await opened(page);
       expect(prompts[2]).toBe("a habit tracker");
 
-      // The chips fit 375px and work from the keyboard.
+      // The cards fit 375px and work from the keyboard.
       await submit("a habit tracker");
       await expect(questions).toBeVisible();
       const box = (await questions.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(375);
-      const team = questions.getByRole("radio", { name: "A small team" });
-      await team.focus();
+      const card = questions.getByRole("radio").first();
+      await card.focus();
       await page.keyboard.press("Space");
-      await expect(team).toHaveAttribute("aria-checked", "true");
-      await expect(questions.getByRole("radio", { name: "Anyone online" })).toBeInViewport();
-      await questions.getByRole("radio", { name: "Calm and soft" }).click();
-      await questions.getByRole("button", { name: "Build with these answers" }).click();
+      await expect(card).toHaveAttribute("aria-checked", "true");
+      const world = (await card.innerText()).trim();
+      await questions.getByLabel("Or say it in your own words").fill("but with blue");
+      await page.keyboard.press("Enter");
+      const need = page.getByRole("dialog", { name: "Should it remember things on all your devices, or only on this one?" });
+      await need.getByRole("button", { name: "Start building" }).click();
       await opened(page);
-      expect(prompts[3]).toBe(`a habit tracker\n\nDecisions from setup:\n${DECISIONS}`);
+      expect(prompts[3]).toBe(`a habit tracker\n\nDecisions from setup:\n${decisions(world)}`);
       await expect
         .poll(async () => (await user.query(api.projects.getById, { id: projectId })).instructions)
-        .toBe(`## Decisions from setup\n${DECISIONS}`);
+        .toBe(`## Decisions from setup\n${decisions(world)}`);
       // The WebContainer preview iframe serves the generated app, not ours.
       expect(errors.filter((error) => !error.includes("webcontainer-api.io"))).toEqual([]);
     } finally {

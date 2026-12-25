@@ -11,6 +11,7 @@ import {
 import { MAX_CHAT_IMAGES } from "@/features/conversations/chat-images";
 import { DEFAULT_CONVERSATION_TITLE } from "@/features/conversations/constants";
 import { type DesignKitName, isDesignKit } from "@/features/conversations/design-kits";
+import { STYLE_WORLDS } from "@/features/conversations/design-kits/style";
 import { PLAN_MODE, SWARM_MODE } from "@/features/conversations/plan-mode";
 import { swarmOffResponse } from "@/features/conversations/server/swarm-off";
 import {
@@ -53,6 +54,11 @@ const requestSchema = z.object({
   mode: z.enum([PLAN_MODE, SWARM_MODE]).optional(),
   /** The look picked in the style gallery. A name we don't know counts as none: the run then picks. */
   designKit: z.custom<DesignKitName>(isDesignKit).optional().catch(undefined),
+  /** The style card picked in the setup questions. Like the kit, an unknown one counts as none. */
+  styleWorld: z.object({
+    name: z.string().refine((name) => STYLE_WORLDS.some((world) => world.name === name)),
+    seed: z.string().max(16),
+  }).optional().catch(undefined),
 });
 
 export async function POST(request: Request) {
@@ -82,7 +88,7 @@ export async function POST(request: Request) {
     return invalid;
   }
 
-  const { prompt, framework, model, images, templateId, fromLanding, mode, designKit } = data;
+  const { prompt, framework, model, images, templateId, fromLanding, mode, designKit, styleWorld } = data;
   const template = templateId ? getStarterTemplate(templateId) : undefined;
   const starterFramework = template?.id === EXPO_TEMPLATE.id ? "expo" : framework ?? promptFramework(prompt);
 
@@ -166,6 +172,7 @@ export async function POST(request: Request) {
         // A random name gives way to the first conversation title (#288).
         ...(template ? {} : { nameSource: "generated" as const }),
         ...(designKit ? { designKit } : {}),
+        ...(styleWorld ? { styleWorld } : {}),
         // Prompt-flow templates use Vite files; an explicit Next or Start selection takes precedence.
         files:
           template && starterFramework === "vite"
