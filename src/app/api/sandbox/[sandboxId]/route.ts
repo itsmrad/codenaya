@@ -15,6 +15,7 @@ import { requireOwnedProject } from "@/features/projects/server/require-owned-pr
 import { SANDBOX_GONE } from "@/features/sandbox-preview/utils/sandbox-error";
 import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
 import { SandboxTimeoutError } from "@/features/sandbox-preview/server/provider/types";
+import { pauseOnLeave } from "@/features/sandbox-preview/server/paused-previews";
 import { REVOKED_RUNTIME_MESSAGE, isRevokedRuntime, killOwnConnected } from "@/features/sandbox-preview/server/runtime-fence";
 import {
   forgetSandbox,
@@ -156,8 +157,9 @@ export async function GET(_request: Request, { params }: RouteParams) {
  *
  * Kills an E2B sandbox to free up the slot.
  * Called on unmount, navigation away, or manual restart.
+ * `?leave=<boot id>`: the owner left that boot's preview, which is paused where that is on (#361).
  */
-export async function DELETE(_request: Request, { params }: RouteParams) {
+export async function DELETE(request: Request, { params }: RouteParams) {
   const { userId, unauthorized } = await requireUserId();
 
   if (unauthorized) {
@@ -167,6 +169,17 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
   const { sandboxId } = await params;
   const target = parsePublicSandboxIdOrNull(sandboxId);
   if (!target) return notFound();
+
+  const leftBootId = new URL(request.url).searchParams.get("leave");
+  if (leftBootId) {
+    // No clear answer: end it as before rather than leave it running.
+    const outcome = await pauseOnLeave(sandboxId, userId, leftBootId).catch((error: unknown) => {
+      console.warn("[sandbox] Could not pause a preview", errorLabel(error));
+      return "kill" as const;
+    });
+    if (outcome === "gone") return notFound();
+    if (outcome === "paused") return Response.json({ success: true });
+  }
 
   if (target.account !== undefined) {
     try {

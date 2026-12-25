@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { contextText, documentContext } from "./attached-documents";
 import { goalRoundMessage } from "./goal";
 import { asQuote } from "./quote";
-import { MAX_OLDER_REQUEST_CHARS, MAX_OLDER_REQUESTS, MAX_OLDER_REQUESTS_CHARS, chatMemory, firstRecentRequest, memoryCount, RECENT_MESSAGES } from "./agent-memory";
+import { MAX_OLDER_REQUEST_CHARS, MAX_OLDER_REQUESTS, MAX_OLDER_REQUESTS_CHARS, chatMemory, firstRecentRequest, memoryCount, RECENT_MESSAGES, requestLabel } from "./agent-memory";
 
 let time = 0;
 const user = (content: string, steeredInto?: string) =>
@@ -111,5 +111,23 @@ describe("memoryCount", () => {
     const clearedAt = chat.at(-1)!._creationTime + 0.001;
     expect(memoryCount(chat, clearedAt)).toEqual({ whole: 0, short: 0, total: 6 });
     expect(memoryCount([...chat, ...turns(1)], clearedAt)).toEqual({ whole: 1, short: 0, total: 7 });
+  });
+});
+
+describe("requestLabel", () => {
+  const file = contextText(documentContext("prices.csv", "a,b\n```\n1,2"));
+
+  it("is the user's words, without the files, code and quotes before them", () => {
+    const code = contextText({ id: "s", fileName: "src/app.tsx", content: "const a = 1;", startLine: 3, endLine: 3 });
+    expect(requestLabel(`${file}\n\n${code}\n\nUse these prices\nand sort them`)).toBe("Use these prices\nand sort them");
+    expect(requestLabel(`/review ${file}\n\nUse these prices`)).toBe("/review Use these prices");
+    expect(requestLabel(`${asQuote("We could use blue.")}\nNo, make it green`)).toBe("No, make it green");
+  });
+
+  it("names the files when there are no words, and leaves other messages as they are", () => {
+    expect(requestLabel(`${file}\n\n`).trim()).toBe("(file prices.csv)");
+    expect(requestLabel("Make it blue\n\nand larger")).toBe("Make it blue\n\nand larger");
+    expect(requestLabel("/review")).toBe("/review");
+    expect(requestLabel("")).toBe("");
   });
 });
