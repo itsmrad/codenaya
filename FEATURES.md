@@ -11,9 +11,10 @@ Base services for every flow: Clerk (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`,
 user-sync webhook in `convex/http.ts`), Convex (`NEXT_PUBLIC_CONVEX_URL`,
 `CONVEX_DEPLOYMENT`), and `CODENAYA_CONVEX_INTERNAL_KEY` set in both Next.js and Convex.
 
-E2E: specs live in `e2e/`. Most signed-in specs skip themselves without the Clerk keys, and
-CI (`.github/workflows/ci.yml`) runs tsc, lint, unit tests and build but no e2e. Coverage
-gaps are tracked in #236.
+E2E: specs live in `e2e/`. Most signed-in specs skip themselves without the Clerk keys and
+don't run in CI; the signed-out ones do ("Public pages" in `.github/workflows/ci.yml`). The
+specs in `browser-harness/journeys/` show the real pages with made-up data, need no account
+and run in CI on every pull request ("Main user journeys").
 
 ## Known issues
 
@@ -100,7 +101,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   (language modes, minimap, breadcrumbs, tabs) → changes save to Convex.
 - Code: `features/projects/components/file-explorer/*`, `features/editor/*`; `convex/files.ts`
   (`getFolderContents`, `createFile`, `createFolder`, `renameFile`, `deleteFile`, `updateFile`).
-- E2E: `file-explorer.spec.ts`, `editor-theme.spec.ts`.
+- E2E: `file-explorer.spec.ts`, `editor-theme.spec.ts`; journeys `files.spec.ts`,
+  `follow-through.spec.ts`.
 
 **F7. AI inline suggestions and Cmd+K quick edit**: Works
 - Steps: type → a ghost-text suggestion appears → Tab accepts it. Select code → Cmd+K →
@@ -157,7 +159,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 - Code: `export-popover.tsx` → `POST /api/github/export` (plus `/cancel`, `/reset`) → Inngest
   `export-to-github` → `system.updateExportStatus`. Requires a GitHub account linked in Clerk
   (`GITHUB_NOT_LINKED` otherwise). Always creates a new repo.
-- E2E: none.
+- E2E: journeys `github-export.spec.ts`, `follow-through.spec.ts`; no real export.
 
 **F11. Showcase: publish, browse, vote, remix**: Works
 - Steps: navbar Publish → title, description, category, tags, optional screenshot → listed in
@@ -172,8 +174,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   `convex/showcase.ts` (`publish`, `unpublish`, `isProjectPublished`, `list`, `search`,
   `getById`, `getTrending`, `vote`, `incrementView`, `importToWorkspace`).
 - Env: optional `SHOWCASE_UNLISTED_OWNER_IDS` (Convex).
-- E2E: `showcase-feed.spec.ts`, `showcase-public.spec.ts`; none for a successful publish or
-  Unpublish.
+- E2E: `showcase-feed.spec.ts`, `showcase-public.spec.ts`; journeys `showcase.spec.ts`,
+  `follow-through.spec.ts`.
 
 **F12. Integrations (API key, OAuth PKCE, MCP tools with approval)**: Unverified
 - Steps: IDE navbar → Integrations dialog → choose a provider (Supabase, Neon, GitHub, Stripe,
@@ -192,7 +194,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   providers not verified.
 - Custom MCP servers are untrusted, so every one of their tools asks for approval
   (`requiresApproval` in `server/mcp/discover-tools.ts`).
-- E2E: none for connect or approval (#236).
+- E2E: `integrations.spec.ts`; journeys `integrations.spec.ts`, `follow-through.spec.ts`; no
+  live provider.
 
 **F13. Project environment variables**: Works
 - Steps: preview toolbar → Environment variables → list, add, edit or delete. Keys with a
