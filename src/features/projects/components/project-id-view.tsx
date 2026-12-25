@@ -374,6 +374,14 @@ export const ProjectIdView = ({
     setCodeOpened(true);
     selectView("editor");
   };
+  const openInCode = (fileId: Id<"files">) => {
+    openFile(projectId, fileId, { pinned: true });
+    openCode();
+  };
+  const showChat = () => {
+    if (isCompact) selectView("chat");
+    else setChatHidden(false);
+  };
 
   useProjectCommands({
     "show-code": mode === "ide" ? () => selectView("editor") : null,
@@ -782,6 +790,8 @@ export const ProjectIdView = ({
               firstBuild={firstBuild}
               visible={activeView === "preview"}
               onElementPicked={onElementPicked}
+              onOpenFile={openInCode}
+              onShowChat={showChat}
               onOpenEnvVars={() => setEnvVarsOpen(true)}
             />
           )}
@@ -791,10 +801,8 @@ export const ProjectIdView = ({
             <AppMap
               projectId={projectId}
               visible={activeView === "map"}
-              onOpenFile={(fileId) => {
-                openFile(projectId, fileId, { pinned: true });
-                selectView("editor");
-              }}
+              onOpenFile={openInCode}
+              onShowChat={showChat}
             />
           </div>
         )}

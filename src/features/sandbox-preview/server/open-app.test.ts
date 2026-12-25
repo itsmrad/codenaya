@@ -483,6 +483,19 @@ describe("openApp", () => {
     expect(tried).not.toHaveProperty("picture");
   });
 
+  it("brings back a picture of the first page when asked to, of an app that works", { timeout: 30_000 }, async () => {
+    const openWithCover = () =>
+      openApp({ id: "sbx", run, readFile } as unknown as Sandbox, dir, { framework: "vite", hasEnvVars: false, timeLeftMs: 60_000, withCover: true });
+    serves(200);
+    browser(true);
+    expect((await openWithCover()).cover).toEqual(new Uint8Array(JPEG));
+    expect(await open()).not.toHaveProperty("cover");
+    browser(true, "TypeError: items.map is not a function");
+    expect(await openWithCover()).not.toHaveProperty("cover");
+    browser(false);
+    expect(await openWithCover()).not.toHaveProperty("cover");
+  });
+
   it("proves each point on a page that opened, with a picture of its end", { timeout: 60_000 }, async () => {
     serves(200);
     browser(true);

@@ -114,6 +114,34 @@ it("boots and syncs files without manual command settings", async () => {
   });
 });
 
+it("sends what the agent wrote while the sandbox was starting, once it runs (#338)", async () => {
+  const boot = deferred<Response>();
+  // By method: the restart also sends a DELETE for the old sandbox.
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (init?.method === "POST") return boot.promise;
+    return init?.method === "PATCH" ? patch(url, init) : Response.json({ success: true });
+  });
+  render().restart();
+  files = [file("starter")];
+  render();
+  await vi.advanceTimersByTimeAsync(0);
+  edit("first page");
+  await vi.advanceTimersByTimeAsync(5_000);
+  edit("second page");
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(patch).not.toHaveBeenCalled();
+
+  boot.resolve(new Response(`${JSON.stringify({ type: "ready", sandboxId: "sbx_2", previewUrl: "https://preview.test" })}\n`));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render().status).toBe("running");
+  await vi.advanceTimersByTimeAsync(1_000);
+
+  const posts = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).files).toEqual([{ path: "App.tsx", content: "starter" }]);
+  expect(patch.mock.calls[0]![0]).toBe("/api/sandbox/sbx_2");
+  expect(payloads()).toEqual([[{ path: "App.tsx", content: "second page" }]]);
+});
+
 describe("sandbox dev server recovery (#776)", () => {
   it("waits for the current package sync before restarting and serializes the next edit", async () => {
     const inflight = deferred<Response>();

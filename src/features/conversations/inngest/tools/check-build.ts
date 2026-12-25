@@ -17,6 +17,7 @@ import {
 import { FILES_ONLY_SCOPE, builtScope, scopeLines } from "@/features/conversations/build-check-scope";
 import { resolveProjectEnv, secretValuesFrom } from "@/features/integrations/server/env/resolve-env";
 import { redact } from "@/features/integrations/server/env/stream-redactor";
+import { saveCover } from "@/features/projects/server/save-cover";
 import { MAX_TRY_STEPS, type OpenedApp, type PageOutcome, type PointOutcome, type TryStep, openApp, tryStepSchema } from "@/features/sandbox-preview/server/open-app";
 import {
   MAX_LIVE_SANDBOXES,
@@ -59,6 +60,7 @@ import { errorLabel } from "@/lib/convex-error";
 import { uploadBlob } from "@/lib/upload-blob";
 import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
+import { expoEnabled } from "../expo-starter";
 import { bannedStyles, bannedStylesWarning } from "./banned-styles";
 import { createProofChecks, pointsSchema, proofReport, saveProof } from "./proof-checks";
 import type { DesignKitName } from "../../design-kits";
@@ -115,6 +117,7 @@ const WARM_MIN_TIME_LEFT_MS = STEP_BUDGET_MS + 60_000;
 const GENERATED_PATHS: Partial<Record<Framework, string[]>> = {
   next: [".next", "out", "next-env.d.ts"],
   "tanstack-start": [".output", ".tanstack", ".nitro", ".vinxi"],
+  expo: [".expo"],
 };
 
 const ANSI_ESCAPE = /\u001b\[[\d;]*[A-Za-z]/g;
@@ -177,6 +180,8 @@ type BuildJob = {
   steps: TryStep[];
   /** Gets the picture of the app after the steps. */
   onPicture?: (picture: Uint8Array) => void;
+  /** Gets the picture of the app's first page, when the app works. */
+  onCover?: (picture: Uint8Array) => void;
   /** The steps of each point to prove in the opened app, and what came of them. */
   points?: TryStep[][];
   onPoints?: (outcomes: PointOutcome[]) => void;
@@ -304,7 +309,7 @@ const lint = async (sandbox: Sandbox, dir: string, deadline: number) => {
 const buildIn = async (
   sandbox: Sandbox,
   dir: string,
-  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, points, onPoints, pages, onPages, hasEnvVars }: BuildJob,
+  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, onCover, points, onPoints, pages, onPages, hasEnvVars }: BuildJob,
   path: Where["path"],
 ) => {
   const buildDeadline = Math.min(Date.now() + CHECK_TIMEOUT_MS, deadline);
@@ -337,9 +342,12 @@ const buildIn = async (
   }
   const lintNotes = linted?.notes ? `\nLint notes (these do not fail the check):\n${redact(linted.notes, secrets)}` : "";
 
-  const app = open ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps, points, pages }) : null;
+  const app = open
+    ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps, points, pages, withCover: !!onCover })
+    : null;
   if (app?.pages) onPages?.(app.pages);
   if (app?.tried?.picture) onPicture?.(app.tried.picture);
+  if (app?.cover) onCover?.(app.cover);
   if (app?.cutShort) await killBuildProcesses(sandbox, dir);
   if (app?.failed) return `${APP_NOT_OPENING}. Fix this, then call checkBuild again:\n${openedAppText(app, dir, secrets)}`;
   if (app?.points) onPoints?.(app.points);
@@ -537,11 +545,13 @@ const checkInWarmSandbox = async (pool: SandboxPool, preview: WarmPreview, job: 
 /** The framework checkBuild builds a project with, from its paths and package.json; null when it builds none. */
 export const projectFramework = (files: ProjectFile[], paths: Iterable<string>) => {
   const pkg = files.find((file) => file.path === "package.json")?.content;
+  let framework: Framework | null;
   try {
-    return detectFramework(paths, pkg ? JSON.parse(pkg) : null);
+    framework = detectFramework(paths, pkg ? JSON.parse(pkg) : null);
   } catch {
-    return detectFramework(paths); // Invalid package.json: npm install reports it.
+    framework = detectFramework(paths); // Invalid package.json: npm install reports it.
   }
+  return framework === "expo" && !expoEnabled() ? null : framework;
 };
 
 /** A relative path that stays inside the directory it is joined to. */
@@ -587,6 +597,7 @@ type CheckOptions = {
   /** What to try in the opened app; the check then builds in a sandbox of its own, never in the preview's. */
   steps?: TryStep[];
   onPicture?: BuildJob["onPicture"];
+  onCover?: BuildJob["onCover"];
   /** Like `steps`, for each point of the run. */
   points?: TryStep[][];
   onPoints?: BuildJob["onPoints"];
@@ -621,6 +632,7 @@ export const checkProjectBuild = async ({
   open = true,
   steps = [],
   onPicture,
+  onCover,
   points,
   onPoints,
   pages,
@@ -654,6 +666,7 @@ export const checkProjectBuild = async ({
     open: open && !setup?.buildCommand,
     steps,
     onPicture,
+    onCover,
     points,
     onPoints,
     pages,
@@ -699,9 +712,9 @@ export const checkProjectBuild = async ({
     return notBuilt("No build sandbox is configured") + notes;
   }
 
-  // Next and Start builds can OOM-kill the dev server in the preview's 1 GiB sandbox: build them alone.
+  // Next, Start and Expo builds can OOM-kill the dev server in the preview's 1 GiB sandbox: build them alone.
   // Commands of the project's own can be as heavy, and may keep no node_modules at the root to copy.
-  const isHeavy = framework === "next" || framework === "tanstack-start" || setup?.installCommand || setup?.buildCommand;
+  const isHeavy = framework === "next" || framework === "tanstack-start" || framework === "expo" || setup?.installCommand || setup?.buildCommand;
   const warmPreview = isHeavy || steps.length > 0 || points || pages ? undefined : preview;
   if (warmPreview) {
     if (!warmWasSlow(warmPreview.projectId)) {
@@ -839,6 +852,7 @@ export const createCheckBuildTool = ({
           const input = await readCheckInput(projectId, internalKey);
           secrets = input.secrets;
           const pictures: Uint8Array[] = [];
+          const covers: Uint8Array[] = [];
           let outcomes: PointOutcome[] | undefined;
           const result = await checkProjectBuild({
             files: input.files,
@@ -853,9 +867,11 @@ export const createCheckBuildTool = ({
             hasEnvVars: !input.hasNoVariables,
             steps,
             onPicture: (picture) => pictures.push(picture),
+            onCover: (picture) => covers.push(picture),
             points: proving?.steps,
             onPoints: (points) => { outcomes = points; },
           });
+          if (covers[0]) await saveCover(internalKey, projectId, covers[0]);
           if (pictures[0] && messageId) await savePicture(internalKey, messageId, pictures[0]);
           if (proving && outcomes && messageId) await saveProof(internalKey, messageId, proving, outcomes);
           const proven = !proving ? "" : outcomes ? proofReport(outcomes, proving.retry)

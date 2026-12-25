@@ -278,6 +278,10 @@ describe("pruneUnusedUploads", () => {
         techStack: [], designStyle: [], category: "app", upvotes: 0, downvotes: 0, viewCount: 0, importCount: 0,
         status: "removed", publishedAt: START, updatedAt: START,
       })],
+    ["a checkpoint's picture", (ctx, projectId, storageId) =>
+      ctx.db.insert("checkpoints", { projectId, label: "Before", fileCount: 0, picture: { storageId, takenAt: START } })],
+    ["a picture of the app", (ctx, projectId, storageId) =>
+      ctx.db.insert("projectPictures", { projectId, ownerId: ALICE, key: "cover", storageId, takenAt: START })],
     ["a problem report", (ctx, _projectId, storageId) =>
       ctx.db.insert("feedbackReports", { userId: ALICE, message: "Broken", details: {}, pictureId: storageId })],
     ["a pinned page", (ctx, projectId, storageId) =>

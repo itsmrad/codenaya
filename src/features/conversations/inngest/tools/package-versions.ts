@@ -38,6 +38,8 @@ export const checkPackageVersions = (
     return { content, note: "" };
   }
   if (!pkg || typeof pkg !== "object") return { content, note: "" };
+  // Every Expo SDK sets its own React, React Native and TypeScript; the web starter's versions would break it.
+  if (Object.hasOwn(pkg.dependencies ?? {}, "expo")) return { content, note: "" };
 
   const pinned: string[] = [];
   const warned: string[] = [];

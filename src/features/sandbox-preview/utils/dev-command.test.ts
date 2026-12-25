@@ -25,6 +25,10 @@ describe("appendHostFlag", () => {
     expect(appendHostFlag("node server.js")).toBe("node server.js");
   });
 
+  it("starts Expo's web version on its port, never with an address as --host", () => {
+    expect(appendHostFlag("npm run dev", "expo")).toBe("EXPO_NO_TELEMETRY=1 npx expo start --web --port 8081");
+  });
+
   it("gives TanStack Start Vite's host flag", () => {
     expect(appendHostFlag("npm run dev", "tanstack-start")).toBe("npm run dev -- --host 0.0.0.0");
     expect(appendHostFlag("vite dev --port 3000", "tanstack-start")).toBe("vite dev --port 3000 --host 0.0.0.0");

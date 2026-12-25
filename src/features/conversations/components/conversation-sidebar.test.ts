@@ -131,6 +131,7 @@ vi.mock("@/features/integrations/components/project-integrations-context", () =>
   useProjectIntegrations: () => ({ openIntegrations: vi.fn() }),
 }));
 vi.mock("../hooks/use-checkpoints", () => ({
+  useRestoreInfo: () => undefined,
   useCheckpoints: () => [],
   useRestoreCheckpoint: () => vi.fn(),
   undoAction: vi.fn(),

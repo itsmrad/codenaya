@@ -95,10 +95,12 @@ import {
   DevServerStartError,
   PROXY_SCRIPT_PATH,
   SHORT_CALL_MS,
+  devServerGone,
   installWithDevServerStopped,
   runDevServer,
   type DevStart,
 } from "@/features/sandbox-preview/server/dev-server";
+import { expoNotStarted } from "@/features/sandbox-preview/server/expo-guard";
 import {
   createBridgeInjector,
   rewriteProxyHeaders,
@@ -106,7 +108,7 @@ import {
 } from "@/features/sandbox-preview/server/preview-proxy";
 import { parsePortFromOutput, waitForServerPort } from "@/features/sandbox-preview/server/server-port";
 import { starterPackagesCommand } from "@/features/sandbox-preview/server/starter-packages";
-import { appendHostFlag, detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
+import { appendHostFlag, detectFrameworkFromFiles, EXPO_PORT } from "@/features/sandbox-preview/utils/dev-command";
 import { activeSetup, needsInstall, type ProjectSetup } from "@/features/sandbox-preview/utils/project-setup";
 import {
   missingReferencedFiles,
@@ -702,16 +704,18 @@ export async function POST(request: Request) {
         }
 
         // --- Start dev server directly without hacking configs ---
+        const framework = detectFrameworkFromFiles(files);
         const devCmdWithHost =
           plan === "static"
             ? STATIC_SERVE_COMMAND
-            : setup?.devCommand || appendHostFlag("npm run dev", detectFrameworkFromFiles(files));
+            : setup?.devCommand || appendHostFlag("npm run dev", framework);
         sendPhase("start");
         
         send({ type: "output", data: `$ ${devCmdWithHost}\n` });
 
         // Track the port detected from dev server output
         let detectedPort: number | null = null;
+        let notStarted: string | undefined;
 
         devStart = {
           command: devCmdWithHost,
@@ -735,6 +739,7 @@ export async function POST(request: Request) {
           },
           onStderr: (data) => {
             sendStderr(data);
+            notStarted ??= expoNotStarted(data);
             if (!detectedPort) {
               detectedPort = parsePortFromOutput(data);
             }
@@ -745,7 +750,7 @@ export async function POST(request: Request) {
         // to polling common ports
         send({ type: "output", data: "\nWaiting for dev server...\n" });
 
-        const savedPort = plan === "static" ? undefined : setup?.port;
+        const savedPort = plan === "static" ? undefined : setup?.port ?? (framework === "expo" && !setup?.devCommand ? EXPO_PORT : undefined);
         const localPort = await waitForServerPort(
           sandbox,
           () => detectedPort,
@@ -754,7 +759,7 @@ export async function POST(request: Request) {
         );
 
         if (!localPort) {
-          throw new BootError(
+          throw new BootError(notStarted ??
             `Could not detect dev server port${savedPort ? ` ${savedPort}` : ""}. ` +
               "Check the terminal output above for errors."
           );
@@ -800,13 +805,20 @@ export async function POST(request: Request) {
         // Keep streaming dev server logs until the client disconnects or the
         // budget runs out. Either way the sandbox keeps running: the client
         // has its id and kills it with DELETE when the preview closes (#492).
-        await new Promise<void>((resolve) => {
+        const closed = new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, Math.max(0, budget.left()));
           request.signal.addEventListener("abort", () => {
             clearTimeout(timer);
             resolve();
           });
         });
+        // Expo's bundler can outgrow a small sandbox and be killed mid-bundle: say so, not a blank page.
+        const gone = framework === "expo" && await Promise.race([
+          closed,
+          devServerGone(sandbox, localPort, () => request.signal.aborted || budget.left() <= 0),
+        ]);
+        if (gone === true) throw new BootError("The app's server stopped, most likely because it ran out of memory. Restart the preview to try again.");
+        await closed;
 
         // Syncs keep going through the serial queue until it drains, so a
         // PATCH install can't overlap one from here. Then they install through PATCH.

@@ -72,7 +72,22 @@ export const STARTER_TEMPLATES = [
   },
 ] as const;
 
-export type StarterTemplate = (typeof STARTER_TEMPLATES)[number];
+/**
+ * Starts from the Expo starter and has the agent build on it (#345). Apart from the list, since it is
+ * offered only where Expo is switched on.
+ */
+export const EXPO_TEMPLATE = {
+  id: "expo-app",
+  instant: false,
+  cover: "cypress",
+  title: "Phone app (Expo)",
+  description: "A habit tracker for iOS and Android that the agent builds. The preview shows its web version.",
+  techStack: ["React Native", "Expo", "Expo Router"],
+  prompt:
+    "Build a mobile app for iOS and Android that tracks daily habits: a Today tab with the list of habits, a round check button for each and the day's progress on top, a Habits tab to add, rename and delete habits with a name, an icon and the weekdays they are due, and a Stats tab with the current and the longest streak and the last four weeks as a grid. Keep everything on the device with async-storage, start with three sample habits, and support light and dark mode.",
+} as const;
+
+export type StarterTemplate = (typeof STARTER_TEMPLATES)[number] | typeof EXPO_TEMPLATE;
 export type StarterTemplateId = StarterTemplate["id"];
 
 export const STARTER_TEMPLATE_IDS = STARTER_TEMPLATES.map((t) => t.id) as [
@@ -81,4 +96,4 @@ export const STARTER_TEMPLATE_IDS = STARTER_TEMPLATES.map((t) => t.id) as [
 ];
 
 export const getStarterTemplate = (id: string): StarterTemplate | undefined =>
-  STARTER_TEMPLATES.find((t) => t.id === id);
+  [...STARTER_TEMPLATES, EXPO_TEMPLATE].find((t) => t.id === id);

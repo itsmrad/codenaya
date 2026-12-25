@@ -34,7 +34,7 @@ const DOWNLOAD_TIMEOUT_MS = 30_000;
 /** Vercel's limit for an install command. */
 const MAX_COMMAND_LENGTH = 256;
 
-const HOST_FRAMEWORK: Record<Framework, string> = { next: "nextjs", vite: "vite", "tanstack-start": "tanstack-start" };
+const HOST_FRAMEWORK: Record<Exclude<Framework, "expo">, string> = { next: "nextjs", vite: "vite", "tanstack-start": "tanstack-start" };
 
 /** A single-page app answers every address itself; files that exist still come first. */
 const SPA_CONFIG = JSON.stringify({ rewrites: [{ source: "/(.*)", destination: "/index.html" }] });
@@ -73,7 +73,7 @@ export function hostFramework(files: SiteFile[]): string | null {
     // Its paths still tell; a broken package.json then fails the build.
   }
   const framework = detectFramework(paths, pkg);
-  if (!framework) throw new HostingFailure("unsupported_app");
+  if (!framework || framework === "expo") throw new HostingFailure("unsupported_app");
   if (framework === "tanstack-start" && !pkg?.dependencies?.nitro && !pkg?.devDependencies?.nitro) {
     throw new HostingFailure("needs_nitro");
   }

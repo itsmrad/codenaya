@@ -59,7 +59,7 @@ import {
 import { PreviewFrame, PreviewZoomItems } from "@/features/sandbox-preview/components/preview-zoom";
 import type { PreviewZoom } from "@/features/sandbox-preview/utils/preview-zoom";
 import type { SandboxErrorKind } from "@/features/sandbox-preview/utils/sandbox-error";
-import { buildFlatFileList, hasRootPackageJson, hasStarterPage } from "@/features/sandbox-preview/utils/file-tree";
+import { buildFlatFileList, hasRootPackageJson, hasStarterPage, isUntouchedStarter } from "@/features/sandbox-preview/utils/file-tree";
 import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
@@ -80,6 +80,7 @@ import {
   type FixAttempts,
 } from "@/features/sandbox-preview/utils/app-error";
 import { MAX_SELECTED_ELEMENTS, selectedElementSchema } from "@/features/conversations/selected-elements";
+import type { PickedSources } from "@/features/app-map/components/element-origin";
 import { addChatElement } from "@/features/conversations/store/chat-drafts";
 import {
   PREVIEW_MESSAGE_SOURCE,
@@ -134,12 +135,20 @@ import {
   usePublicEnvVars,
   useWithheldSecretCount,
 } from "@/features/integrations/hooks/use-integrations";
+import { useSketch } from "@/features/genesis/hooks/use-sketch";
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 
 const PreviewNotes = dynamic(
   () => import("@/features/sandbox-preview/components/preview-notes").then((mod) => mod.PreviewNotes),
+  { ssr: false },
+);
+
+const SketchCover = dynamic(() => import("@/features/genesis/components/sketch-cover"), { ssr: false });
+
+const ElementOrigin = dynamic(
+  () => import("@/features/app-map/components/element-origin").then((mod) => mod.ElementOrigin),
   { ssr: false },
 );
 
@@ -169,7 +178,8 @@ const AUTO_FIX_WINDOW_MS = 2 * 60_000;
 /**
  * How long a first build's files must stay unchanged before its sandbox boots
  * (#486): the sandbox route's reinstall debounce, so install and the dev
- * server don't start against a burst of writes. The run's end boots it anyway.
+ * server don't start against a burst of writes. The run's end boots it anyway,
+ * and an untouched starter doesn't wait.
  */
 const FIRST_BOOT_QUIET_MS = 2000;
 /** How long the preview has to say it cleared its saved data. */
@@ -181,6 +191,8 @@ export const PreviewView = ({
   visible,
   onOpenEnvVars,
   onElementPicked,
+  onOpenFile,
+  onShowChat,
 }: {
   projectId: Id<"projects">;
   /** Its tab is on screen; the IDE keeps it mounted, invisible, behind others. */
@@ -190,6 +202,8 @@ export const PreviewView = ({
   /** Opens the env vars dialog, which ProjectIdView owns so the palette can open it too. */
   onOpenEnvVars: () => void;
   onElementPicked: () => void;
+  onOpenFile: (fileId: Id<"files">) => void;
+  onShowChat: () => void;
 }) => {
   const origin = useSyncExternalStore(subscribeOrigin, () => window.location.origin, () => "");
   const pathname = usePathname();
@@ -240,7 +254,8 @@ export const PreviewView = ({
   // Both latched, and only once there is something to boot: a project without a
   // package.json reads as a first build on every run, and holding a booted
   // engine again would kill it.
-  const savedStart = activeSetup(useProject(projectId)?.settings)?.devCommand;
+  const project = useProject(projectId);
+  const savedStart = activeSetup(project?.settings)?.devCommand;
   const canBoot = useMemo(
     () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : [], savedStart) !== "none",
     [files, savedStart],
@@ -248,6 +263,10 @@ export const PreviewView = ({
   const [bootReleased, setBootReleased] = useState(false);
   if (!bootReleased && activeRun !== undefined && !firstBuild && canBoot) setBootReleased(true);
   const [sandboxWarmed, setSandboxWarmed] = useState(false);
+  // No burst to wait out while the starter is as it was seeded (#338).
+  if (!sandboxWarmed && firstBuild && hasPackageJson && files && project?.firstBuildPending && isUntouchedStarter(files, project._creationTime)) {
+    setSandboxWarmed(true);
+  }
   useEffect(() => {
     if (sandboxWarmed || !firstBuild || !hasPackageJson) return;
     // Restarted by every files update.
@@ -284,6 +303,7 @@ export const PreviewView = ({
   // Select mode (#227) is off whenever the app isn't running, so a restart never leaves it on.
   const [selectChosen, setSelectChosen] = useState(false);
   if (selectChosen && (status !== "running" || !visible)) setSelectChosen(false);
+  const [picked, setPicked] = useState<PickedSources | null>(null);
   const selecting = selectChosen && status === "running" && visible;
   // One at a time: a click selects, draws, or uses the app.
   const [notesOpen, setNotesOpen] = useState(false);
@@ -323,7 +343,12 @@ export const PreviewView = ({
     () => postToPreview(selecting ? "select:on" : "select:off"),
     [postToPreview, selecting],
   );
-  useEffect(sendSelectMode, [sendSelectMode]);
+  // A page starts with it off, and each load is told again: nothing to say to a frame that is still loading.
+  useEffect(() => {
+    if (!selecting) return;
+    postToPreview("select:on");
+    return () => postToPreview("select:off");
+  }, [selecting, postToPreview]);
   // The app is another origin, so only its bridge can clear what it saved. Set while waiting for it.
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stopWaitingForClear = useCallback(() => {
@@ -375,9 +400,9 @@ export const PreviewView = ({
         (error) => setRuntimeError((prev) => error ? mergeAppError(prev, error) : null),
         (element) => {
           // Rect is only bridge metadata; chat keeps the existing quoted-data shape.
-          if (!addChatElement(selectedElementSchema.parse(element))) {
-            toast.error(`You can attach up to ${MAX_SELECTED_ELEMENTS} elements`);
-          }
+          const key = addChatElement(selectedElementSchema.parse(element));
+          if (!key) toast.error(`You can attach up to ${MAX_SELECTED_ELEMENTS} elements`);
+          setPicked(key && element.sources ? { key, sources: element.sources } : null);
           setSelectChosen(false);
           onElementPicked();
         },
@@ -662,13 +687,18 @@ export const PreviewView = ({
   const [brokenDuringBuild, setBrokenDuringBuild] = useState(false);
   if (brokenDuringBuild && !firstBuildRun) setBrokenDuringBuild(false);
   if (!brokenDuringBuild && firstBuildRun && appError) setBrokenDuringBuild(true);
+  // Null while there is none, which is always so with sketches switched off (#347).
+  const sketch = useSketch(projectId, firstBuildRun !== null && !coveringTransientError && !brokenDuringBuild);
   const buildingRun = coveringTransientError ? activeRun : firstBuildRun;
   const building =
     buildingRun &&
     status !== "error" &&
     !ended &&
     (coveringTransientError || status !== "running" || !previewUrl || starterPage || brokenDuringBuild) ? (
-      <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
+      <>
+        <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
+        {sketch && <SketchCover content={sketch} step={liveStepLabel(buildingRun.steps)} />}
+      </>
     ) : null;
   // The preview waits for the agent's first files; the user sees a build, not an idle app.
   const shownStatus = building && status === "idle" ? "building" : status;
@@ -988,6 +1018,9 @@ export const PreviewView = ({
 
       <div className="flex-1 min-h-0 flex flex-col">
         <div className="flex-1 min-h-0 relative">
+          {picked && (
+            <ElementOrigin projectId={projectId} picked={picked} onOpenFile={onOpenFile} onShowChat={onShowChat} onClose={() => setPicked(null)} />
+          )}
           {/* Resize the logs pane without moving or remounting the preview. */}
           <Allotment
             vertical

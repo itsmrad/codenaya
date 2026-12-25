@@ -11,7 +11,11 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Provider ids only (never credentials), so the UI can hide OAuth for a
   // provider whose pre-registered client is not configured (#539).
-  env: { CODENAYA_PREREGISTERED_OAUTH_PROVIDERS: preRegisteredOAuthProviderIds(process.env) },
+  env: {
+    CODENAYA_PREREGISTERED_OAUTH_PROVIDERS: preRegisteredOAuthProviderIds(process.env),
+    // So the template list can leave out Expo's card while Expo is off (#345).
+    SHOW_EXPO_TEMPLATE: String(process.env.EXPO_ENABLED === "true"),
+  },
   // Stop `next dev` upserting its agent-rules block into AGENTS.md (#81).
   agentRules: false,
   // Instant template sources are read at request time (#362).

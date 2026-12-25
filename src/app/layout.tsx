@@ -12,6 +12,7 @@ import { SetupQuestionsDialog } from "@/features/conversations/components/setup-
 import { CommandPaletteGate } from "@/features/projects/components/command-palette-gate";
 import { NeedsYouGate } from "@/features/integrations/components/needs-you-gate";
 import { AuthLoadingView } from "@/features/auth/components/auth-loading-view";
+import { appUrl } from "@/lib/app-url";
 
 import "allotment/dist/style.css";
 import "./globals.css";
@@ -43,13 +44,6 @@ const nerdMono = IBM_Plex_Mono({
 
 const title = "Codenaya — AI-Powered Browser IDE";
 const description = "Bring your own key on any plan and choose your AI model. Import from GitHub, preview live, then export or download a ZIP. BYOK runs use no credits.";
-
-// Absolute base for Open Graph / Twitter image URLs.
-const appUrl =
-  process.env.NEXT_PUBLIC_APP_URL ??
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : "http://localhost:3000");
 
 const ogImage = {
   url: "/og.png",

@@ -53,6 +53,18 @@ export const useRunChanges = (
   return useQueries(queries).changes;
 };
 
+/** What to know before restoring a checkpoint. An Error when it failed to load (not thrown, see above). */
+export const useRestoreInfo = (
+  checkpointId: Id<"checkpoints"> | undefined,
+): FunctionReturnType<typeof api.checkpoints.restoreInfo> | Error | undefined => {
+  const queries = useMemo(() => {
+    const request: RequestForQueries = {};
+    if (checkpointId) request.info = { query: api.checkpoints.restoreInfo, args: { checkpointId } };
+    return request;
+  }, [checkpointId]);
+  return useQueries(queries).info;
+};
+
 /** One file's diff, or an Error when it failed to load (not thrown, see above). */
 export const useFileDiff = (
   checkpointId: Id<"checkpoints">,

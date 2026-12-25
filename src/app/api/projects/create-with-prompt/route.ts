@@ -8,6 +8,7 @@ import {
   rateLimitedResponse,
 } from "@/lib/rate-limit";
 
+import { MAX_CHAT_IMAGES } from "@/features/conversations/chat-images";
 import { DEFAULT_CONVERSATION_TITLE } from "@/features/conversations/constants";
 import { type DesignKitName, isDesignKit } from "@/features/conversations/design-kits";
 import { PLAN_MODE, SWARM_MODE } from "@/features/conversations/plan-mode";
@@ -26,21 +27,26 @@ import {
 } from "@/lib/message-processor";
 import { detectCredential, FIRST_PROMPT_KEY_REFUSAL } from "@/features/integrations/credential-guard";
 import { getTemplateSeedFiles } from "@/features/templates/seed-files";
+import { expoEnabled } from "@/features/conversations/inngest/expo-starter";
 import { promptFramework, STARTERS } from "@/features/conversations/inngest/starter-only";
 import { readTemplateSource } from "@/features/templates/server/template-source";
 import {
+  EXPO_TEMPLATE,
   STARTER_TEMPLATE_IDS,
   getStarterTemplate,
 } from "@/features/templates/templates";
 
 import { api } from "../../../../../convex/_generated/api";
+import type { Id } from "../../../../../convex/_generated/dataModel";
 
 const requestSchema = z.object({
   prompt: promptText.min(1),
   framework: z.enum(["vite", "next", "tanstack-start"]).optional(),
   model: modelChoiceSchema,
+  /** Storage ids of pictures uploaded through api.chatImages.generateStartUploadUrl. */
+  images: z.array(z.string()).max(MAX_CHAT_IMAGES).optional(),
   /** Seeds the project with a starter template's files first (#119); an instant one gets no run (#362). */
-  templateId: z.enum(STARTER_TEMPLATE_IDS).optional(),
+  templateId: z.enum([...STARTER_TEMPLATE_IDS, EXPO_TEMPLATE.id]).refine((id) => id !== EXPO_TEMPLATE.id || expoEnabled()).optional(),
   /** A prompt typed on the landing page before sign-up, for activation events (#339). */
   fromLanding: z.boolean().optional(),
   /** Ask / Plan or Swarm mode, as in the messages route; omitted means build. */
@@ -76,9 +82,9 @@ export async function POST(request: Request) {
     return invalid;
   }
 
-  const { prompt, framework, model, templateId, fromLanding, mode, designKit } = data;
+  const { prompt, framework, model, images, templateId, fromLanding, mode, designKit } = data;
   const template = templateId ? getStarterTemplate(templateId) : undefined;
-  const starterFramework = framework ?? promptFramework(prompt);
+  const starterFramework = template?.id === EXPO_TEMPLATE.id ? "expo" : framework ?? promptFramework(prompt);
 
   if (detectCredential(prompt).detected) {
     return NextResponse.json(
@@ -124,6 +130,7 @@ export async function POST(request: Request) {
     userId,
     model,
     task: mode === PLAN_MODE ? "plan" : undefined,
+    withImages: Boolean(images?.length),
     mode,
   });
 
@@ -164,7 +171,12 @@ export async function POST(request: Request) {
           template && starterFramework === "vite"
             ? getTemplateSeedFiles(template)
             : [...STARTERS[starterFramework]],
-        message: { content: prompt, runModel, mode },
+        message: {
+          content: prompt,
+          ...(images?.length ? { images: images as Id<"_storage">[] } : {}),
+          runModel,
+          mode,
+        },
       },
     );
 

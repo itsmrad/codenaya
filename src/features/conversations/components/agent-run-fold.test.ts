@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgentStep } from "../agent-steps";
 import { AgentRun } from "./agent-run";
 
-vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
+vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined, useRestoreInfo: () => undefined }));
 const chat = vi.hoisted(() => ({ quiet: false }));
 vi.mock("../hooks/use-quiet-chat", () => ({ useQuietChat: () => chat }));
 vi.mock("../hooks/use-reconnecting", () => ({ useReconnecting: () => false }));

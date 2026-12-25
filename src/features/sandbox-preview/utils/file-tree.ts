@@ -32,7 +32,14 @@ export const hasRootPackageJson = (files: FileDoc[]) =>
 
 /** Whether a page still has the "App" heading every starter comes with: nothing of the user's to show yet. */
 export const hasStarterPage = (files: readonly { content?: string }[]) =>
-  files.some((file) => file.content?.includes('tracking-tight">App</h1>'));
+  files.some((file) => file.content?.includes('tracking-tight">App</h1>') || file.content?.includes("colors.text }]}>App</Text>"));
+
+/** A project's files are seeded in one transaction with it, and no agent writes this soon after. */
+const SEEDED_WITHIN_MS = 1000;
+
+/** Whether nothing has been written since the project was made from a starter. */
+export const isUntouchedStarter = (files: readonly FileDoc[], projectCreatedAt: number) =>
+  hasStarterPage(files) && files.every((file) => file.updatedAt - projectCreatedAt < SEEDED_WITHIN_MS);
 
 /**
  * Convert flat Convex files to a flat list of { path, content } for E2B.

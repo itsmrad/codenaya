@@ -18,6 +18,7 @@ import { takePendingTemplate } from "@/features/templates/utils/pending-template
 import { useArchivedProjects, useProjects } from "../hooks/use-projects";
 import { useDashboardTab } from "../hooks/use-dashboard-tab";
 import { useLinkedPrompt } from "../hooks/use-linked-prompt";
+import { useStartPictures } from "../hooks/use-start-pictures";
 import { useCreateProjectFromPrompt } from "../hooks/use-create-project-from-prompt";
 import { clearPendingPrompt, peekPendingPrompt, peekPendingPromptDraft, resumePendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
 import {
@@ -54,6 +55,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
 
   const allProjects = useProjects();
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
+  const pictures = useStartPictures();
   const [tab, setTab] = useDashboardTab();
   const [linkedPrompt, dropLinkedPrompt] = useLinkedPrompt(true);
   // The archived list is only needed on that tab, or to tell a first visit from "everything is archived".
@@ -110,8 +112,9 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   // visitor didn't come back through /import. Always taken, so it can't
   // resurface later. The user still confirms; nothing is imported here.
   useEffect(() => {
-    const repo = parseGithubRepo(takePendingImport() ?? "");
-    if (linkedRepo || !repo) return;
+    const pending = takePendingImport();
+    const repo = parseGithubRepo(pending ?? "");
+    if (linkedRepo || (!repo && pending !== "")) return;
     // Take-once localStorage state can only be read after mount; a lazy
     // initialiser would run twice in Strict Mode.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -162,6 +165,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const composer = (
     <PromptComposer
       key={`${generation}:${linkedPrompt ?? ""}`}
+      pictures={pictures}
       initialPrompt={handoff.draft?.prompt ?? linkedPrompt}
       initialMode={handoff.draft?.mode}
       initialFramework={handoff.draft?.framework}
@@ -203,7 +207,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
     <StarterTemplates
       title="Start from a template"
       hideTitle={!firstRun}
-      description="Finished apps. Pick one, then ask for changes."
+      description={`Finished apps${process.env.SHOW_EXPO_TEMPLATE === "true" ? ", and a phone app the agent builds" : ""}. Pick one, then ask for changes.`}
     />
   );
 
