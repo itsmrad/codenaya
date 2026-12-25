@@ -307,6 +307,47 @@ it("does not take focus from something that already has it", async () => {
   expect(focused()).toBe("prompt");
 });
 
+it("gives focus to the menu's button when the dialog opened between the menu's end and its return of focus", async () => {
+  await show((open) => [
+    h(DropdownMenu, { key: "m" },
+      h(DropdownMenuTrigger, { ...named("menu button") }),
+      h(DropdownMenuContent, null, h(DropdownMenuItem, { ...named("item") }))),
+    h("textarea", { key: "prompt", ...named("prompt") }),
+    dialog("it", open),
+  ]);
+  const openInTheGap = async () => {
+    await key("menu button", "Enter");
+    act(() => element("item").focus());
+    act(() => element("item").click());
+    expect(element("item")).toBeNull();
+    expect(focused()).toBe("BODY");
+    act(() => setOpen("it", true));
+    await settle();
+    expect(focused()).toBe("in it");
+  };
+  await openInTheGap();
+  await close("it");
+  expect(focused()).toBe("menu button");
+
+  // Not from what was clicked meanwhile.
+  await openInTheGap();
+  await act(async () => {
+    setOpen("it", false);
+    setTimeout(() => element("prompt").focus());
+  });
+  await settle();
+  expect(focused()).toBe("prompt");
+});
+
+it("does not go back to an earlier element when nothing has focus and nothing was removed", async () => {
+  await show((open) => [button("earlier"), dialog("it", open)]);
+  await act(async () => { element("earlier").focus(); element("earlier").blur(); });
+  await act(async () => setOpen("it", true));
+  await settle();
+  await close("it");
+  expect(focused()).toBe("BODY");
+});
+
 it("does nothing when the opener is gone and nothing stands in for it", async () => {
   await show((open) => [!open.it && button("opener", () => setOpen("it", true)), dialog("it", open)]);
   await press("opener");

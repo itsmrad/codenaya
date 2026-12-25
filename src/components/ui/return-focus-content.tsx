@@ -8,10 +8,18 @@ type ContentProps = React.ComponentProps<typeof DialogPrimitive.Content>
 /** Where each dialog on screen gives focus back to, newest dialog last. */
 const mounted: HTMLElement[][] = []
 
+let lastFocused: HTMLElement | null = null
+globalThis.document?.addEventListener("focusin", ({ target }) => {
+  lastFocused = target as HTMLElement
+})
+
 /** What to focus when a dialog that opens now closes again, best first. */
 function findReturnTargets() {
   const targets: HTMLElement[] = []
   let element = document.activeElement as HTMLElement | null
+  // A dialog that loads late can open just after its menu went away, and before
+  // the menu gives focus back. The removed item still leads to the menu's button.
+  if (element === document.body && lastFocused && !lastFocused.isConnected) element = lastFocused
   while (element && element !== document.body) {
     targets.push(element)
     // A menu or popover may close as the dialog opens: next best is its button.
