@@ -64,7 +64,7 @@ export const list = query({
           _creationTime: comment._creationTime,
           body: comment.body,
           // A Clerk username can be an email address.
-          authorName: author?.name && !author.name.includes("@") ? author.name : "Someone",
+          authorName: author?.name && !author.name.includes("@") ? author.name : "Anonymous",
           authorAvatarUrl: author?.imageUrl ?? null,
           byOwner: comment.authorId === entry.ownerId,
           isMine,

@@ -80,12 +80,18 @@ export const useShowcaseTrending = (limit?: number) => {
   return useQuery(api.showcase.getTrending, { limit });
 };
 
-export const useIsProjectPublished = (projectId: Id<"projects">) => {
-  return useQuery(api.showcase.isProjectPublished, { projectId });
+/** What the owner published of this project; null when it isn't published. */
+export const useOwnEntry = (projectId: Id<"projects">) => {
+  return useQuery(api.showcase.getOwnEntry, { projectId });
 };
+export type OwnEntry = NonNullable<ReturnType<typeof useOwnEntry>>;
 
 export const usePublish = () => {
   return useMutation(api.showcase.publish);
+};
+
+export const useUpdateEntry = () => {
+  return useMutation(api.showcase.updateEntry);
 };
 
 export const useUnpublish = () => {

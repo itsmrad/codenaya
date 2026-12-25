@@ -12,6 +12,7 @@ import { validateInternalKey } from "./internalKey";
 import { findFolderRepo, splitFolderRepo, withoutPrivateFiles } from "./projectTransfer";
 import { getOwnedProject } from "./projects";
 import { githubSyncValidator } from "./schema";
+import { markEntryChanged } from "./showcaseEntry";
 
 /**
  * A project's second repository, in one folder (ADR 0022). What keeps its files
@@ -208,7 +209,10 @@ export const remove = mutation({
     await createCheckpoint(ctx, { projectId, label: `Before removing ${linked.sync.repo}` });
     const rows = await projectFiles(ctx, projectId, MAX_CHECKPOINT_FILES);
     const found = findFolderRepo(rows, linked);
-    if (found) await deleteFileTree(ctx, found.file);
+    if (found) {
+      await deleteFileTree(ctx, found.file);
+      await markEntryChanged(ctx, projectId);
+    }
     await ctx.db.patch("projects", projectId, {
       folderRepo: undefined,
       // Checkpoints of runs not pushed yet still hold the folder, so the next push takes no older version.

@@ -154,7 +154,7 @@ test("comments on a showcase entry", async ({ app }) => {
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await expect(own).toHaveCount(0);
   await page.getByRole("button", { name: "Report" }).click();
-  await expect(page.getByRole("dialog").getByRole("textbox").first()).toHaveValue(/^Showcase comment by Someone on "Bread of the day"/);
+  await expect(page.getByRole("dialog").getByRole("textbox").first()).toHaveValue(/^Showcase comment by Anonymous on "Bread of the day"/);
   await app.look("comment-report");
   await closeWithEsc(page, "dialog", "Report a problem");
 
@@ -213,6 +213,25 @@ test("publish to the showcase, with the upload from the keyboard", async ({ app 
   await expect(page.getByText("Published to showcase!")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await app.look("published");
+
+  // Changed since: the dot, and the same form with the entry in it.
+  await app.file("about.tsx", "export default function About() { return null }");
+  await app.refresh();
+  await page.getByRole("button", { name: "Published, changed since" }).click();
+  await expect(page.getByRole("menuitem", { name: "Update" })).toBeVisible();
+  await app.look("published-changed", "[role=menu]");
+  await page.getByRole("menuitem", { name: "Update" }).click();
+  await expect(dialog.getByLabel("Title")).toHaveValue("Bakery shop");
+  await expect(dialog.getByLabel("Category")).toHaveText("Blog");
+  await expect(dialog.getByRole("button", { name: "react", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByRole("img", { name: "Current screenshot" })).toBeVisible();
+  await dialog.getByLabel("Description").fill("Now with an about page.");
+  await app.look("publish-update");
+  await dialog.getByRole("button", { name: "Update", exact: true }).click();
+  await expect(page.getByText("Showcase entry updated")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Published", exact: true })).toBeVisible();
+  const [entry] = await t.run((ctx) => ctx.db.query("showcaseProjects").collect());
+  expect(entry).toMatchObject({ description: "Now with an about page.", previewImageId: expect.any(String) });
 });
 
 test("environment variables", async ({ app }) => {

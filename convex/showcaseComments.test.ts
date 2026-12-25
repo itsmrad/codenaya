@@ -49,7 +49,7 @@ test("a comment shows no ids or address of its author", async () => {
   const { page } = await list();
   expect(page).toEqual([{
     _id: expect.any(String), _creationTime: expect.any(Number), body: "<b>Nice</b>",
-    authorName: "Someone", authorAvatarUrl: null, byOwner: false, isMine: false, canDelete: false,
+    authorName: "Anonymous", authorAvatarUrl: null, byOwner: false, isMine: false, canDelete: false,
   }]);
   expect(JSON.stringify(page)).not.toMatch(/user_|@/);
 });

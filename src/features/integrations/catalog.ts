@@ -2745,6 +2745,33 @@ const CATALOG = {
     readOnlyTools: [],
   },
 
+  // https://docs.browser-use.com/cloud/guides/mcp-server
+  "browser-use": {
+    id: "browser-use",
+    displayName: "Browser Use",
+    description: "Run tasks on websites in a hosted browser.",
+    category: "Automation",
+    logo: "/integrations/browser-use.svg",
+    mcpUrl: "https://api.browser-use.com/v3/mcp",
+    authModes: ["api_key"],
+    trustedHostnames: ["api.browser-use.com"],
+    supportsReadOnly: false,
+    scope: NO_URL_SCOPING,
+    // Every documented tool: a session acts on real websites, and the lists show what it saw there.
+    destructiveTools: [
+      "run_session",
+      "send_task",
+      "stop_session",
+      "get_session",
+      "get_session_messages",
+      "list_sessions",
+      "list_browser_profiles",
+    ],
+    readOnlyTools: [],
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Browser Use API key" },
+    notes: "Requires a Browser Use API key; sessions are charged to your Browser Use account. No URL-level read-only mode; all tools require approval.",
+  },
+
 } as const satisfies Record<string, ProviderDefinition>;
 
 /** Catalog provider identifiers, derived from the registry itself. */
