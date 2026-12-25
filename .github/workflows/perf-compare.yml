@@ -14,7 +14,10 @@ concurrency:
 env:
   NEXT_TELEMETRY_DISABLED: 1
   OLD: 48634350c3efb0fc89a1036a6b4116a2e1753c10
-  NEW: cc2e07f3ca634eb6f37b4504f33d1a1ec280c3e8
+  NEW: d0798faa12363f2dc3b5dbfb52a3fcaaff781fc9
+  # A third version, to see what one change does. Take it out of VERSIONS and the build matrix when there is none.
+  FIX: f745e76e495e778472f3f1034b95d4f8985fd35b
+  VERSIONS: old new fix
   LIGHTHOUSE: 13.9.0
 
 jobs:
@@ -25,12 +28,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [old, new]
+        version: [old, new, fix]
     steps:
       - uses: actions/checkout@v5
         with: { path: tools }
       - uses: actions/checkout@v5
-        with: { path: "${{ matrix.version }}", ref: "${{ matrix.version == 'old' && env.OLD || env.NEW }}" }
+        with: { path: "${{ matrix.version }}", ref: "${{ matrix.version == 'old' && env.OLD || matrix.version == 'new' && env.NEW || env.FIX }}" }
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm, cache-dependency-path: "${{ matrix.version }}/package-lock.json" }
       - run: npm ci --no-audit --no-fund
@@ -62,17 +65,15 @@ jobs:
     strategy:
       fail-fast: false
       # Leaves room for the other pull requests' checks.
-      max-parallel: 10
+      max-parallel: 6
       matrix:
-        what: [landing, pricing, docs, showcase, sign-in, dashboard, project, code, click-code, click-code-later]
+        # All: landing, pricing, docs, showcase, sign-in, dashboard, project, code, click-code, click-code-later (with its "include" lines below).
+        what: [landing, pricing, docs, sign-in, dashboard, project]
         form: [phone, laptop]
         include:
           - kind: page
           - { what: dashboard, kind: app }
           - { what: project, kind: app }
-          - { what: code, kind: app }
-          - { what: click-code, kind: app }
-          - { what: click-code-later, kind: app }
     steps:
       - uses: actions/checkout@v5
         with: { path: tools }
@@ -80,6 +81,8 @@ jobs:
         with: { path: old, ref: "${{ env.OLD }}" }
       - uses: actions/checkout@v5
         with: { path: new, ref: "${{ env.NEW }}" }
+      - uses: actions/checkout@v5
+        with: { path: fix, ref: "${{ env.FIX }}" }
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm, cache-dependency-path: "*/package-lock.json" }
       - uses: actions/download-artifact@v4
@@ -89,13 +92,14 @@ jobs:
           (cd old && npm ci --no-audit --no-fund) & a=$!
           (cd new && npm ci --no-audit --no-fund) & b=$!
           wait $a; wait $b
-          tar -xzf old.tgz; tar -xzf new.tgz
+          (cd fix && npm ci --no-audit --no-fund)
+          for v in $VERSIONS; do tar -xzf $v.tgz; done
           lscpu | grep 'Model name'; google-chrome --version
       - if: matrix.kind == 'page'
         run: tools/perf/lighthouse.sh /${{ matrix.what }} ${{ matrix.form == 'phone' && 'mobile' || 'desktop' }} 7
       - if: matrix.kind == 'app'
         run: |
-          tools/perf/harness.sh old; tools/perf/harness.sh new
+          for v in $VERSIONS; do tools/perf/harness.sh $v; done
           (cd new && npx playwright install --with-deps chromium)
           tools/perf/app.sh ${{ matrix.what }} ${{ matrix.form }} 5 2
       - uses: actions/upload-artifact@v4
@@ -110,4 +114,5 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { pattern: result-*, path: results }
-      - run: node perf/summary.mjs results | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: |
+          for pair in old,new new,fix old,fix; do node perf/summary.mjs results $pair; echo; done | tee -a "$GITHUB_STEP_SUMMARY"

@@ -3,7 +3,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+// With a third version ("fix") the table is new against fix.
 const root = process.argv[2];
+const [first, second] = (process.argv[3] ?? "old,new").split(",");
 const median = (list) => { const s = [...list].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const cell = (list, digits) => `${median(list).toFixed(digits)} (${Math.min(...list).toFixed(digits)}–${Math.max(...list).toFixed(digits)})`;
 const line = (what, name, old, now, digits, upIsGood) => {
@@ -31,17 +33,17 @@ const app = [
   ["Requests until ready", (r) => r.requests, 0], ["JavaScript until ready, KiB", (r) => r.jsKiB, 0],
   ["CSS until ready, KiB", (r) => r.cssKiB ?? null, 0], ["CSS files until ready", (r) => r.cssFiles ?? null, 0],
 ];
-console.log("| Page | What | Old, median (range) | New, median (range) | Difference | Verdict | Visits |\n|---|---|---:|---:|---:|---|---|");
+console.log(`| Page | What | ${first}, median (range) | ${second}, median (range) | Difference | Verdict | Visits |\n|---|---|---:|---:|---:|---|---|`);
 for (const dir of readdirSync(root).sort()) {
   const folder = join(root, dir);
   const visits = join(folder, "visits.jsonl");
   if (existsSync(visits)) {
     const rows = readFileSync(visits, "utf8").trim().split("\n").map((row) => JSON.parse(row));
     const of = (version, read) => rows.filter((r) => r.version === version).map(read).filter((n) => n !== null);
-    for (const [name, read, digits, up] of app) line(dir, name, of("old", read), of("new", read), digits, up);
+    for (const [name, read, digits, up] of app) line(dir, name, of(first, read), of(second, read), digits, up);
     continue;
   }
   const of = (version) => readdirSync(folder).filter((f) => new RegExp(`^${version}-\\d+\\.json$`).test(f)).map((f) => JSON.parse(readFileSync(join(folder, f), "utf8")));
-  const [old, now] = [of("old"), of("new")];
+  const [old, now] = [of(first), of(second)];
   for (const [name, read, digits, up] of lab) line(dir, name, old.map(read), now.map(read), digits, up);
 }
