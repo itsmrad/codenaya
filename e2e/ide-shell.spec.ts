@@ -131,6 +131,7 @@ test.describe("IDE responsive layout", () => {
         "Chat",
         "Code",
         "Preview",
+        "Map",
       ]);
       // The chat opens as its own full-width view.
       await expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
@@ -159,10 +160,10 @@ test.describe("IDE responsive layout", () => {
       const errors = collectConsoleErrors(page);
       await openProject(page, width);
 
-      // The top bar's tablist only switches Code / Preview (#327).
+      // The top bar's tablist only switches Code / Preview / Map (#327).
       await expect(
         page.getByRole("tablist", { name: "Workspace views" }).getByRole("tab"),
-      ).toHaveText(["Code", "Preview"]);
+      ).toHaveText(["Code", "Preview", "Map"]);
       const composer = page.getByPlaceholder("Describe a change or ask a question…");
       await expect(composer).toBeVisible();
       await composer.fill("hello");
