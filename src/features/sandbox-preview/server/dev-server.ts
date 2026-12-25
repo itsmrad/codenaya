@@ -1,4 +1,5 @@
 import { appendHostFlag, EXPO_PORT, detectFrameworkFromFiles } from "../utils/dev-command";
+import { EXPO_GUARD_COMMAND } from "./expo-guard";
 import { listCommands, runOrThrow } from "./provider/helpers";
 import type { Sandbox, SandboxCommand } from "./provider/types";
 
@@ -50,7 +51,7 @@ const DEV_PGID_FILE = "/tmp/codenaya-dev-server.pgid";
 
 // Record inside setsid: it may fork if E2B's wrapper is already a group leader.
 // The dev command runs in bash, like E2B's own `bash -l -c`: settings may use bash syntax.
-export const DEV_START_COMMAND =
+export const DEV_START_COMMAND = EXPO_GUARD_COMMAND +
   `if command -v setsid >/dev/null 2>&1; then exec setsid --wait sh -c ` +
   `'echo "$$" > ${DEV_PGID_FILE}; exec bash -c "$${DEV_COMMAND_ENV}"'; ` +
   `else rm -f ${DEV_PGID_FILE}; exec bash -c "$${DEV_COMMAND_ENV}"; fi`;

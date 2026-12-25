@@ -1,11 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DEV_COMMAND_ENV, DEV_START_COMMAND } from "./dev-server";
-import { EXPO_GUARD_PATH, EXPO_GUARD_SOURCE, expoRequestUrl, expoSocketAllowed } from "./expo-guard";
+import { EXPO_GUARD_FAILED, EXPO_GUARD_PATH, EXPO_GUARD_SOURCE, expoRequestUrl, expoSocketAllowed } from "./expo-guard";
 
 describe("expoRequestUrl", () => {
   it.each([
@@ -32,44 +32,66 @@ describe("expoRequestUrl", () => {
   });
 });
 
-it("is loaded by every start of an Expo project, and by no other", () => {
-  const dir = mkdtempSync(join(tmpdir(), "expo-start-"));
-  const guard = join(dir, "guard.cjs");
-  const options = () => execFileSync("bash", ["-c", DEV_START_COMMAND.replaceAll(EXPO_GUARD_PATH, guard).replaceAll("/tmp/codenaya-dev-server.pgid", join(dir, "pgid"))], {
-    cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, NODE_OPTIONS: "--own", [DEV_COMMAND_ENV]: 'echo "$NODE_OPTIONS"' } as unknown as NodeJS.ProcessEnv,
-  }).trim();
-  try {
-    writeFileSync(join(dir, "package.json"), '{"dependencies":{"expo":"58.1.5"}}');
-    expect(options()).toBe("--own");
-    writeFileSync(guard, "");
-    expect(options()).toBe(`--own --require=${guard}`);
-    writeFileSync(join(dir, "package.json"), '{"dependencies":{"vite":"7.0.0"}}');
-    expect(options()).toBe("--own");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+describe("a start of the dev server", () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "expo-guard-")); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-it("guards a real Node server it is loaded into", () => {
-  const dir = mkdtempSync(join(tmpdir(), "expo-guard-"));
-  const guard = join(dir, "guard.cjs");
-  writeFileSync(guard, EXPO_GUARD_SOURCE);
-  const script = `
-    const http = require("node:http");
-    const server = http.createServer((req, res) => res.end("served " + req.url));
-    server.on("upgrade", (req, socket) => socket.end("HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\n\\r\\n"));
-    server.listen(0, "127.0.0.1", async () => {
-      const { port } = server.address();
-      const ask = async (path, method) => { const r = await fetch("http://127.0.0.1:" + port + path, { method }); return r.status + " " + await r.text(); };
-      const upgrade = (path) => new Promise((resolve) => http.get({ port, host: "127.0.0.1", path, headers: { Connection: "Upgrade", Upgrade: "websocket" } })
-        .on("upgrade", (_res, socket) => { socket.destroy(); resolve("open"); }).on("error", () => resolve("closed")));
-      console.log(JSON.stringify([await ask("/a.bundle"), await ask("/settings"), await ask("/_expo/open"), await ask("/", "POST"), await upgrade("/hot"), await upgrade("/events")]));
-      process.exit();
-    });`;
-  try {
-    const output = execFileSync(process.execPath, ["--require", guard, "-e", script], { encoding: "utf8", env: {} as NodeJS.ProcessEnv, timeout: 20_000 });
-    expect(JSON.parse(output)).toEqual(["200 served /a.bundle", "200 served /", "403 ", "403 ", "open", "closed"]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const guard = () => join(dir, "guard.cjs");
+  const write = (path: string, content: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  };
+  const start = (command: string, guardPath = guard()) => {
+    const { status, stdout, stderr } = spawnSync("bash", ["-c", DEV_START_COMMAND.replaceAll(EXPO_GUARD_PATH, guardPath).replaceAll("/tmp/codenaya-dev-server.pgid", join(dir, "pgid"))], {
+      cwd: dir, encoding: "utf8", timeout: 20_000, env: { PATH: process.env.PATH, [DEV_COMMAND_ENV]: command } as unknown as NodeJS.ProcessEnv,
+    });
+    return { status, stdout: stdout.trim(), stderr };
+  };
+
+  it("writes and loads the guard for Expo only, also when the project became one later", () => {
+    write("package.json", '{"dependencies":{"vite":"7.0.0"}}');
+    expect(start('echo "$NODE_OPTIONS"').stdout).toBe("");
+    expect(existsSync(guard())).toBe(false);
+
+    write("package.json", '{"dependencies":{"expo":"58.1.5"}}');
+    for (let restart = 0; restart < 2; restart++) {
+      expect(start('echo "$NODE_OPTIONS"').stdout).toBe(`--require=${guard()}`);
+      expect(readFileSync(guard(), "utf8")).toBe(EXPO_GUARD_SOURCE);
+      rmSync(guard());
+    }
+  });
+
+  it("covers Expo in a workspace", () => {
+    write("package.json", "{}");
+    write("apps/phone/package.json", '{"dependencies":{"expo":"58.1.5"}}');
+    expect(start('echo "$NODE_OPTIONS"').stdout).toBe(`--require=${guard()}`);
+  });
+
+  it("does not start Expo when the guard can't be written, and says so", () => {
+    write("package.json", '{"dependencies":{"expo":"58.1.5"}}');
+    const result = start("echo started", join(dir, "missing", "guard.cjs"));
+    expect(result).toMatchObject({ status: 1, stdout: "" });
+    expect(result.stderr).toContain(EXPO_GUARD_FAILED);
+  });
+
+  it("lets a real server with Expo's CLI answer only what the app loads, and any other server everything", () => {
+    write("package.json", '{"dependencies":{"expo":"58.1.5"}}');
+    write("node_modules/@expo/cli/index.js", "");
+    write("server.js", `
+      const http = require("node:http");
+      if (process.argv[2]) require("@expo/cli");
+      const server = http.createServer((req, res) => res.end("served " + req.url));
+      server.on("upgrade", (req, socket) => socket.end("HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\n\\r\\n"));
+      server.listen(0, "127.0.0.1", async () => {
+        const { port } = server.address();
+        const ask = async (path, method) => { const r = await fetch("http://127.0.0.1:" + port + path, { method }); return r.status + " " + await r.text(); };
+        const upgrade = (path) => new Promise((resolve) => http.get({ port, host: "127.0.0.1", path, headers: { Connection: "Upgrade", Upgrade: "websocket" } })
+          .on("upgrade", (_res, socket) => { socket.destroy(); resolve("open"); }).on("error", () => resolve("closed")));
+        console.log(JSON.stringify([await ask("/a.bundle"), await ask("/settings"), await ask("/_expo/open"), await ask("/", "POST"), await upgrade("/hot"), await upgrade("/events")]));
+        process.exit();
+      });`);
+    expect(JSON.parse(start("node server.js expo").stdout)).toEqual(["200 served /a.bundle", "200 served /", "403 ", "403 ", "open", "closed"]);
+    expect(JSON.parse(start("node server.js").stdout)).toEqual(["200 served /a.bundle", "200 served /settings", "200 served /_expo/open", "200 served /", "open", "open"]);
+  });
 });

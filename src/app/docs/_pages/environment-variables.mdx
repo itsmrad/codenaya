@@ -32,7 +32,7 @@ The name decides which one it is.
 Public prefixes are {PUBLIC_KEY_PREFIXES.map((prefix, index) => <span key={prefix}>{index > 0 && ", "}<code>{prefix}</code></span>)}. Build tools copy these values into the code that runs in the browser.
 
 <Warning>
-Never give a secret a public prefix. A database password under a `VITE_` name can be read by anyone who opens the app.
+Never give a secret a public prefix. A database password under a `VITE_` name can be read by anyone who opens the app. In an Expo project, everything in `app.json` is public too.
 </Warning>
 
 Secrets are stored encrypted. To change one, save a new value under the same key. To turn a secret into a public variable, delete it first.

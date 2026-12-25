@@ -444,7 +444,7 @@ This is a phone app for iOS and Android: Expo SDK 58, managed workflow, Expo Rou
 - Keep content clear of the notch with SafeAreaView or useSafeAreaInsets from react-native-safe-area-context, and inputs clear of the keyboard with KeyboardAvoidingView. Touch targets are at least 44 points; give every icon button an accessibilityLabel.
 - The preview is the web version, the phone runs the same code in Expo Go: use only modules that Expo Go has, and give a feature the web lacks a plain fallback with Platform.OS. A .web.tsx or .native.tsx file needs a plain .tsx beside it.
 - Keep the versions in package.json. Add modules with these: ${EXPO_MODULES_LINE}. Never create ios/ or android/ folders, and leave the dev script and web.output in app.json as they are: the preview serves screens, bundles and files, no +api routes.
-- Browser and phone code reads only process.env.EXPO_PUBLIC_* variables, and anyone can read those: no secrets.
+- Browser and phone code reads only process.env.EXPO_PUBLIC_* variables, and anyone can read those and app.json: no secrets.
 - Tell the user it is a phone app that the preview shows as its web version. Never say it is in an app store.
 </expo>
 `;

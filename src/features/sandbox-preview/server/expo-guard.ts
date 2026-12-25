@@ -1,7 +1,6 @@
 /**
- * Expo's dev server also has tools for a developer on the same machine: a debugger, its logs, open
- * in editor. It tells who that is by the connection, which in a sandbox comes from inside for every
- * visitor. So the server's own process passes on only what the app itself loads.
+ * Expo's dev server is made for one developer's machine; a preview has visitors. So the server answers
+ * only the addresses the app itself needs.
  *
  * Self-contained: serialized into the sandbox. Returns the URL to serve, or null to refuse.
  */
@@ -31,12 +30,15 @@ export function expoSocketAllowed(url: string | undefined): boolean {
 
 export const EXPO_GUARD_PATH = "/home/user/codenaya-expo-guard.cjs";
 
-/** Loaded into the dev server before Expo, so it holds for every address that leads to its port. */
+/** Loaded into the dev server before Expo, so it holds for every address that leads to its port. Does nothing in a process without Expo's CLI. */
 export const EXPO_GUARD_SOURCE = `const { Server } = require("node:http");
 const expoRequestUrl = ${String(expoRequestUrl)};
 const expoSocketAllowed = ${String(expoSocketAllowed)};
 const emit = Server.prototype.emit;
+let expo = false;
+const isExpo = () => (expo ||= Object.keys(require.cache).some((file) => /[\\\\/](?:@expo[\\\\/]cli|expo-cli)[\\\\/]/.test(file)));
 Server.prototype.emit = function (event, req, res) {
+  if ((event !== "request" && event !== "upgrade") || !isExpo()) return emit.apply(this, arguments);
   if (event === "request") {
     const url = expoRequestUrl(req.method, req.url);
     if (url === null) {
@@ -53,3 +55,14 @@ Server.prototype.emit = function (event, req, res) {
   return emit.apply(this, arguments);
 };
 `;
+
+export const EXPO_GUARD_FAILED = "The Expo preview could not be prepared, so it was not started. Restart the preview to try again.";
+
+/**
+ * Runs before every start of a dev server, in the project's folder: a project that has Expo, there or in
+ * a workspace, gets the guard written anew and loaded, or is not started. Outside the project's own files.
+ */
+export const EXPO_GUARD_COMMAND =
+  `if grep -qs '"expo"' package.json */package.json */*/package.json; then ` +
+  `if ! echo ${Buffer.from(EXPO_GUARD_SOURCE).toString("base64")} | base64 -d > ${EXPO_GUARD_PATH}; then echo "${EXPO_GUARD_FAILED}" >&2; exit 1; fi; ` +
+  `export NODE_OPTIONS="$NODE_OPTIONS --require=${EXPO_GUARD_PATH}"; fi; `;
