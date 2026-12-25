@@ -105,9 +105,9 @@ test("a file in the chat opens in Code", async ({ app }) => {
   const { page } = app;
   const { editor, text } = await start(app, app.phone ? "chat" : "preview");
   await app.message("user", "Show the hours");
-  await app.message("assistant", "", {
-    status: "processing", runModel: { modelId: "gpt-5.6-luna", label: "GPT-5.6 Luna" },
-    steps: [{ id: "1", kind: "tool", tool: "editFile", targets: ["App.tsx"], status: "running", startedAt: Date.now() }],
+  // A finished run: one that still works names its file in its title, which is no link.
+  await app.message("assistant", "The hours are there.", {
+    steps: [{ id: "1", kind: "tool", tool: "editFile", targets: ["App.tsx"], status: "done", startedAt: Date.now(), endedAt: Date.now() }],
   });
   await page.goto(`/projects/${app.projectId}`);
   const link = page.getByTestId("chat-panel").getByRole("button", { name: "App.tsx", exact: true });
