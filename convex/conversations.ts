@@ -6,6 +6,7 @@ import { internalMutation, mutation, query, type QueryCtx } from "./_generated/s
 import { verifyAuth } from "./auth";
 import { activeGoal } from "./chatGoals";
 import { withImageUrls } from "./chatImages";
+import { withProofPictures } from "./proofPoints";
 import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
@@ -205,7 +206,9 @@ export const removeMany = mutation({
   },
 });
 
-const imagesOf = (rows: Pick<Doc<"messages">, "images">[]) => [...new Set(rows.flatMap(({ images }) => images ?? []))];
+const imagesOf = (rows: Partial<Pick<Doc<"messages">, "images" | "proofPoints">>[]) => [
+  ...new Set(rows.flatMap(({ images = [], proofPoints = [] }) => [...images, ...proofPoints.flatMap(({ pictureId }) => pictureId ?? [])])),
+];
 
 /** One batch of the messages and waits of deleted chats, with what hangs off them. Reschedules itself until all are gone. */
 export const deleteBatch = internalMutation({
@@ -477,7 +480,7 @@ export const getMessages = query({
       .order("desc")
       .paginate({ cursor: null, numItems: MAX_MESSAGES_LISTED, maximumBytesRead: MAX_MESSAGE_BYTES_LISTED });
 
-    return await withImageUrls(ctx, inReadingOrder(page.reverse()));
+    return await withProofPictures(ctx, await withImageUrls(ctx, inReadingOrder(page.reverse())));
   },
 });
 
