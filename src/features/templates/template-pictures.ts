@@ -1,5 +1,5 @@
 import type { SeedFile } from "./seed-files";
-import type { StarterTemplateId } from "./templates";
+import type { STARTER_TEMPLATES } from "./templates";
 
 /**
  * A picture of each template, to look at while its app starts (#362). Made by
@@ -7,7 +7,7 @@ import type { StarterTemplateId } from "./templates";
  * exactly these files: when a template or the starter changes, a test fails here until both
  * the pictures and the fingerprints are new.
  */
-export const TEMPLATE_FINGERPRINTS: Record<StarterTemplateId, string> = {
+export const TEMPLATE_FINGERPRINTS: Record<(typeof STARTER_TEMPLATES)[number]["id"], string> = {
   "landing-page": "12kdizp",
   "saas-dashboard": "15x7dkb",
   portfolio: "11xjaqz",
