@@ -130,10 +130,24 @@ export class App {
     if (await this.box.isVisible()) await this.expectSendInside();
     // The rules read the page, not the engine, so one browser is enough.
     if (this.page.context().browser()?.browserType().name() !== "chromium") return;
+    const still = await this.settle();
     const { violations } = await new AxeBuilder({ page: this.page }).include(within).withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       // Radix names the content of a closed fold, which is only there once it is open.
       .disableRules(["aria-valid-attr-value"]).analyze();
+    await still.evaluate((style) => (style as Element).remove());
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target, failureSummary }) => `${target.join(" ")} ${failureSummary}`).join("; ")}`), `${name}: accessibility`).toEqual([]);
+  }
+
+  /** Waits until nothing fades or moves any more, but not for a spinner, and lets nothing start to fade until the style it returns is gone. */
+  private async settle() {
+    await this.page.waitForFunction(() =>
+      document.getAnimations().every(({ playState, effect }) => playState !== "running" || effect?.getComputedTiming().endTime === Infinity),
+    undefined, { timeout: 3_000 }).catch((error: Error) => {
+      // Something still moves: the check says what is wrong with it.
+      if (error.name !== "TimeoutError") throw error;
+    });
+    // A toast that leaves during the check is gone at once, never half see-through.
+    return this.page.addStyleTag({ content: "*, ::before, ::after { transition: none !important }" });
   }
 
   /** The message box's row of buttons ends inside the box. */
