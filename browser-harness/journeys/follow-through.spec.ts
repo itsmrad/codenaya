@@ -78,7 +78,9 @@ test("an export that fails, is tried again and cancelled", async ({ app }) => {
   await expect(page.getByText("Unable to export", { exact: true })).toHaveCount(0);
   await expect.poll(() => sent("/reset")).toEqual([{ projectId }]);
   await app.refresh();
-  await app.press("Export");
+  // Retry closes the panel. A phone is then back in the project menu, which has the same button.
+  await expect(create).toHaveCount(0);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByLabel("Repository Name").fill("bakery-2");
   await create.click();
   await expect.poll(() => sent("").length).toBe(2);
@@ -121,8 +123,8 @@ test("publish with a screenshot, another person remixes, and the first project g
 
   const bob = app.visitor = t.withIdentity({ subject: "user_bob" });
   await page.goto("/");
-  await page.getByRole("tab", { name: "Community" }).click({ timeout: 30_000 });
-  await page.getByRole("button", { name: /Bread of the day/ }).click();
+  // Without a project of their own, a person sees the community on the start page itself, not in a tab.
+  await page.getByRole("button", { name: /Bread of the day/ }).click({ timeout: 30_000 });
   await page.getByRole("dialog").getByRole("button", { name: "Remix", exact: true }).click();
   await expect(page).toHaveURL(/\/projects\/[^/]+$/, { timeout: 30_000 });
   const copy = (await t.run((ctx) => ctx.db.query("projects").collect())).find(({ ownerId }) => ownerId === "user_bob")!;
@@ -142,27 +144,31 @@ test("publish with a screenshot, another person remixes, and the first project g
   await expect(page.getByTestId("file-explorer").getByRole("button", { name: "bread.png", exact: true })).toBeVisible();
 });
 
-test("a key in the chat is not sent, and Integrations opens", async ({ app }) => {
-  const { page, t } = app;
-  const sent = () => app.posts.filter((post) => post.path === "/api/messages");
-  const refused = async (text: string) => {
-    await app.box.fill(text);
-    await app.box.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Integrations" });
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByText("Credentials cannot be sent in chat.")).toBeVisible();
-    await expect(app.box, "the text stays, to take the key out").toHaveValue(text);
-  };
+test("a key in the chat is not sent, but stored under a name", async ({ app }) => {
+  const { page, t, projectId } = app;
+  const key = "k1".repeat(10);
+  const sent = (route: string) => app.posts.filter((post) => post.path === route).map(({ body }) => body);
   await app.open();
-  await refused(`Use my api key: ${"k1".repeat(10)}`);
-  expect(sent()).toEqual([]);
+  await app.box.fill(`Use my api key: ${key}`);
+  await app.box.press("Enter");
+  await expect(page.getByText("Store it with the button above your text, then send.")).toBeVisible();
+  await expect(app.box, "the text stays").toHaveValue(`Use my api key: ${key}`);
+  expect(sent("/api/messages")).toEqual([]);
   await app.look("chat-key-refused");
 
-  // The server looks again, and answers like this when it finds one.
+  await page.getByRole("button", { name: "Store as API_KEY" }).click();
+  await expect(app.box).toHaveValue("Use my api key: API_KEY");
+  expect(sent("/api/env-vars")).toEqual([{ projectId, key: "API_KEY", value: key }]);
+
+  // The server looks again, and answers like this when it finds a key the page did not.
   app.routes["/api/messages"] = () => Response.json({ code: "credential_detected" }, { status: 422 });
-  await refused("Show the opening hours");
-  expect(sent()).toHaveLength(1);
+  await app.box.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Integrations" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Credentials cannot be sent in chat.")).toBeVisible();
+  await expect(app.box, "the text stays, to take the key out").toHaveValue("Use my api key: API_KEY");
+  expect(sent("/api/messages")).toMatchObject([{ message: "Use my api key: API_KEY" }]);
   expect(await t.run((ctx) => ctx.db.query("messages").collect())).toEqual([]);
 });
