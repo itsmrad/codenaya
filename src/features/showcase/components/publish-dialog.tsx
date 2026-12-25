@@ -31,7 +31,9 @@ import {
   DESIGN_STYLE_OPTIONS,
   CATEGORY_OPTIONS,
 } from "../constants/tags";
+import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from "../limits";
 import { usePublish, useUpdateEntry, useGenerateUploadUrl, type OwnEntry } from "../hooks/use-showcase";
+import { CHAT_IMAGE_TYPES } from "@/features/conversations/chat-images";
 import { useFiles } from "@/features/projects/hooks/use-files";
 import { useSecurityGate } from "@/features/security/hooks/use-security-gate";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
@@ -191,7 +193,7 @@ export const PublishDialog = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="My awesome project"
-              maxLength={100}
+              maxLength={MAX_TITLE_LENGTH}
             />
           </div>
 
@@ -203,10 +205,10 @@ export const PublishDialog = ({
               onChange={(e) => setDescription(e.target.value)}
               placeholder="A short description of your project..."
               rows={3}
-              maxLength={280}
+              maxLength={MAX_DESCRIPTION_LENGTH}
             />
             <p className="text-[10px] text-muted-foreground text-right">
-              {description.length}/280
+              {description.length}/{MAX_DESCRIPTION_LENGTH}
             </p>
           </div>
 
@@ -224,7 +226,7 @@ export const PublishDialog = ({
                 {previewImageId || entry?.previewUrl ? "Replace" : "Upload"}
                 <input
                   type="file"
-                  accept="image/*"
+                  accept={CHAT_IMAGE_TYPES.join(",")}
                   className="sr-only"
                   onChange={handleImageUpload}
                   disabled={uploading || submitting || gate.checking}

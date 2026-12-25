@@ -78,6 +78,14 @@ describe("a device", () => {
     await expect(t.mutation(api.pushSubscriptions.remove, { endpoint: endpoint("laptop") })).rejects.toMatchObject(refused);
   });
 
+  test("is not saved for a deleted account", async () => {
+    const t = setup();
+    await t.run((ctx) => ctx.db.insert("users", { clerkUserId: ALICE, name: "", updatedAt: 0, deletedAt: 1 }));
+    await expect(as(t, ALICE).mutation(api.pushSubscriptions.save, device()))
+      .rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    expect(await rows(t)).toEqual([]);
+  });
+
   test("moves to the next user of the same browser, never to someone who only knows its address", async () => {
     const t = setup();
     await as(t, ALICE).mutation(api.pushSubscriptions.save, device());
