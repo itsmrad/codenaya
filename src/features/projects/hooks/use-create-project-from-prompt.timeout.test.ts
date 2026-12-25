@@ -16,7 +16,7 @@ vi.mock("@/features/conversations/hooks/use-agent-model", () => ({
 }));
 vi.mock("./use-start-pictures", () => ({ useUploadStartPictures: () => async () => ({ images: [], sent: vi.fn() }) }));
 vi.mock("./use-projects", () => ({ useUpdateProjectInstructions: () => vi.fn() }));
-vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: vi.fn() }));
+vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: vi.fn(), forgetSetup: vi.fn() }));
 vi.mock("@/features/conversations/setup-questions", () => ({
   setupQuestionsFor: () => [],
   withSetupAnswers: (text: string) => text,

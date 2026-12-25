@@ -27,8 +27,8 @@ export const NewProjectDialog = ({
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
   const pictures = useStartPictures();
 
-  const handleSubmit = async (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName) => {
-    const created = await createProject(prompt, undefined, false, mode, framework, designKit);
+  const handleSubmit = async (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName, planFirst?: boolean) => {
+    const created = await createProject(prompt, undefined, false, mode, framework, designKit, planFirst);
     if (created) onOpenChange(false);
     return created;
   };

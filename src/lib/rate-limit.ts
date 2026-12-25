@@ -199,6 +199,13 @@ export const ENHANCE_PROMPT_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Drafting a new app's plan (#351): one short LLM call, like Enhance. */
+export const BLUEPRINT_RATE_LIMIT: RateLimitConfig = {
+  scope: "blueprint",
+  limit: 10,
+  windowMs: 60_000,
+};
+
 /**
  * Each dictation is one transcription billed to us. Twenty a minute is far
  * above someone dictating prompts while stopping a scripted loop.
