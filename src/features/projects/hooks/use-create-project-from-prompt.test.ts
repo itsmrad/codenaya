@@ -56,7 +56,7 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/features/conversations/hooks/use-agent-model", () => ({ useAgentModel: () => [model] }));
 vi.mock("./use-projects", () => ({ useUpdateProjectInstructions: () => vi.fn() }));
-vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: () => mocks.ask() }));
+vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: (ask: unknown) => mocks.ask(ask), forgetSetup: () => mocks.forget() }));
 vi.mock("@/features/conversations/setup-questions", () => ({
   setupQuestionsFor: () => [{ id: "q" }],
   withSetupAnswers: (text: string) => text,
@@ -69,7 +69,7 @@ vi.mock("ky", async (importOriginal) => ({
 }));
 
 const mocks = vi.hoisted(() => ({
-  ask: vi.fn(), post: vi.fn(), push: vi.fn(),
+  ask: vi.fn(), forget: vi.fn(), post: vi.fn(), push: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
 }));
 
@@ -118,6 +118,28 @@ describe("createProject failure contract and submission lock", () => {
     expect(mocks.push).not.toHaveBeenCalled();
     expect(await createProject("A blog")).toBe(true);
     expect(mocks.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("builds from the edited plan with its style, and forgets it only once the project is there", async () => {
+    mocks.ask.mockResolvedValue({ answers: {}, message: "A blog\n\nBuild this plan:", designKit: "arcade" });
+    mocks.post.mockReturnValueOnce({ json: async () => { throw new Error("offline"); } });
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog", undefined, false, "plan")).toBe(false);
+    expect(mocks.forget).not.toHaveBeenCalled();
+    expect(await createProject("A blog", undefined, false, "plan")).toBe(true);
+    expect(mocks.forget).toHaveBeenCalledTimes(1);
+    const { json } = mocks.post.mock.calls[1][1];
+    expect(json).toMatchObject({ prompt: "A blog\n\nBuild this plan:", designKit: "arcade" });
+    expect(json).not.toHaveProperty("mode");
+  });
+
+  it("opens on the plan without questions when asked to plan first; Skip then builds the prompt as typed", async () => {
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog", undefined, false, "plan", undefined, undefined, true)).toBe(true);
+    expect(mocks.ask).toHaveBeenCalledWith(expect.objectContaining({ prompt: "A blog", plan: true, questions: [] }));
+    const { json } = mocks.post.mock.calls[0][1];
+    expect(json.prompt).toBe("A blog");
+    expect(json).not.toHaveProperty("mode");
   });
 
   it("returns false on setup cancellation and permits retry", async () => {

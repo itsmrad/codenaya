@@ -116,7 +116,7 @@ interface PromptComposerProps {
   initialFramework?: ProjectFramework;
   initialDesignKit?: DesignKitName;
   /** Resolves to true when the prompt was accepted; the box is then cleared. */
-  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName) => Promise<boolean>;
+  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName, planFirst?: boolean) => Promise<boolean>;
   isSubmitting?: boolean;
   /** Show the agent model chip (shares the chat's saved choice). */
   showModelSelect?: boolean;
@@ -165,9 +165,9 @@ export const PromptComposer = ({
   // A plan is not built from a kit, so the button is hidden there.
   const stylable = mode !== "plan";
 
-  const handleSubmit = async (message: PromptInputMessage) => {
+  const handleSubmit = async (message: Pick<PromptInputMessage, "text">, planFirst?: boolean) => {
     if (!message.text.trim() || isBusy) return;
-    if (await onSubmit(message.text, mode, initialFramework, stylable ? designKit : undefined)) {
+    if (await onSubmit(message.text, mode, initialFramework, stylable ? designKit : undefined, planFirst)) {
       setInput("");
       setDesignKit(undefined);
     }
@@ -184,7 +184,7 @@ export const PromptComposer = ({
         data-testid="prompt-composer"
         className="composer-window relative rounded-xl border border-input bg-card p-2 shadow-card transition-[box-shadow,border-color] duration-150 has-[textarea:focus]:border-ring has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-ring/20 motion-reduce:transition-none"
       >
-        <PromptInput onSubmit={handleSubmit}>
+        <PromptInput onSubmit={(message) => handleSubmit(message)}>
           <PromptInputBody>
             <PromptInputTextarea
               ref={textareaRef}
@@ -234,6 +234,17 @@ export const PromptComposer = ({
                       !signedIn && "@max-[560px]:[&>span]:hidden",
                     )}
                   />
+                )}
+                {/* In the style button's place: a list of pages to edit before the first build (#351). */}
+                {signedIn && !stylable && (
+                  <button
+                    type="button"
+                    disabled={isBusy || !input.trim()}
+                    onClick={() => void handleSubmit({ text: input }, true)}
+                    className={cn(TOOL, "relative min-w-0 text-foreground pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1")}
+                  >
+                    <span className="block truncate">Plan pages first</span>
+                  </button>
                 )}
               </div>
               {tools}

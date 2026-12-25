@@ -15,7 +15,7 @@ vi.mock("@/features/conversations/hooks/use-agent-model", () => ({
   useAgentModel: () => [{ modelId: "x-ai/grok-4.7" }],
 }));
 vi.mock("./use-projects", () => ({ useUpdateProjectInstructions: () => vi.fn() }));
-vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: vi.fn() }));
+vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: vi.fn(), forgetSetup: vi.fn() }));
 vi.mock("@/features/conversations/setup-questions", () => ({
   setupQuestionsFor: () => [],
   withSetupAnswers: (text: string) => text,

@@ -11,7 +11,7 @@ import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import type { AgentModelChoice } from "@/features/conversations/agent-models";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
 import type { DesignKitName } from "@/features/conversations/design-kits";
-import { askSetupQuestions } from "@/features/conversations/components/setup-questions-dialog";
+import { askSetupQuestions, forgetSetup } from "@/features/conversations/components/setup-questions-dialog";
 import {
   setupQuestionsFor,
   withSetupAnswers,
@@ -53,6 +53,7 @@ export const createWithPromptBody = (
  * `mode` starts the first run in Ask / Plan or Swarm mode;
  * `framework` overrides prompt detection when picked in the new-project composer;
  * `designKit` is the look picked in the style gallery.
+ * `planFirst` opens the plan of its pages before that run (#351), which then builds.
  * `createProject` resolves to true once it navigates, so callers can clear
  * their input or close a dialog.
  */
@@ -71,6 +72,7 @@ export const useCreateProjectFromPrompt = () => {
       mode?: ComposerMode,
       framework?: ProjectFramework,
       designKit?: DesignKitName,
+      planFirst?: boolean,
     ): Promise<boolean> => {
       if (submitting.current) return false;
       // After a user change this call belongs to the previous user: it must not navigate, toast or clear drafts.
@@ -95,16 +97,31 @@ export const useCreateProjectFromPrompt = () => {
         // Lock before setup questions too: state alone cannot block same-tick calls.
         // A first prompt that implies services, or a short one, gets the setup
         // questions first (#344); a template already made those choices.
-        const questions = templateId ? [] : setupQuestionsFor(text);
-        const answers = questions.length ? await askSetupQuestions(questions) : null;
-        if (answers === undefined) return false;
+        // With the plan first they are not shown, so nothing may be picked for the user either.
+        const questions = templateId || planFirst ? [] : setupQuestionsFor(text);
+        const choices = questions.length || planFirst
+          ? await askSetupQuestions({ questions, prompt: text, designKit, plan: planFirst, owner: generation })
+          : null;
+        if (choices === undefined) return false;
+        const answers = choices?.answers ?? null;
+        // The plan is checked already, so what follows it is a build.
+        const runMode = mode === "plan" && (planFirst || choices?.message) ? "build" : mode;
 
         const { projectId } = await ky
           .post("/api/projects/create-with-prompt", {
-            json: createWithPromptBody(withSetupAnswers(text, answers), agentModel, templateId, fromLanding, mode, framework, designKit),
+            json: createWithPromptBody(
+              choices?.message ?? withSetupAnswers(text, answers),
+              agentModel,
+              templateId,
+              fromLanding,
+              runMode,
+              framework,
+              choices?.message ? choices.designKit : designKit,
+            ),
             timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<{ projectId: Id<"projects"> }>();
+        if (!stale()) forgetSetup();
 
         // Kept for every later run; the first prompt has them either way.
         const instructions = withSetupDecisions(undefined, answers);
@@ -127,6 +144,7 @@ export const useCreateProjectFromPrompt = () => {
           // anyway, where the failed reply offers a retry.
           if (body.code === "dispatch_failed" && body.projectId) {
             if (stale()) return false;
+            forgetSetup();
             toast.error("Project created, but the agent couldn't start. Retry from the chat.");
             router.push(`/projects/${body.projectId}`);
             return true;
