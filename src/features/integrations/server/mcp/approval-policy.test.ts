@@ -581,3 +581,32 @@ describe("requiresApproval", () => {
     expect(requiresApproval(server, tool)).toBe(expected);
   });
 });
+
+describe("Stripe", () => {
+  // https://docs.stripe.com/mcp#tools, reviewed 2026-12-25.
+  const READS = [
+    "stripe_api_search", "stripe_api_details", "get_stripe_account_info", "get_balance_summary", "search_stripe_documentation",
+  ];
+  const WRITES = [
+    "stripe_api_write", "send_money", "transfer_money", "convert_currency", "setup_recipient", "atlas_company_formation",
+    "send_stripe_feedback", "create_refund", "cancel_subscription", "finalize_invoice",
+  ];
+  // Any GET method, and tools whose cost or reach the docs leave open.
+  const UNLISTED = ["stripe_api_read", "stripe_analytics", "stripe_directory_search", "stripe_implementation_planner", "a_new_tool"];
+  const { destructiveTools, readOnlyTools } = PROVIDERS.stripe;
+  const server = { destructiveTools, readOnlyTools, annotationsTrusted: true };
+  const claimsRead = (name: string) => ({ name, annotations: { readOnlyHint: true, destructiveHint: false } });
+
+  it.each(WRITES)("%s asks, also when marked read-only, trusted before, or on a read-only link", (name) => {
+    const tool = claimsRead(name);
+    expect(requiresApproval(server, tool)).toBe(true);
+    expect(requiresApproval({ ...server, toolBaseline: fingerprintTools([tool], () => true) }, tool)).toBe(true);
+    expect(requiresApproval({ ...server, readOnlyEnforced: true }, tool)).toBe(true);
+  });
+
+  it("asks for everything else but the listed reads", () => {
+    for (const name of UNLISTED) expect(requiresApproval(server, claimsRead(name)), name).toBe(true);
+    for (const name of READS) expect(requiresApproval(server, claimsRead(name)), name).toBe(false);
+    for (const name of READS) expect(requiresApproval(server, { name }), `${name} without a hint`).toBe(true);
+  });
+});

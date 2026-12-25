@@ -130,6 +130,7 @@ describe("catalog", () => {
       "replicate",
       "mapbox",
       "mux",
+      "browser-use",
     ]);
   });
 
@@ -190,6 +191,7 @@ describe("catalog", () => {
     ["descope", 10, ["session", "users_write", "auth_keys_write", "agentic_write"]],
     ["wandb", 3, ["create_wandb_report_tool", "log_analysis_to_wandb", "aria_send_message"]],
     ["langfuse", 1, ["submitFeedback"]],
+    ["browser-use", 7, ["run_session", "send_task", "stop_session"]],
   ] as const)("retains the audited %s write inventory, including indirect and configuration writes", (id, count, sensitive) => {
     const tools = PROVIDERS[id].destructiveTools;
     expect(tools).toHaveLength(count);
@@ -218,6 +220,7 @@ describe("catalog", () => {
     const hostnames = getTrustedHostnames();
     expect(hostnames).toEqual([
       "ai.todoist.net",
+      "api.browser-use.com",
       "api.cleanvoice.ai",
       "api.fathom.ai",
       "api.fireflies.ai",

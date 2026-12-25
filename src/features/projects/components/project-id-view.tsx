@@ -85,7 +85,7 @@ import { hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
 import { useProjectRename } from "../hooks/use-project-rename";
 import { DeleteProjectDialog, ProjectActionsMenu } from "./project-actions";
 import { PublishedMenu } from "@/features/showcase/components/published-menu";
-import { useIsProjectPublished } from "@/features/showcase/hooks/use-showcase";
+import { useOwnEntry } from "@/features/showcase/hooks/use-showcase";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
 import { ReportProblemDialog } from "@/features/feedback/components/report-problem-dialog";
 import {
@@ -341,7 +341,7 @@ export const ProjectIdView = ({
   };
   const room = roomFor(mode === "ide");
   const { openIntegrations } = useProjectIntegrations();
-  const showcaseId = useIsProjectPublished(projectId);
+  const entry = useOwnEntry(projectId);
   const rename = useProjectRename(project);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [envVarsOpen, setEnvVarsOpen] = useState(false);
@@ -381,7 +381,7 @@ export const ProjectIdView = ({
     "toggle-chat": isCompact
       ? () => selectView(activeView === "chat" ? activeViewFor("editor", mode, true) : "chat")
       : null,
-    publish: showcaseId === null ? () => setPublishDialogOpen(true) : null,
+    publish: entry === null ? () => setPublishDialogOpen(true) : null,
     "download-zip": () => void zipExport.download(),
     integrations: openIntegrations,
     skills: () => setSkillsDialogOpen(true),
@@ -401,6 +401,7 @@ export const ProjectIdView = ({
         onOpenChange={setPublishDialogOpen}
         projectId={projectId}
         projectName={project?.name ?? ""}
+        entry={entry}
       />
       {skillsDialogOpened && (
         <ProjectSkillsDialog
@@ -572,13 +573,15 @@ export const ProjectIdView = ({
             </PopoverContent>
           </Popover>
           <SharePopover projectId={projectId} className={WORD} />
-          {showcaseId && (
+          {entry && (
             <PublishedMenu
-              showcaseId={showcaseId}
+              showcaseId={entry._id}
+              changed={entry.changed}
+              onUpdate={() => setPublishDialogOpen(true)}
               className="mr-2 ml-2.5 flex h-8 items-center gap-[7px] rounded-sm border border-input px-3 text-[13.5px] font-semibold transition-colors hover:bg-muted"
             />
           )}
-          {showcaseId === null && (
+          {entry === null && (
             <Button size="sm" className={cn(PUBLISH, "mr-2 ml-2.5 has-[>svg]:pr-[13px] has-[>svg]:pl-[11px]")} onClick={() => setPublishDialogOpen(true)}>
               <Glyph name="publish" size={15} />
               Publish
@@ -592,7 +595,16 @@ export const ProjectIdView = ({
         <div className={cn("ml-auto flex items-center shrink-0 pl-2 @min-[48.5rem]/ide:hidden", rename.isRenaming && "hidden")}>
           <NeedsYouSlot bar="project" />
           {/* 36 px to look at, 44 px to hit. */}
-          {showcaseId === null && (
+          {entry && (
+            <PublishedMenu
+              showcaseId={entry._id}
+              changed={entry.changed}
+              onUpdate={() => setPublishDialogOpen(true)}
+              compact
+              className="relative mr-0.5 ml-1 flex h-9 shrink-0 items-center gap-1.5 rounded-sm border border-input px-2.5 text-[13.5px] font-semibold before:absolute before:-inset-y-1 before:inset-x-0"
+            />
+          )}
+          {entry === null && (
             <Button size="sm" className={cn(PUBLISH, "relative mr-0.5 ml-1 h-9 pr-[13px] pl-[11px] before:absolute before:-inset-y-1 before:inset-x-0")} onClick={() => setPublishDialogOpen(true)}>
               Publish
             </Button>
@@ -636,8 +648,8 @@ export const ProjectIdView = ({
                 )}
                 <Separator className={SHEET_LINE} />
                 <SharePopover projectId={projectId} trigger={<Button variant="ghost" className={SHEET_ROW}><Share2Icon aria-hidden="true" /> Share</Button>} />
-                {showcaseId && (
-                  <PublishedMenu showcaseId={showcaseId} trigger={<Button variant="ghost" className={SHEET_ROW}><Glyph name="publish" size={20} /> Showcase</Button>} />
+                {entry && (
+                  <PublishedMenu showcaseId={entry._id} changed={entry.changed} onUpdate={() => closeForAction(() => setPublishDialogOpen(true))} trigger={<Button variant="ghost" className={SHEET_ROW}><Glyph name="publish" size={20} /> Showcase</Button>} />
                 )}
                 {([
                   ["past-conversations", "Past conversations", HistoryIcon],
