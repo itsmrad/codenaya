@@ -1268,6 +1268,11 @@ export default defineSchema({
     secretScanAcknowledged: v.optional(
       v.object({ at: v.number(), findings: v.union(v.number(), v.null()) }),
     ),
+    /**
+     * When the project's files first changed after the entry was published or
+     * last updated; absent when they didn't. Private to the owner.
+     */
+    filesChangedAt: v.optional(v.number()),
     publishedAt: v.number(),
     updatedAt: v.number(),
   })
