@@ -6,6 +6,8 @@ import { Search } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 import { useHasStaffPicks, useShowcaseFeed, useShowcaseRankingTime, useShowcaseTopCreators, type ShowcaseSort } from "../hooks/use-showcase";
 import { showcasePath } from "../hooks/use-remix";
@@ -57,14 +59,14 @@ export const ShowcaseFeed = () => {
         {/* Header + Search + Sort */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-4">
           <div className="relative w-full sm:w-auto sm:flex-1 sm:max-w-xs">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground/50" />
-            <input
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+            <Input
               type="text"
               placeholder="Search"
               aria-label="Search showcase"
               value={showcaseSearch}
               onChange={(e) => setShowcaseSearch(e.target.value)}
-              className="w-full h-8 pl-8 pr-3 rounded-lg bg-muted/30 border border-border/40 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-brand/30 focus:border-brand/40 transition-all"
+              className="h-8 pl-8"
             />
           </div>
 
@@ -77,7 +79,7 @@ export const ShowcaseFeed = () => {
                 disabled={searching}
                 title={searching ? "Search results are ordered by best match" : undefined}
                 aria-pressed={!searching && sortBy === s}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors disabled:opacity-50 disabled:pointer-events-none ${
                   !searching && sortBy === s
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
@@ -89,17 +91,15 @@ export const ShowcaseFeed = () => {
           </div>
 
           {/* Filter toggle */}
-          <button
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setShowFilters(!showFilters)}
             aria-expanded={showFilters}
-            className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium transition-colors ${
-              showFilters || hasActiveFilters
-                ? "border-brand/40 text-brand bg-brand/5"
-                : "border-border/40 text-muted-foreground hover:text-foreground"
-            }`}
+            className={cn((showFilters || hasActiveFilters) && "border-brand/40 bg-brand/5 text-brand dark:border-brand/40 dark:bg-brand/5")}
           >
             Filters{hasActiveFilters ? " ●" : ""}
-          </button>
+          </Button>
           <ProfileButton />
         </div>
 

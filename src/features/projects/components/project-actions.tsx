@@ -216,7 +216,7 @@ export const DeleteProjectDialog = ({
         <div className="flex h-10 items-center border-b border-border bg-muted/40 px-4 text-xs text-muted-foreground">
           Project
         </div>
-        <AlertDialogHeader className="px-6 py-6 text-left sm:text-left">
+        <AlertDialogHeader className="px-6 py-6">
           <AlertDialogTitle
             title={`Delete “${project.name}”?`}
             className="text-2xl font-semibold tracking-[-0.03em] [overflow-wrap:anywhere]"
@@ -232,7 +232,7 @@ export const DeleteProjectDialog = ({
           <span className="hidden text-xs text-muted-foreground sm:block">
             Esc cancel
           </span>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+          <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
             <AlertDialogCancel className="rounded-md">Cancel</AlertDialogCancel>
             <AlertDialogAction
               className={cn(buttonVariants({ variant: "destructive" }), "rounded-md")}
@@ -302,7 +302,7 @@ export const RenameProjectDialog = ({
         </div>
         <form onSubmit={handleSubmit}>
           <div className="px-6 pt-6 pb-6">
-            <DialogHeader className="mb-6 text-left">
+            <DialogHeader className="mb-6">
               <DialogTitle className="text-2xl font-semibold tracking-[-0.03em]">
                 Rename <span className="text-brand">project</span>
               </DialogTitle>
@@ -335,7 +335,7 @@ export const RenameProjectDialog = ({
             <span className="hidden text-xs text-muted-foreground sm:block">
               ↵ Save · Esc cancel
             </span>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
               <Button type="button" variant="outline" className="rounded-md" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>

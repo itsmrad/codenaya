@@ -43,7 +43,7 @@ test("the map of an app, its list and a run", async ({ app }) => {
   await page.getByRole("tab", { name: "Map" }).click();
   const form = page.getByRole("button", { name: /^OrderForm\.tsx/ });
   await expect(form).toHaveAccessibleName(/Imports 2, used by 1/);
-  await expect(page.getByText(/^Imports only/)).toBeVisible();
+  await expect(page.getByText(/^A line joins a file/)).toBeVisible();
   await app.look("map");
   await form.focus();
   await app.look("map-focus");
