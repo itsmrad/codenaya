@@ -15,3 +15,11 @@ Each run signs in as `codenaya-eval-297+clerk_test@example.com`, sends the promp
 
 To add a prompt from a real failure, put the user's prompt and a short rubric of what should be visible into `scripts/agent-eval/prompts.json`, then run it alone with `--prompts <name> --keep` and check the trail for the failing step.
 
+
+## Invented people
+
+`scripts/agent-eval/people/people.ts` holds 15 invented people who ask in their own words, with what a kind person would check in the finished app. `people.test.ts` runs in every CI run, without a model: it counts what the words alone get wrong (design kit, colours, setup questions). Lower `KNOWN_MISSES` when it falls.
+
+By hand, `npm run bench:people -- <label> <person> [model]` builds one person's app with the `claude` command, from the system prompt and request a first Vite build gets, checks and builds it on your machine, and takes pictures at 390 and 1440, light and dark. It uses the login of `claude` and stops when an API key variable is set. Everything lands in `~/code/worktrees/people-bench/<label>/<person>/`; the same call again only takes the pictures again. It needs Google Chrome and macOS. People you want to try without publishing them go into `~/code/worktrees/people-bench/people.json`, in the same shape. Then look at the pictures and answer the person's `checks` yourself.
+
+It is close to a real run, not the same: Claude Code's own tools, one agent, no images, no setup questions, and no follow-up messages yet.

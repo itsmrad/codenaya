@@ -7,13 +7,14 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 registerHooks({
-  resolve(specifier, context, nextResolve) {
+  resolve(name, context, nextResolve) {
+    const specifier = name.startsWith("@/") ? new URL(`../../src/${name.slice(2)}`, import.meta.url).href : name;
     try {
       return nextResolve(specifier, context);
     } catch (error) {
-      if (error.code !== "ERR_MODULE_NOT_FOUND" || !specifier.startsWith(".")) throw error;
-      try { return nextResolve(`${specifier}.js`, context); }
-      catch { return nextResolve(`${specifier}.ts`, context); }
+      if (!["ERR_MODULE_NOT_FOUND", "ERR_UNSUPPORTED_DIR_IMPORT"].includes(error.code) || !/^(?:\.|file:)/.test(specifier)) throw error;
+      for (const end of [".js", ".ts"]) try { return nextResolve(specifier + end, context); } catch {}
+      return nextResolve(`${specifier}/index.ts`, context);
     }
   },
   load(url, context, nextLoad) {
