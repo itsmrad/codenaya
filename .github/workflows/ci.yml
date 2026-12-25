@@ -12,9 +12,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Playwright e2e (`npm run test:e2e`) is intentionally not run here: it needs a
-# live Convex deployment, the Clerk test-user pool and other real secrets.
-# Run it locally (see docs/DEVELOPMENT.md, "Running e2e tests").
+# The signed-in Playwright specs (`npm run test:e2e`) are intentionally not run
+# here: they need a live Convex deployment, the Clerk test-user pool and other
+# real secrets. Run them locally (see docs/DEVELOPMENT.md, "Running e2e tests").
+# The main journeys run without any of that: see browser-harness/README.md.
+# The specs that need no account run too: see playwright.public.config.ts.
 
 jobs:
   check:
@@ -57,6 +59,45 @@ jobs:
       - name: Public pages carry their text
         run: node scripts/check-public-html.mjs
 
+  public-pages:
+    name: Public pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+        env:
+          # Addresses that can never exist. The Clerk key is of the live kind because a
+          # test one sends every first visit to Clerk's servers.
+          NEXT_PUBLIC_CONVEX_URL: https://convex.placeholder.invalid
+          # pk_live_ + base64("clerk.placeholder.invalid$")
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsucGxhY2Vob2xkZXIuaW52YWxpZCQ=
+
+      - run: npx playwright test -c playwright.public.config.ts
+
+      - name: No test was skipped
+        run: jq -e '.stats | .expected > 0 and .skipped == 0' test-results/public.json
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: public-pages
+          path: test-results
+          retention-days: 7
+
   mobile:
     name: Mobile typecheck and lint
     runs-on: ubuntu-latest
@@ -97,3 +138,40 @@ jobs:
       - run: npm run typecheck && npm run lint && npm test
         if: steps.changes.outputs.mobile == 'true'
         working-directory: mobile
+
+  journeys:
+    name: Main user journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npx next build browser-harness
+        env:
+          # The same non-secret placeholders as above. Nothing is called.
+          NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+
+      # A wide screen and a phone. All browsers run when the harness itself changes.
+      - run: npx playwright test -c browser-harness journeys/ --project=chromium-1440-light --project=chromium-390-dark
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: journeys
+          path: |
+            browser-harness/shots
+            browser-harness/results
+          retention-days: 7

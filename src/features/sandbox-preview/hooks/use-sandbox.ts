@@ -102,6 +102,10 @@ export const useSandbox = ({
   }
 
   const sandboxIdRef = useRef<string | null>(null);
+  /** The boot this preview came from, when the server can pause it: its leave names it (#361). */
+  const bootIdRef = useRef<string | null>(null);
+  /** The next boot is a Restart's, which wants a new sandbox. */
+  const isFreshRef = useRef(false);
   const hasStartedRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   /** The boot whose check is in flight: at most one at a time. */
@@ -121,9 +125,9 @@ export const useSandbox = ({
    * Kill the current sandbox. Uses fetch with keepalive for reliability
    * during page unload, and falls back to sendBeacon.
    */
-  const killSandbox = useCallback(async (sandboxId: string) => {
+  const killSandbox = useCallback(async (sandboxId: string, query = "") => {
     try {
-      await fetch(`/api/sandbox/${sandboxId}`, {
+      await fetch(`/api/sandbox/${sandboxId}${query}`, {
         method: "DELETE",
         keepalive: true,
       });
@@ -131,6 +135,12 @@ export const useSandbox = ({
       // Best-effort — sandbox will auto-expire after 1 hour anyway
     }
   }, []);
+
+  /** The owner leaves the preview: the server pauses it where it can, else kills it. */
+  const leaveSandbox = useCallback(
+    (sandboxId: string) => killSandbox(sandboxId, bootIdRef.current ? `?leave=${bootIdRef.current}` : ""),
+    [killSandbox],
+  );
 
   /**
    * Boot the sandbox: create, write files, install, start dev server.
@@ -168,6 +178,10 @@ export const useSandbox = ({
 
         // A boot that runs out of server time continues on the same sandbox (#492).
         let resumeSandboxId: string | undefined;
+        let shouldRetry = false;
+        const fresh = isFreshRef.current || undefined;
+        isFreshRef.current = false;
+        bootIdRef.current = null;
         for (let resumes = 0; ; resumes++) {
           const response = await fetch("/api/sandbox", {
             method: "POST",
@@ -176,10 +190,12 @@ export const useSandbox = ({
               files: flatFiles,
               projectId,
               resumeSandboxId,
+              fresh,
             }),
             signal: abortController.signal,
           });
           resumeSandboxId = undefined;
+          shouldRetry = false;
 
           if (!response.ok) {
             const errorBody = await response.json().catch(() => null);
@@ -246,6 +262,8 @@ export const useSandbox = ({
                   case "ready":
                     ready = true;
                     sandboxIdRef.current = event.sandboxId;
+                    // A boot that went on on its sandbox keeps the id it already has.
+                    bootIdRef.current = event.bootId ?? bootIdRef.current;
                     setSandboxId(event.sandboxId);
                     setPreviewUrl(event.previewUrl);
                     setEndsAt(typeof event.endsInMs === "number" ? Date.now() + event.endsInMs : null);
@@ -255,6 +273,10 @@ export const useSandbox = ({
                     resumeSandboxId = event.sandboxId;
                     // So unmount and restart still kill it between requests.
                     sandboxIdRef.current = event.sandboxId;
+                    bootIdRef.current = event.bootId ?? bootIdRef.current;
+                    break;
+                  case "retry":
+                    shouldRetry = true;
                     break;
                   case "error":
                     if (ready) {
@@ -278,7 +300,7 @@ export const useSandbox = ({
             }
           }
 
-          const next = afterBootStream({ ready, resumeSandboxId, resumes });
+          const next = afterBootStream({ ready, resumeSandboxId, shouldRetry, resumes });
           if (next === "done") return;
           if (next === "failed") {
             throw new SandboxStartError(BOOT_OUT_OF_TIME, "transient");
@@ -328,6 +350,7 @@ export const useSandbox = ({
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
 
+    isFreshRef.current = true;
     hasStartedRef.current = false;
     setStatus("idle");
     setPreviewUrl(null);
@@ -526,7 +549,7 @@ export const useSandbox = ({
       // Kill sandbox if one exists
       const sandboxId = sandboxIdRef.current;
       if (sandboxId) {
-        killSandbox(sandboxId);
+        leaveSandbox(sandboxId);
         sandboxIdRef.current = null;
       }
 
@@ -534,7 +557,7 @@ export const useSandbox = ({
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
     }
-  }, [enabled, killSandbox]);
+  }, [enabled, leaveSandbox]);
 
   // Kill sandbox on page unload (tab close / navigation)
   useEffect(() => {
@@ -542,7 +565,8 @@ export const useSandbox = ({
       const sandboxId = sandboxIdRef.current;
       if (sandboxId) {
         // sendBeacon is the most reliable way to fire during unload
-        navigator.sendBeacon(`/api/sandbox/${sandboxId}?_method=DELETE`);
+        const leave = bootIdRef.current ? `&leave=${bootIdRef.current}` : "";
+        navigator.sendBeacon(`/api/sandbox/${sandboxId}?_method=DELETE${leave}`);
       }
     };
 
@@ -554,7 +578,7 @@ export const useSandbox = ({
       // Also kill on component unmount
       const sandboxId = sandboxIdRef.current;
       if (sandboxId) {
-        killSandbox(sandboxId);
+        leaveSandbox(sandboxId);
         sandboxIdRef.current = null;
       }
 
@@ -563,7 +587,7 @@ export const useSandbox = ({
       // forever on the stream this cleanup just aborted.
       hasStartedRef.current = false;
     };
-  }, [killSandbox]);
+  }, [leaveSandbox]);
 
   // Source/package syncs finish first, so this tab cannot restart during its install (#776).
   const recoverDevServer = useCallback(() => {

@@ -180,6 +180,19 @@ export const setAskBefore = mutation({
   },
 });
 
+/** Sets whether runs list what they have to prove and check it, which uses more credits. A run under way keeps its own. */
+export const setProof = mutation({
+  args: { id: v.id("projects"), proof: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { id, proof }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, id, identity.subject);
+
+    await ctx.db.patch("projects", id, { proof: proof || undefined, updatedAt: Date.now() });
+    return null;
+  },
+});
+
 /** Sets the most credits one run may use; absent means no limit. A run under way keeps its own. */
 export const setRunCreditLimit = mutation({
   args: {
@@ -412,6 +425,7 @@ export const duplicate = mutation({
       askBefore: source.askBefore,
       runCreditLimit: source.runCreditLimit,
       thinkingEffort: source.thinkingEffort,
+      proof: source.proof,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
@@ -489,6 +503,7 @@ export const forkFromCheckpoint = mutation({
       askBefore: source.askBefore,
       runCreditLimit: source.runCreditLimit,
       thinkingEffort: source.thinkingEffort,
+      proof: source.proof,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });

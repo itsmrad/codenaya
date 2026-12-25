@@ -7,7 +7,8 @@ import {
   envCatalog,
   platformProviderId,
 } from "../platform";
-import { buildAgentKitModel } from "./agentkit-model";
+import { AI_PROVIDERS } from "../registry";
+import { ANTHROPIC_MAX_TOKENS, buildAgentKitModel } from "./agentkit-model";
 import { buildAiSdkModel } from "./ai-sdk-model";
 import { RELAY_FAILED } from "./relay-claim";
 import { KEY_REFUSED_STATUSES, keyRefusalStatus } from "./test-connection";
@@ -100,6 +101,17 @@ export function readPlatformApiKey(provider: PlatformProviderId): string {
 }
 
 /**
+ * The output cap of a platform call, thinking included: the one Anthropic gets,
+ * on the listed OpenRouter and OpenAI models, which can all write that much. A
+ * model only the admin's catalog has may not, and OpenRouter would then find no
+ * provider for it; Groq's share their context with the reply. Those keep their own.
+ */
+const platformMaxTokens = (provider: PlatformProviderId, model: string) =>
+  (provider === "openrouter" || provider === "openai") && AI_PROVIDERS[provider].models.some(({ id }) => id === model)
+    ? ANTHROPIC_MAX_TOKENS
+    : undefined;
+
+/**
  * AgentKit model for an agent run, on a route's provider and its model id.
  *
  * @param temperature Omitted for models that reject it — some reasoning models
@@ -115,6 +127,7 @@ export function platformAgentModel(
     apiKey: readPlatformApiKey(provider),
     model: providerModelId,
     temperature,
+    maxTokens: platformMaxTokens(provider, providerModelId),
   });
 }
 

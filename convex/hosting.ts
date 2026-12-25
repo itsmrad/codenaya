@@ -64,6 +64,25 @@ export const get = query({
   },
 });
 
+/** Projects looked at for a live site. */
+const MAX_PROJECTS_CHECKED = 50;
+
+/** Whether one of the caller's newest projects is live in their own hosting account. */
+export const hasLiveSite = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => {
+    const { subject } = await verifyAuth(ctx);
+    const projects = await ctx.db
+      .query("projects")
+      .withIndex("by_owner", (q) => q.eq("ownerId", subject))
+      .order("desc")
+      .take(MAX_PROJECTS_CHECKED);
+    const sites = await Promise.all(projects.map(({ _id }) => getSite(ctx, _id)));
+    return sites.some((site) => site?.live !== undefined);
+  },
+});
+
 /** Forgets the token. Published sites stay online in the user's own account. */
 export const disconnect = mutation({
   args: {},

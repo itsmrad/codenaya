@@ -52,6 +52,8 @@ export const isFirstRunDismissed = (userId: string) => read(DISMISSED_KEY_PREFIX
 export interface FirstRunData {
   projects: { exportStatus?: string }[];
   published: { status: string }[];
+  /** An app is live at an address in the user's own hosting account. */
+  liveSite: boolean;
   aiKeyCount: number;
   skillCount: number;
   githubConnected: boolean;
@@ -65,6 +67,7 @@ export const getFirstRunProgress = (data: FirstRunData) => ({
   connectGithub: data.githubConnected,
   addKeyOrSkill: data.aiKeyCount + data.skillCount > 0,
   ship:
+    data.liveSite ||
     data.published.some((entry) => entry.status !== "removed") ||
     data.projects.some((project) => project.exportStatus === "completed"),
 });

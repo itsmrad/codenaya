@@ -21,7 +21,7 @@ import { STYLE_GUIDE } from "@/features/conversations/design-style";
  */
 
 const requestSchema = z.object({
-  prompt: z.string().trim().min(1, "prompt is required").max(4_000),
+  prompt: z.string().trim().min(1, "prompt is required").max(4_000, "This prompt is too long to enhance. Keep it under 4,000 characters, or send it as it is."),
 });
 
 const specSchema = z.object({
