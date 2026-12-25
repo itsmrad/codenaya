@@ -265,3 +265,43 @@ test("two accounts of one service", async ({ app }) => {
   await page.getByRole("button", { name: "Deny apply_migration" }).click();
   await expect(page.getByText(/Supabase 2 wants to run/)).toHaveCount(0);
 });
+
+test("pinned pages of an app", async ({ app }) => {
+  const { page, t, projectId } = app;
+  await t.run(async (ctx) => {
+    const pictureId = await ctx.storage.store(new Blob(["x"]));
+    await ctx.db.insert("pinnedPages", { projectId, path: "/", state: "ready", pictureId, takenAt: Date.now() });
+    await ctx.db.insert("pinnedPages", {
+      projectId, path: `/a-page-with-a-very-long-address-${"without-a-space-".repeat(8)}`, state: "failed", note: "The app has no such page, or it answers with an error.",
+    });
+  });
+  app.routes["/api/pinned-pages"] = (body: { path: string }) =>
+    t.mutation(api.pinnedPages.start, { internalKey: KEY, ownerId: ALICE, projectId, path: body.path });
+  await app.open();
+  await page.getByRole("tab", { name: "Preview" }).click();
+  if (app.phone) {
+    await page.getByRole("button", { name: "Refresh options" }).click();
+    await page.getByRole("menuitem", { name: "Pinned pages" }).click();
+  } else {
+    await page.getByRole("button", { name: "Pinned pages" }).click();
+  }
+  const dialog = page.getByRole("dialog", { name: "Pinned pages" });
+  await expect(dialog.getByRole("img", { name: "How / looks" })).toBeVisible();
+  await app.look("pinned-pages");
+
+  const field = dialog.getByLabel("Page", { exact: true });
+  await field.fill("https://example.com/pricing");
+  await field.press("Enter");
+  await expect(dialog.getByText("Enter a page of your app that starts with a slash")).toBeVisible();
+  await app.look("pinned-pages-refused");
+  await field.fill("/pricing");
+  await field.press("Enter");
+  await expect(field).toHaveValue("/");
+  await app.refresh();
+  await expect(dialog.getByText("Taking its picture...")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Take a new picture of /pricing" })).toBeDisabled();
+
+  await dialog.getByRole("button", { name: "Unpin /", exact: true }).click();
+  await expect(dialog.getByRole("img")).toHaveCount(0);
+  await closeWithEsc(page, "dialog", "Pinned pages");
+});
