@@ -4,6 +4,7 @@ import { CheckIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { cn } from "@/lib/utils";
 
 import { worldsFor, type StyleWorld } from "../design-kits/style";
 
@@ -42,7 +43,7 @@ const Sample = ({ colours, corners, lines, depth, texture: kind }: StyleWorld) =
   return (
     <span
       aria-hidden
-      className="flex h-24 items-center gap-3 overflow-hidden px-3"
+      className="flex h-24 w-full shrink-0 items-center gap-3 overflow-hidden px-3"
       style={{ backgroundColor: `color-mix(in srgb, ${main} ${GROUND[strength]}%, white)`, ...texture(kind, ink) }}
     >
       <span className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
@@ -87,23 +88,26 @@ export const StyleWorlds = ({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="grid gap-3">
       <RadioGroup aria-label="Style" value={value || ANY} onValueChange={(name) => onPick(name === ANY ? "" : name)} className="grid-cols-2 gap-3">
         {[...worlds, null].map((world) => (
           <RadioGroupPrimitive.Item
             key={world?.name ?? ANY}
             value={world?.name ?? ANY}
-            className="group min-w-0 overflow-hidden rounded-lg border bg-background text-left outline-none ring-offset-2 ring-offset-card transition-shadow last:col-span-2 hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring data-[state=checked]:border-foreground data-[state=checked]:ring-1 data-[state=checked]:ring-foreground motion-reduce:transition-none"
+            className={cn(
+              "group flex min-w-0 flex-col overflow-hidden rounded-lg border bg-background text-left outline-none ring-offset-2 ring-offset-card transition-shadow hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring data-[state=checked]:border-foreground data-[state=checked]:ring-1 data-[state=checked]:ring-foreground motion-reduce:transition-none",
+              !world && "col-span-2",
+            )}
           >
             {world && <Sample {...world} />}
-            <span className="flex min-h-11 items-center justify-between gap-2 px-3 py-2 text-sm font-medium">
+            <span className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-sm font-medium">
               <span className="min-w-0 break-words">{world?.name ?? "Choose for me"}</span>
               <CheckIcon aria-hidden className="size-4 shrink-0 group-data-[state=unchecked]:invisible" />
             </span>
           </RadioGroupPrimitive.Item>
         ))}
       </RadioGroup>
-      <Button type="button" variant="outline" onClick={showOthers} className="max-sm:h-11">
+      <Button type="button" variant="outline" onClick={showOthers} className="justify-self-start max-sm:h-11">
         Show me others
       </Button>
       <p role="status" className="sr-only">{passed.length > 0 && `Now showing ${worlds.map(({ name }) => name).join(", ")}`}</p>

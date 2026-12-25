@@ -25,7 +25,7 @@ const BlueprintEditor = dynamic(() => import("./blueprint-editor").then((mod) =>
 const StyleWorlds = dynamic(() => import("./style-worlds").then((mod) => mod.StyleWorlds), {
   ssr: false,
   // As high as the cards, so nothing jumps when they come.
-  loading: () => <div className="h-90 rounded-lg bg-muted" />,
+  loading: () => <div className="h-100 rounded-lg bg-muted" />,
 });
 
 export interface SetupChoices {
@@ -192,7 +192,7 @@ const SetupQuestionForm = ({ question: { id, label, options, recommended, ownWor
           className="w-full flex-wrap justify-start"
         >
           {options.map((option) => (
-            <ToggleGroupItem key={option} value={option} className="h-auto min-h-9 flex-none rounded-full px-4 py-1.5 text-left whitespace-normal max-sm:min-h-11">
+            <ToggleGroupItem key={option} value={option} className="h-auto min-h-9 max-w-full flex-none rounded-full px-4 py-1.5 text-left whitespace-normal max-sm:min-h-11">
               {option}
               {option === recommended && <span className="text-muted-foreground">(recommended)</span>}
             </ToggleGroupItem>
@@ -218,7 +218,7 @@ const SetupQuestionForm = ({ question: { id, label, options, recommended, ownWor
         <Button type="button" variant="ghost" onClick={() => finish(null)} className="max-sm:px-2">
           Skip, just build
         </Button>
-        <Button type="button" variant={planned ? "default" : "ghost"} onClick={showPlan} className="max-sm:px-2 sm:mr-auto">
+        <Button type="button" variant={planned ? "default" : "ghost"} onClick={showPlan} className={planned ? "max-sm:px-2 sm:ml-auto" : "max-sm:px-2 sm:mr-auto"}>
           {planned ? "Back to the plan" : "Plan pages first"}
         </Button>
         {step > 0 && (
@@ -286,13 +286,13 @@ export const SetupQuestionsDialog = () => {
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl"
       >
         <DialogHeader className="pr-6">
-          <DialogTitle data-setup-title tabIndex={-1} className="outline-none">
+          <DialogTitle data-setup-title tabIndex={-1} className="leading-snug outline-none">
             {plan ? "Your plan" : question?.label}
           </DialogTitle>
           <DialogDescription>
             {plan
               ? "Change anything that doesn't fit. The agent builds exactly these pages."
-              : `${count > 1 ? `Question ${step + 1} of ${count}` : "One quick question"} before we start. Not sure? Just go on.`}
+              : `${count > 1 ? `Question ${step + 1} of ${count}` : "One quick question"}. Not sure? Just go on.`}
           </DialogDescription>
         </DialogHeader>
         {open && (plan ? <PlanView /> : question && <SetupQuestionForm question={question} />)}

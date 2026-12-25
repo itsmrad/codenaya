@@ -41,6 +41,7 @@ test("the questions, the plan of the pages, and the plan again after Esc", async
   await page.getByRole("button", { name: "Start", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Which of these feels like you?" })).toBeVisible();
+  await expect(dialog.getByRole("radio")).toHaveCount(5);
   await lookInside(app, "plan-questions");
 
   await dialog.getByRole("button", { name: "Plan pages first" }).click();
