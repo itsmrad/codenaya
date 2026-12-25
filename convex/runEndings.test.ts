@@ -99,6 +99,45 @@ describe.each([
   });
 });
 
+describe("why a run ended", () => {
+  const content = (t: TestConvex, messageId: Id<"messages">, fields: object) =>
+    t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Reply", ...fields });
+
+  test("is stored on the reply, and changes neither its outcome nor what it was charged", async () => {
+    const run = async (fields: object) => {
+      const t = setup();
+      const messageId = await seedReply(t);
+      await t.mutation(api.credits.recordRunUsage, {
+        internalKey: INTERNAL_KEY, messageId, source: "platform",
+        inputTokens: 1_000, outputTokens: 1_000, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.1,
+      });
+      await content(t, messageId, fields);
+      const { ending, status } = (await get(t, messageId))!;
+      return {
+        ending, status,
+        events: (await t.run((ctx) => ctx.db.query("activationEvents").collect())).map((event) => ("props" in event ? event.props : event.name)),
+        charged: (await t.run((ctx) => ctx.db.query("creditAccounts").collect())).map(({ periodUsed }) => periodUsed),
+      };
+    };
+    expect((await run({})).charged).toEqual([expect.any(Number)]);
+    for (const ending of ["step_limit", "cut_off", "credits"] as const) {
+      expect(await run({ ending })).toEqual({ ...(await run({})), ending });
+    }
+    expect(await run({ outcome: "error", ending: "key" })).toEqual({ ...(await run({ outcome: "error" })), ending: "key" });
+  });
+
+  test("a lost run says so, and a reply that simply finished has none", async () => {
+    const t = setup();
+    const done = await seedReply(t);
+    await content(t, done, {});
+    const lost = await seedReply(t);
+    vi.setSystemTime(START + LOST_RUN_MS + 60_000);
+    await t.mutation(internal.maintenance.failLostMessageRuns, {});
+    expect((await get(t, lost))?.ending).toBe("error");
+    expect(await get(t, done)).not.toHaveProperty("ending");
+  });
+});
+
 describe("the first ending stands", () => {
   const content = (t: TestConvex, messageId: Id<"messages">, fields: object) =>
     t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Built it.", ...fields });
@@ -110,7 +149,7 @@ describe("the first ending stands", () => {
     {
       name: "a failure after the reply",
       first: (t: TestConvex, id: Id<"messages">) => content(t, id, {}),
-      late: (t: TestConvex, id: Id<"messages">) => content(t, id, { content: "Something went wrong.", outcome: "error" }),
+      late: (t: TestConvex, id: Id<"messages">) => content(t, id, { content: "Something went wrong.", outcome: "error", ending: "error" }),
     },
     {
       name: "a reply after the run was given up as lost",

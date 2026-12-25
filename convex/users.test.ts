@@ -232,6 +232,13 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       updatedAt: now,
       ...sealed,
     });
+    await ctx.db.insert("hostingConnections", {
+      userId: ownerId, accountId: "team", accountName: "Team", secretRef: `hosting-${ownerId}`,
+      maskedPreview: "••••1234", createdAt: now, ...sealed,
+    });
+    await ctx.db.insert("hostedSites", {
+      projectId, accountId: "team", attemptId: "a", state: "ready", startedAt: now, sendsSecrets: false,
+    });
     await ctx.db.insert("userAiPreferences", {
       userId: ownerId,
       defaultKeyId: aiProviderKeyId,
@@ -243,6 +250,10 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       workspaceMode: "chat",
       updatedAt: now,
     });
+    await ctx.db.insert("pushSubscriptions", {
+      userId: ownerId, endpoint: `https://fcm.googleapis.com/${ownerId}`, p256dh: "p", auth: "a",
+      needsYou: true, finished: true, failed: true, updatedAt: now,
+    });
     await ctx.db.insert("proWaitlist", { email: `${ownerId}@example.com`, userId: ownerId, createdAt: now });
     await ctx.db.insert("promoClaims", {
       userId: ownerId,
@@ -251,6 +262,10 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       githubCreatedAt: 0,
       opusRunsUsed: 0,
       claimedAt: now,
+    });
+    await ctx.db.insert("chatAppLinks", { userId: ownerId, dailyLimit: 5, projectId });
+    await ctx.db.insert("chatAppRequests", {
+      userId: ownerId, requestHash: ownerId, conversationId, responseUrl: "https://hooks.slack.com/x", projectUrl: "https://app.example.com",
     });
     const skillId = await ctx.db.insert("skills", {
       ownerId,
@@ -267,7 +282,7 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       enabled: true,
       updatedAt: now,
     });
-    return { projectId, showcaseId, storageId };
+    return { projectId, conversationId, showcaseId, storageId };
   });
 }
 
@@ -285,8 +300,11 @@ const OWNED_TABLES = [
   "showcaseEvents",
   "showcaseViews",
   "aiProviderKeys",
+  "hostingConnections",
+  "hostedSites",
   "userAiPreferences",
   "userWorkspacePreferences",
+  "pushSubscriptions",
   "skills",
   "projectSkillSettings",
   "creditLedger",
@@ -295,6 +313,8 @@ const OWNED_TABLES = [
   "activationEvents",
   "proWaitlist",
   "promoClaims",
+  "chatAppLinks",
+  "chatAppRequests",
 ] as const;
 
 const countRows = (t: TestConvex) =>
@@ -496,6 +516,26 @@ describe("POST /clerk-users-webhook", () => {
 
     expect(await t.query(api.projects.getShared, { token })).toBeNull();
     expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.deletingAt).toBeTypeOf("number");
+  });
+
+  test("user.deleted stops the replies still being written, in every project at once", async () => {
+    vi.useFakeTimers(); // keeps the scheduled purge from running
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-internal-key");
+    const t = setup();
+    const running: Id<"messages">[] = [];
+    for (const owner of [ALICE, ALICE, BOB]) {
+      const { projectId, conversationId } = await seedOwnedData(t, owner);
+      running.push(await t.run((ctx) =>
+        ctx.db.insert("messages", { projectId, conversationId, role: "assistant", content: "", status: "processing" }),
+      ));
+    }
+
+    await t.fetch("/clerk-users-webhook", signedRequest(deletedEvent(ALICE)));
+
+    const mayCallModel = await Promise.all(running.map(async (messageId) =>
+      (await t.mutation(api.credits.startModelCall, { internalKey: "test-internal-key", messageId })).running,
+    ));
+    expect(mayCallModel).toEqual([false, false, true]);
   });
 
   test("the purge hides every project before it deletes any, across pages", async () => {

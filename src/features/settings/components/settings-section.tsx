@@ -46,6 +46,10 @@ export const SettingsRow = ({ label, htmlFor, help, children }: {
   </div>
 );
 
+/** A row's switch: an edge of 3:1 by day when off, and 44 px to touch. */
+export const SETTINGS_SWITCH =
+  "relative after:absolute after:-inset-x-1.5 after:-inset-y-3.5 data-[state=unchecked]:bg-foreground/50 dark:data-[state=unchecked]:bg-foreground/20";
+
 const STATUS = {
   running: { glyph: "running", color: "text-brand-text" },
   waiting: { glyph: "waiting", color: "text-warning" },

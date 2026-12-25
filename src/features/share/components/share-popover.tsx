@@ -1,14 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { useMutation, useQueries, type RequestForQueries } from "convex/react";
-import { CopyIcon, Share2Icon } from "lucide-react";
+import { CopyIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { useProject } from "@/features/projects/hooks/use-projects";
@@ -20,19 +22,27 @@ import { sharePath } from "../utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
-/** What the scan dialog says for a refused save. `savedVersion`: the scan read the snapshot, not the current files. */
-const reviewText = (tooLarge: boolean, savedVersion: boolean) => ({
+// Loads when the popover opens, for the first load budget.
+const PublishSiteRow = dynamic(() => import("./publish-site").then((mod) => mod.PublishSiteRow), { ssr: false });
+
+/**
+ * What the scan dialog says for a refused save. `savedVersion`: the scan read the snapshot, not the current files.
+ * Remix refuses a snapshot over 4 MiB (`copyCheckpointFiles`); one that is too large by its lines alone still copies.
+ */
+const reviewText = (tooLarge: boolean, snapshot: boolean, savedVersion: boolean) => ({
   ...(tooLarge ? { title: "Project too large to check" } : {}),
   description: [
     tooLarge
-      ? "This project is too large to check for exposed keys, so look for them yourself first. If you continue, visitors can Remix it without a check for as long as it stays this large."
+      ? `This project is too large to check for exposed keys, so look for them yourself first. ${snapshot
+          ? "If you continue, the site is shared without a check. Visitors can’t Remix a saved version over 4 MB, but they can Remix a smaller one."
+          : "If you continue, visitors can Remix it without a check for as long as it stays this large."}`
       : "This code may expose keys or data to anyone who gets a copy. Fix these before sharing it.",
     ...(savedVersion ? ["This link shares a saved version: after fixing the files, update the shared version too."] : []),
   ].join(" "),
 });
 
 /** Share only the running website, with owner-selected version and lifetime. */
-export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">; trigger?: React.ReactNode }) => {
+export const SharePopover = ({ projectId, trigger, className }: { projectId: Id<"projects">; trigger?: React.ReactNode; className?: string }) => {
   const project = useProject(projectId);
   const revokeShareLink = useMutation(api.projects.revokeShareLink);
   const [mode, setMode] = useState<"snapshot" | "latest" | null>(null);
@@ -84,7 +94,7 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
         const findings: ShareFinding[] = result.findings;
         setReview({
           projectId, findings, failed: tooLarge,
-          ...reviewText(tooLarge, enableOnly && project?.shareMode === "snapshot"),
+          ...reviewText(tooLarge, (enableOnly ? project?.shareMode : selectedMode) === "snapshot", enableOnly && project?.shareMode === "snapshot"),
           // Only what was shown is accepted; anything newer opens the dialog again.
           proceed: () => save(enableOnly, {
             ids: [...new Set([...(accepted?.ids ?? []), ...findings.map(({ id }) => id)])],
@@ -118,10 +128,9 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
           type="button"
           aria-label="Share"
           title="Share"
-          className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
+          className={className}
         >
-          <Share2Icon aria-hidden="true" className="size-3.5" />
-          <span className="hidden @3xl:inline">Share</span>
+          Share
         </button>}
       </PopoverTrigger>
       <PopoverContent className="w-80 max-w-[calc(100vw-1.5rem)] flex flex-col gap-4" align="end">
@@ -189,7 +198,7 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
           </label>
           <p className="text-xs text-muted-foreground">Links stay available until turned off. On-demand sites take ~30-60 s to start and stop after 10 min without visitors. Secret env vars aren’t included.</p>
         </div>
-        {(!token || dirty) && <Button size="sm" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : token ? "Update link" : "Generate link"}</Button>}
+        {(!token || dirty) && <Button size="sm" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : token ? (enabled ? "Update link" : "Update and turn on link") : "Generate link"}</Button>}
         {url && (
           <div className="flex items-center gap-1.5">
             <input
@@ -205,6 +214,8 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
             </Button>
           </div>
         )}
+        <Separator />
+        <PublishSiteRow projectId={projectId} />
       </PopoverContent>
     </Popover>
   );

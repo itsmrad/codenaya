@@ -9,6 +9,7 @@ import {
 } from "@/lib/rate-limit";
 
 import { DEFAULT_CONVERSATION_TITLE } from "@/features/conversations/constants";
+import { type DesignKitName, isDesignKit } from "@/features/conversations/design-kits";
 import { PLAN_MODE, SWARM_MODE } from "@/features/conversations/plan-mode";
 import { swarmOffResponse } from "@/features/conversations/server/swarm-off";
 import {
@@ -23,7 +24,7 @@ import {
   DISPATCH_FAILED_ERROR,
   dispatchProcessMessageOrFail,
 } from "@/lib/message-processor";
-import { detectCredential } from "@/features/integrations/credential-guard";
+import { detectCredential, FIRST_PROMPT_KEY_REFUSAL } from "@/features/integrations/credential-guard";
 import { getTemplateSeedFiles } from "@/features/templates/seed-files";
 import { promptFramework, STARTERS } from "@/features/conversations/inngest/starter-only";
 import { readTemplateSource } from "@/features/templates/server/template-source";
@@ -44,6 +45,8 @@ const requestSchema = z.object({
   fromLanding: z.boolean().optional(),
   /** Ask / Plan or Swarm mode, as in the messages route; omitted means build. */
   mode: z.enum([PLAN_MODE, SWARM_MODE]).optional(),
+  /** The look picked in the style gallery. A name we don't know counts as none: the run then picks. */
+  designKit: z.custom<DesignKitName>(isDesignKit).optional().catch(undefined),
 });
 
 export async function POST(request: Request) {
@@ -73,15 +76,14 @@ export async function POST(request: Request) {
     return invalid;
   }
 
-  const { prompt, framework, model, templateId, fromLanding, mode } = data;
+  const { prompt, framework, model, templateId, fromLanding, mode, designKit } = data;
   const template = templateId ? getStarterTemplate(templateId) : undefined;
   const starterFramework = framework ?? promptFramework(prompt);
 
   if (detectCredential(prompt).detected) {
     return NextResponse.json(
       {
-        error:
-          "Credentials cannot be sent in a project prompt. Create the project first, then use Integrations.",
+        error: FIRST_PROMPT_KEY_REFUSAL,
         code: "credential_detected",
       },
       { status: 422 },
@@ -156,6 +158,7 @@ export async function POST(request: Request) {
         source: template ? "template" : fromLanding ? "landing" : "dashboard",
         // A random name gives way to the first conversation title (#288).
         ...(template ? {} : { nameSource: "generated" as const }),
+        ...(designKit ? { designKit } : {}),
         // Prompt-flow templates use Vite files; an explicit Next or Start selection takes precedence.
         files:
           template && starterFramework === "vite"

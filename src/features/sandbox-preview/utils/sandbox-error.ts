@@ -11,6 +11,9 @@
  */
 export type SandboxErrorKind = "config" | "rate_limit" | "account" | "transient";
 
+/** The `code` of `/api/sandbox/[sandboxId]`'s own 404: the preview has ended. A 404 without it, a proxy's, says nothing. */
+export const SANDBOX_GONE = "sandbox_gone";
+
 const KINDS: readonly SandboxErrorKind[] = ["config", "rate_limit", "account", "transient"];
 
 /**

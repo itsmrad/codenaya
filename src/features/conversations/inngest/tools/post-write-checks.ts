@@ -1,7 +1,6 @@
 import { buildPathIndex } from "@/features/conversations/agent-steps";
 import { projectChecks, projectCheckNote, rewriteIcons, type Finding } from "@/features/sandbox-preview/utils/project-checks";
-import { convex } from "@/lib/convex-client";
-import { api } from "../../../../../convex/_generated/api";
+import { readBuildFiles } from "@/features/projects/server/read-build-files";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 
 /** Bound the small downloads response too; no package metadata is downloaded. */
@@ -91,7 +90,7 @@ export const getIconRewriter = async (
   try {
     let manifest = pending.find((file) => file.path === "package.json")?.content;
     if (manifest === undefined) {
-      const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
+      const rows = await readBuildFiles(internalKey, projectId);
       manifest = rows.find((row) => row.type === "file" && !row.parentId && row.name === "package.json")?.content;
     }
     const pkg = JSON.parse(manifest ?? "{}");
@@ -112,7 +111,7 @@ export const postWriteNote = async (
 ) => {
   if (!touchedIds.length) return "";
   try {
-    const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
+    const rows = await readBuildFiles(internalKey, projectId);
     const pathOf = buildPathIndex(rows);
     const paths = new Set<string>();
     const touched = new Set<string>();

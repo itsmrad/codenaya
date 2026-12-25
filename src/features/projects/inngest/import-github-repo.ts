@@ -1,12 +1,15 @@
-import ky from "ky";
 import { isBinaryFile } from "isbinaryfile";
 import { NonRetriableError } from "inngest";
 
 import { convex } from "@/lib/convex-client";
+import { UPLOAD_TIMEOUT_MS, uploadBlob } from "@/lib/upload-blob";
 import { inngest } from "@/inngest/client";
+import { startNextQueued } from "@/features/conversations/server/start-queued";
 import { getJobGithubToken } from "@/features/projects/server/github-token";
+import { githubBranchExists } from "@/features/projects/server/github-branches";
 import { readRepoArchive } from "@/features/projects/server/github-archive";
 import { userError, userMessage } from "@/features/projects/server/user-error";
+import { parseGithubBranch } from "@/features/projects/utils/github-repo";
 import { planFolderCreation, splitPath } from "@/features/projects/utils/github-tree";
 import { inspectImportedProject, isRealEnvFile } from "@/features/projects/utils/inspect-imported-project";
 import {
@@ -15,6 +18,7 @@ import {
   MAX_SKIPPED_FILES_LISTED,
 } from "@/features/projects/constants";
 import { planSeedTree, type SeedFile } from "@/features/templates/seed-files";
+import { textFromUtf8Bytes } from "@/features/projects/utf8-text";
 
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -25,10 +29,8 @@ export const MAX_BATCH_FILES = 100;
 const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 // A Convex document is capped at 1 MiB; a bigger file would fail its batch.
 export const MAX_TEXT_FILE_BYTES = 900 * 1024;
-// ky defaults to 10 s, which a large binary on a slow link can miss. Each
-// attempt waits at most 60 s. Failed attempts share a 150 s budget so two
-// stuck files cannot outlast the 300 s function limit.
-export const UPLOAD_TIMEOUT_MS = 60_000;
+// Each upload attempt waits at most UPLOAD_TIMEOUT_MS. Failed attempts share a
+// 150 s budget so two stuck files cannot outlast the 300 s function limit.
 export const UPLOAD_FAILURE_BUDGET_MS = 150_000;
 const UPLOAD_ATTEMPTS = 2;
 const UPLOAD_BUDGET_EXHAUSTED =
@@ -41,6 +43,8 @@ interface ImportGithubRepoEvent {
   userId: string;
   /** Missing from events sent by app versions that did not include it. */
   dispatchCheckId?: Id<"_scheduled_functions">;
+  /** Missing: GitHub's default branch, as older app versions imported. */
+  branch?: string;
 }
 
 export const importGithubRepo = inngest.createFunction(
@@ -67,7 +71,7 @@ export const importGithubRepo = inngest.createFunction(
     },
   },
   async ({ event, step }) => {
-    const { owner, repo, projectId, userId, dispatchCheckId } =
+    const { owner, repo, projectId, userId, dispatchCheckId, branch: rawBranch } =
       event.data as ImportGithubRepoEvent;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
@@ -78,6 +82,13 @@ export const importGithubRepo = inngest.createFunction(
     // No linked account: the route checked the repo is public, so read it
     // unauthenticated (#364).
     const githubToken = await getJobGithubToken({ internalKey, userId, projectId });
+
+    let branch: string | undefined;
+    if (rawBranch !== undefined) {
+      const parsed = parseGithubBranch(rawBranch);
+      if (!parsed) throw userError("Invalid branch name");
+      branch = parsed;
+    }
 
     const dispatchMarkedFailed = async () => {
       const project = await convex.query(api.system.getOwnedProject, {
@@ -118,12 +129,21 @@ export const importGithubRepo = inngest.createFunction(
         }));
       }
 
-      const { folders, files } = await readRepoArchive(owner, repo, githubToken, undefined, isRealEnvFile);
+      if (branch && !(await githubBranchExists(owner, repo, githubToken, branch))) {
+        throw userError(
+          `That branch is gone from ${owner}/${repo}. Pick another branch and import again.`,
+        );
+      }
+
+      const { folders, files } = await readRepoArchive(owner, repo, githubToken, branch, isRealEnvFile);
 
       // Recheck after the download: the route may have marked dispatch failed
       // while the archive was in flight. shortcut: a mark between this check
       // and the first write can still race.
       if (await dispatchMarkedFailed()) return null;
+
+      const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
+      if (!project || project.deletingAt !== undefined) return null;
 
       const folderIdMap: Record<string, Id<"files">> = {};
 
@@ -151,7 +171,8 @@ export const importGithubRepo = inngest.createFunction(
         const { name, parentPath } = splitPath(file.path);
         const parentId = parentPath ? folderIdMap[parentPath] : undefined;
 
-        if (await isBinaryFile(buffer)) {
+        const text = (await isBinaryFile(buffer)) ? null : textFromUtf8Bytes(buffer);
+        if (text === null) {
           let storageId: Id<"_storage">;
           try {
             storageId = await uploadBlobWithRetry(internalKey, buffer, uploadBudget);
@@ -161,20 +182,22 @@ export const importGithubRepo = inngest.createFunction(
             skipped.push(file.path);
             continue;
           }
-          await convex.mutation(api.system.createBinaryFile, {
-            internalKey,
-            projectId,
-            name,
-            storageId,
-            parentId,
-          });
-        } else {
-          const content = buffer.toString("utf-8");
-          if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) {
-            skipped.push(file.path);
-          } else {
-            textFiles.push({ path: file.path, content });
+          try {
+            await convex.mutation(api.system.createBinaryFile, {
+              internalKey,
+              projectId,
+              name,
+              storageId,
+              parentId,
+            });
+          } catch (error) {
+            await convex.mutation(api.system.releaseUpload, { internalKey, storageId }).catch(() => {});
+            throw error;
           }
+        } else if (Buffer.byteLength(text) > MAX_TEXT_FILE_BYTES) {
+          skipped.push(file.path);
+        } else {
+          textFiles.push({ path: file.path, content: text });
         }
       }
 
@@ -215,26 +238,16 @@ export const importGithubRepo = inngest.createFunction(
       })
     );
 
+    if (statusWrite !== "refused") {
+      // What was sent during the import (ADR 0020). The files are in, so a queue that
+      // can't start must not fail the import: `pauseUnstarted` pauses it.
+      await startNextQueued({ internalKey, projectId, step }).catch((error) =>
+        console.error("[github-import] Failed to pause the waiting messages", { projectId }, error));
+    }
+
     return { success: statusWrite !== "refused", projectId };
   }
 );
-
-/** Stores a binary file's bytes in Convex storage. */
-export async function uploadBlob(
-  internalKey: string,
-  body: Buffer<ArrayBuffer>,
-  timeout = UPLOAD_TIMEOUT_MS,
-) {
-  const uploadUrl = await convex.mutation(api.system.generateUploadUrl, { internalKey });
-  const { storageId } = await ky
-    .post(uploadUrl, {
-      headers: { "Content-Type": "application/octet-stream" },
-      body,
-      timeout,
-    })
-    .json<{ storageId: Id<"_storage"> }>();
-  return storageId;
-}
 
 async function uploadBlobWithRetry(
   internalKey: string,

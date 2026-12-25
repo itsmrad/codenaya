@@ -110,23 +110,32 @@ async function settlePullRequest(octokit: Octokit, sync: GithubSync): Promise<Gi
     branch: sync.branch,
     lastSyncedSha: exact ?? record.headSha,
     lastSyncedAt: record.headAt,
+    // Runs since then can still be ones to send in one commit.
+    ...(sync.picked ? { picked: true } : {}),
   };
+}
+
+/** Reads a repository, and refuses one the user can't push to. */
+export async function readWritableRepo(octokit: Octokit, slug: string) {
+  const [owner, repo] = slug.split("/");
+  const { data } = await octokit.rest.repos.get({ owner, repo });
+  if (data.archived) {
+    throw userError(
+      `${slug} is archived, so GitHub won't accept changes. Unarchive it on GitHub, then try again.`
+    );
+  }
+  if (data.permissions && !data.permissions.push) {
+    throw userError(
+      `Your GitHub account can't write to ${slug}. Ask for write access, then try again.`
+    );
+  }
+  return data;
 }
 
 /** Refuses up front what would otherwise fail halfway, with the reason. */
 export async function assertCanOpenPullRequest(octokit: Octokit, sync: GithubSync) {
   const [owner, repo] = sync.repo.split("/");
-  const { data } = await octokit.rest.repos.get({ owner, repo });
-  if (data.archived) {
-    throw userError(
-      `${sync.repo} is archived, so GitHub won't accept changes. Unarchive it on GitHub, then try again.`
-    );
-  }
-  if (data.permissions && !data.permissions.push) {
-    throw userError(
-      `Your GitHub account can't write to ${sync.repo}. Ask for write access, then try again.`
-    );
-  }
+  await readWritableRepo(octokit, sync.repo);
   if ((await branchHead(octokit, owner, repo, sync.branch)) === null) {
     throw userError(
       `The ${sync.branch} branch no longer exists on ${sync.repo}, so there is nothing to open a pull request against.`

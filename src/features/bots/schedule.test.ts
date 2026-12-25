@@ -34,6 +34,16 @@ describe("nextRunAt", () => {
     expect(next(schedule("hour", "14:15", "Asia/Kolkata"), "2026-06-01T00:00Z", 2)).toEqual(["2026-06-01T00:45", "2026-06-01T01:45"]);
   });
 
+  it("goes every six hours from its time, at the same local times through a clock change", () => {
+    expect(next(schedule("6hours", "09:30"), "2026-06-05T12:00Z", 5)).toEqual([
+      "2026-06-05T13:30", "2026-06-05T19:30", "2026-06-06T01:30", "2026-06-06T07:30", "2026-06-06T13:30",
+    ]);
+    // 02:30 doesn't exist on March 8: 03:30 EDT.
+    expect(next(schedule("6hours", "20:30"), "2026-03-08T02:00Z", 3)).toEqual(["2026-03-08T07:30", "2026-03-08T12:30", "2026-03-08T18:30"]);
+    // 01:00 comes twice on November 1, and starts once.
+    expect(next(schedule("6hours", "01:00"), "2026-11-01T00:30Z", 3)).toEqual(["2026-11-01T05:00", "2026-11-01T12:00", "2026-11-01T18:00"]);
+  });
+
   it("knows the weekday in the owner's zone, not in UTC", () => {
     // Friday 20:00 in New York is Saturday in UTC; the next weekday run is Monday's.
     expect(next(schedule("weekdays", "20:00"), "2026-06-05T12:00Z", 2)).toEqual(["2026-06-06T00:00", "2026-06-09T00:00"]);
@@ -49,7 +59,7 @@ describe("nextRunAt", () => {
 
 describe("validateSchedule", () => {
   it("accepts every kind", () => {
-    for (const every of ["hour", "day", "weekdays"] as const) expect(validateSchedule(schedule(every, "23:59"))).toBeNull();
+    for (const every of ["hour", "6hours", "day", "weekdays"] as const) expect(validateSchedule(schedule(every, "23:59"))).toBeNull();
     expect(validateSchedule(schedule("week", "00:00", "UTC", 0))).toBeNull();
   });
 

@@ -158,11 +158,16 @@ describe("readPreviewMessage", () => {
     const setRuntimeError = vi.fn();
     const onPick = vi.fn();
     const onOff = vi.fn();
-    routePreviewMessage(readPreviewMessage({ ...event, data: picked }, frame, previewUrl), setRuntimeError, onPick, onOff);
+    const onCleared = vi.fn();
+    routePreviewMessage(readPreviewMessage({ ...event, data: picked }, frame, previewUrl), setRuntimeError, onPick, onOff, onCleared);
     expect(onPick).toHaveBeenCalledWith(element);
     expect(setRuntimeError).not.toHaveBeenCalled();
-    routePreviewMessage({ kind: "page" }, setRuntimeError, onPick, onOff);
+    routePreviewMessage({ kind: "page" }, setRuntimeError, onPick, onOff, onCleared);
     expect(setRuntimeError).toHaveBeenCalledExactlyOnceWith(null);
+    const cleared = { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:cleared", failed: false };
+    routePreviewMessage(readPreviewMessage({ ...event, data: cleared }, frame, previewUrl), setRuntimeError, onPick, onOff, onCleared);
+    expect(onCleared).toHaveBeenCalledExactlyOnceWith(false);
+    expect(setRuntimeError).toHaveBeenCalledOnce();
   });
 
   it("truncates long text", () => {
@@ -193,8 +198,8 @@ describe("installPreviewBridge", () => {
     const postMessage = vi.fn((message: { message: string; stack?: string }) => posted.push(message));
     const win = {
       parent: { postMessage },
-      location: { ancestorOrigins },
-      document: { referrer, activeElement: new ElementStub() },
+      location: { ancestorOrigins, hostname: "preview.example" },
+      document: { referrer, activeElement: new ElementStub(), cookie: "" },
       Element: ElementStub,
       addEventListener: (type: string, listener: (event: unknown) => void) => (listeners[type] = listener),
       console: { error: original },
@@ -205,6 +210,52 @@ describe("installPreviewBridge", () => {
     posted.splice(0, 1);
     return { win, listeners, posted, original, postMessage };
   };
+  it("finds the element a circled area or a click is about, for the parent only", () => {
+    type Box = { name: string; at: [left: number, top: number, right: number, bottom: number]; parentElement: Box | null; children: Box[] };
+    const box = (name: string, at: Box["at"], children: Box[] = []): Box => {
+      const [left, top, right, bottom] = at;
+      const element: Box = Object.assign(new ElementStub(), {
+        name, at, id: name, children, parentElement: null,
+        getBoundingClientRect: () => ({ left, top, right, bottom, x: left, y: top, width: right - left, height: bottom - top }),
+        contains: (other: Box | null) => {
+          while (other && other !== element) other = other.parentElement;
+          return other === element;
+        },
+      });
+      for (const child of children) child.parentElement = element;
+      return element;
+    };
+    const page = box("page", [0, 0, 400, 400], [
+      box("card", [20, 20, 180, 180], [box("title", [30, 30, 170, 60]), box("text", [30, 80, 170, 160])]),
+      box("other", [220, 20, 380, 180]),
+    ]);
+    const elementFromPoint = (x: number, y: number) => {
+      const hit = (element: Box): Box | null => {
+        const [left, top, right, bottom] = element.at;
+        if (x < left || y < top || x > right || y > bottom) return null;
+        return element.children.map(hit).find(Boolean) ?? element;
+      };
+      return hit(page);
+    };
+    const { win, listeners } = setup();
+    Object.assign(win.document, { elementFromPoint });
+    const pick = (x: number, y: number, width: number, height: number, origin = "https://ide.example") => {
+      const answer = vi.fn();
+      const data = { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "area:pick", area: { x, y, width, height } };
+      listeners.message({ source: win.parent, origin, data, ports: [{ postMessage: answer }] });
+      return answer.mock.calls.map(([element]) => element && element.id);
+    };
+    // Around one part, around a part with all it holds, and around two parts.
+    expect(pick(25, 25, 150, 45)).toEqual(["title"]);
+    expect(pick(10, 10, 180, 180)).toEqual(["card"]);
+    expect(pick(10, 10, 380, 180)).toEqual(["page"]);
+    // Nothing whole inside: what is at the middle, as for a click.
+    expect(pick(40, 90, 20, 20)).toEqual(["text"]);
+    expect(pick(300, 100, 0, 0)).toEqual(["other"]);
+    expect(pick(900, 900, 0, 0)).toEqual([null]);
+    expect(pick(300, 100, 0, 0, "https://evil.example")).toEqual([]);
+  });
+
   it("selects only on parent commands, suppresses navigation, and leaves on Esc", () => {
     const { win, listeners, posted } = setup();
     const remove = vi.fn();
@@ -301,6 +352,80 @@ describe("installPreviewBridge", () => {
     listeners.message({ source: win.parent, origin: "https://ide.example", data: { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "select:on" } });
     listeners.keydown({ key: "Escape", preventDefault: vi.fn(), stopPropagation: vi.fn() });
     expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "select:off" }), "https://ide.example");
+  });
+
+  it("clears the app's saved data only when the parent asks, then answers", async () => {
+    const { win, listeners, postMessage } = setup();
+    // A cross-site frame: a write without SameSite=None is refused without a
+    // word, and Partitioned writes reach their own jar.
+    const jar = { plain: new Set(["theme"]), partitioned: new Set(["sid"]) };
+    Object.defineProperty(win.document, "cookie", {
+      configurable: true,
+      get: () => [...jar.plain, ...jar.partitioned].map((name) => name + "=1").join("; "),
+      set: (value: string) => {
+        if (!value.includes("Max-Age=0") || !value.includes("SameSite=None")) return;
+        jar[value.includes("Partitioned") ? "partitioned" : "plain"].delete(value.split("=")[0]);
+      },
+    });
+    const remove = vi.fn(() => Promise.resolve(true));
+    const unregister = vi.fn(() => Promise.resolve(true));
+    const deleteDatabase = vi.fn(() => {
+      const request = {} as { onblocked?: () => void };
+      // The app still holds it open.
+      setTimeout(() => request.onblocked?.(), 0);
+      return request;
+    });
+    const localStorage = { clear: vi.fn() };
+    Object.assign(win, {
+      localStorage,
+      sessionStorage: { clear: vi.fn() },
+      caches: { keys: () => Promise.resolve(["v1"]), delete: remove },
+      navigator: { serviceWorker: { getRegistrations: () => Promise.resolve([{ unregister }]) } },
+      indexedDB: { databases: () => Promise.resolve([{ name: "todos" }]), deleteDatabase },
+    });
+    const command = { source: win.parent, origin: "https://ide.example", data: { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:clear" } };
+
+    listeners.message({ ...command, origin: "https://foreign.example" });
+    expect(localStorage.clear).not.toHaveBeenCalled();
+
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith({ source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:cleared", failed: false }, "https://ide.example"),
+    );
+    expect(localStorage.clear).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledWith("v1");
+    expect(unregister).toHaveBeenCalledOnce();
+    expect(deleteDatabase).toHaveBeenCalledWith("todos");
+    expect(win.document.cookie).toBe("");
+
+    // The in-browser preview's host owns the worker and caches on this origin.
+    win.location.hostname = "abc.webcontainer-api.io";
+    localStorage.clear.mockClear();
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith({ source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:cleared", failed: false }, "https://ide.example"),
+    );
+    expect(localStorage.clear).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledOnce();
+    expect(unregister).toHaveBeenCalledOnce();
+    win.location.hostname = "preview.example";
+
+    // A store the page may not touch is reported, and the rest still clears.
+    localStorage.clear.mockImplementation(() => { throw new Error("SecurityError"); });
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "data:cleared", failed: true }), "https://ide.example"),
+    );
+    expect(remove).toHaveBeenCalledTimes(2);
+
+    // A cookie the writes don't reach (a deeper path, say) is reported too.
+    localStorage.clear.mockImplementation(() => {});
+    Object.defineProperty(win.document, "cookie", { get: () => "admin=1", set: () => {} });
+    postMessage.mockClear();
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "data:cleared", failed: true }), "https://ide.example"),
+    );
   });
 
   // React 19's dev log for an error an error boundary caught (#335).

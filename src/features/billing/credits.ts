@@ -225,10 +225,16 @@ export const INSUFFICIENT_CREDITS_CODE = "insufficient_credits";
 export const creditLimitsEnforced = () =>
   process.env.NODE_ENV === "production" || process.env.CREDIT_LIMITS_ENFORCED === "true";
 
+/** Whether a limit someone set in credits is one. */
+export const isCreditCap = (credits: number) => Number.isSafeInteger(credits) && credits > 0;
+export const CREDIT_CAP_ERROR = "Credit limits must be whole numbers above zero";
+
 export const MIN_SWARM_CREDITS = 20;
 export const SWARM_CREDIT_MESSAGE = "You need at least 20 credits to start a new swarm. You can also use your own key in Settings → AI providers.";
 
 export const PLATFORM_UNAVAILABLE_MESSAGE = "Platform AI is unavailable for this account. Check your account status or use your own key.";
+
+export const ACCOUNT_DELETED_MESSAGE = "This account has been deleted.";
 
 /**
  * Why `minimum` credits can't be spent, for the user, or null when they can.
@@ -262,3 +268,8 @@ export function platformCreditRefusal(
       : "Your credits are used up. You get more when your subscription renews.";
   return `${spent} To keep going now, add your own key in Settings → AI providers.`;
 }
+
+/** Whether `text` starts with a refusal for too few credits, from above. A hold is none. */
+export const isCreditRefusal = (text: string) =>
+  text.startsWith(SWARM_CREDIT_MESSAGE) ||
+  /^(This model needs about |You've reached today's credit limit\.|Your credits are used up\.)/.test(text);

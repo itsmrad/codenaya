@@ -21,7 +21,10 @@ export type PublicCatalogModel = Pick<
   CatalogModel,
   "id" | "name" | "vendor" | "vision" | "contextLength" | "access"
 > &
-  Partial<Pick<CatalogModel, "pricing">>;
+  Partial<Pick<CatalogModel, "pricing">> & {
+    /** Its provider lets us choose how hard it thinks (`thinking-effort.ts`). */
+    effort?: boolean;
+  };
 
 /**
  * Input tokens weighed against output in a blended price: agent runs read far

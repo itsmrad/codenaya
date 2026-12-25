@@ -14,11 +14,6 @@ vi.mock("convex/react", async (original) => ({
     args === "skip" ? undefined : results[getFunctionName(query)],
   useMutation: () => () => undefined,
 }));
-// Static markup runs no effects; RunStallWatch reports from one.
-vi.mock("react", async (original) => ({
-  ...(await original<object>()),
-  useEffect: (effect: () => void) => void effect(),
-}));
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.now() }));
 vi.mock("@/components/ui/collapsible", async (original) => ({
@@ -26,7 +21,6 @@ vi.mock("@/components/ui/collapsible", async (original) => ({
   CollapsibleContent: ({ children }: { children: ReactNode }) => children,
 }));
 
-import { RunStallWatch } from "./agent-run";
 import { AssistantMessage } from "./chat-message";
 import { ProjectSwarmBoard } from "./project-swarm-board";
 
@@ -54,6 +48,21 @@ it("shows a running reply's live steps in the chat", () => {
   expect(html).not.toContain("Taking too long");
 });
 
+it("shows the pictures of the tried app once the reply is done", () => {
+  delete results["conversations:getActiveRun"];
+  const html = (status: "processing" | "completed") => renderToStaticMarkup(createElement(AssistantMessage, {
+    message: { ...reply, status, content: "Done.", imageUrls: ["https://files.example/app.jpg"] }, isLast: false,
+  }));
+  expect(html("completed")).toContain('alt="The app when the agent tried it, picture 1"');
+  expect(html("processing")).not.toContain("app.jpg");
+});
+
+it("says that a running reply is writing", () => {
+  results["conversations:getActiveRun"] = { messageId: reply._id, steps: [], firstBuild: false };
+  results["liveText:get"] = { messageId: reply._id, turn: 1, attempt: 0, start: 0, text: "I built" };
+  expect(renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true }))).toContain("Writing…");
+});
+
 it("shows a running swarm's live steps on the agent board", () => {
   results["conversations:getByProject"] = [{ _id: reply.conversationId }];
   results["conversations:getMessages"] = [{ ...reply, mode: "swarm" }];
@@ -61,15 +70,9 @@ it("shows a running swarm's live steps on the agent board", () => {
   expect(renderToStaticMarkup(createElement(ProjectSwarmBoard, { projectId }))).toContain("hero.tsx");
 });
 
-it("reports a stall from the live steps, not from the message's own", () => {
-  const onChange = vi.fn();
-  const watch = () => renderToStaticMarkup(createElement(RunStallWatch, { projectId, run: reply, onChange }));
-  watch();
-  expect(onChange).toHaveBeenLastCalledWith(undefined);
-  results["conversations:getActiveRun"] = undefined; // Still loading: not a stall either.
-  watch();
-  expect(onChange).toHaveBeenLastCalledWith(undefined);
+it("keeps a run that has been quiet for long a running run", () => {
   results["conversations:getActiveRun"] = { messageId: reply._id, steps: [{ ...writing, startedAt: 0 }], firstBuild: false };
-  watch();
-  expect(onChange).toHaveBeenLastCalledWith(reply._id);
+  const html = renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true, onRetry: async () => true }));
+  expect(html).toContain('data-run-status="running"');
+  expect(html).not.toMatch(/Stopped responding|Taking too long|Stop and retry/);
 });

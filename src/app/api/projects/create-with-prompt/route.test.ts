@@ -78,6 +78,26 @@ describe("POST /api/projects/create-with-prompt", () => {
     );
   });
 
+  it("refuses a prompt that holds a key, and says where the key goes", async () => {
+    const res = await POST(post({ prompt: `Use this: sk_live_${"a1B2".repeat(6)}` }));
+
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toBe(
+      "This prompt holds a key. Take it out, create the project, then add the key under Environment variables or connect the service under Integrations.",
+    );
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("keeps the picked design kit", async () => {
+    expect((await POST(post({ designKit: "arcade" }))).status).toBe(200);
+    expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ designKit: "arcade" });
+  });
+
+  it.each([undefined, "no-such-kit", "toString", null, 15])("builds without a picked kit when its name is %j", async (designKit) => {
+    expect((await POST(post({ designKit }))).status).toBe(200);
+    expect(mocks.mutation.mock.calls[0][1]).not.toHaveProperty("designKit");
+  });
+
   it.each(["invalid", "Next", null, 15])("rejects invalid framework %j before creating a project", async (framework) => {
     const res = await POST(post({ framework }));
     expect(res.status).toBe(400);

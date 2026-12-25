@@ -114,13 +114,14 @@ const createWidget = (view: EditorView, fileName: string) => {
 
     if (editedCode && view.dom.isConnected && view.state.doc.eq(doc)) {
       widgets.delete(view);
+      const insert = view.state.toText(editedCode); // Counts a CRLF in the reply as one character
       view.dispatch({
         changes: {
           from: selection.from,
           to: selection.to,
-          insert: editedCode,
+          insert,
         },
-        selection: { anchor: selection.from + editedCode.length },
+        selection: { anchor: selection.from + insert.length },
         effects: showQuickEditEffect.of(false),
       });
     } else {

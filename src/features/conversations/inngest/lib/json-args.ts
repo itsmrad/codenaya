@@ -2,13 +2,15 @@ import type { Message, Tool } from "@inngest/agent-kit";
 
 import { OUTPUT_LIMIT_ERROR } from "./output-limit";
 
-/** The array params of the file tools, by tool. Other string params are never parsed: a real string can be valid JSON. */
+/** The array params of these tools, by tool. Other string params are never parsed: a real string can be valid JSON. */
 const JSON_ARGS: Record<string, readonly string[]> = {
   writeFiles: ["files"],
   createFiles: ["files"],
   editFile: ["edits"],
   readFiles: ["paths", "ranges"],
   deleteFiles: ["paths"],
+  askUser: ["options"],
+  checkBuild: ["tryOut"],
 };
 
 // A bigger string is left as it is and fails the tool's validation as usual.
@@ -87,10 +89,14 @@ export const decodeToolInput = (name: string, input: unknown) => {
 export const INVALID_ARGS_ERROR =
   "Error: Tool arguments must be an object in valid JSON, so this call did not run and nothing was changed.";
 
-/** Whether a call was refused before it ran, for its arguments or a cut-off reply: it changed nothing. */
+/** Every refusal of a supervised run starts with this (`supervise.ts`). */
+export const SUPERVISION_REFUSAL = "Error: Not done.";
+
+/** Whether a call was refused before it ran, for its arguments, a cut-off reply or supervision: it changed nothing. */
 export const isRefusedCall = (content: unknown) => {
   const data = (content as { data?: unknown } | null)?.data;
-  return data === INVALID_ARGS_ERROR || data === OUTPUT_LIMIT_ERROR;
+  return data === INVALID_ARGS_ERROR || data === OUTPUT_LIMIT_ERROR ||
+    (typeof data === "string" && data.startsWith(SUPERVISION_REFUSAL));
 };
 
 /** Stands in for a scalar input, or the text AgentKit gives for broken JSON. Handlers refuse it by identity; it serializes as `{}`. */

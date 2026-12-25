@@ -13,6 +13,7 @@ import { useFonts } from "expo-font";
 import { type ErrorBoundaryProps, Stack, ThemeProvider, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { ConnectionBanner } from "@/components/connection-banner";
@@ -21,6 +22,7 @@ import { GridHeader } from "@/components/grid";
 import { Logo } from "@/components/logo";
 import { SheetHost } from "@/components/sheet-host";
 import { applySavedTheme } from "@/lib/appearance";
+import { syncChatDraftsAuth } from "@/lib/chat-drafts";
 import { CONVEX_URL } from "@/lib/env";
 import { font, useColors, useNavigationTheme } from "@/lib/theme";
 
@@ -91,6 +93,10 @@ function Screens() {
   const c = useColors();
   // Convex auth, not just Clerk: queries need the Convex token in place.
   const { isLoading, isAuthenticated } = useConvexAuth();
+  const { isLoaded, isSignedIn, userId } = useAuth();
+  useEffect(() => {
+    void syncChatDraftsAuth({ isLoaded, isSignedIn, userId: userId ?? null });
+  }, [isLoaded, isSignedIn, userId]);
   if (isLoading) {
     return (
       <View style={{ flex: 1, justifyContent: "center", backgroundColor: c.background }}>
@@ -124,9 +130,12 @@ function Screens() {
           <Stack.Screen name="projects/index" options={{ title: "All projects" }} />
         <Stack.Screen name="projects/[id]/index" options={{ title: "" }} />
           <Stack.Screen name="projects/[id]/file" options={{ title: "" }} />
+        <Stack.Screen name="projects/[id]/changes" options={{ title: "What changed" }} />
         <Stack.Screen name="projects/[id]/integrations" options={{ title: "Integrations & env" }} />
         <Stack.Screen name="settings/index" options={{ title: "Settings" }} />
         <Stack.Screen name="settings/account" options={{ title: "Account" }} />
+        <Stack.Screen name="settings/credits" options={{ title: "Your credits" }} />
+        <Stack.Screen name="settings/bots" options={{ title: "Your bots" }} />
         <Stack.Screen name="settings/appearance" options={{ title: "Appearance" }} />
         <Stack.Screen name="settings/ai-providers" options={{ title: "AI providers" }} />
         <Stack.Screen name="settings/skills" options={{ title: "Skills" }} />

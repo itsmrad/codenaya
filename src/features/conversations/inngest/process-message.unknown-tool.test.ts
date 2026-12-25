@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), mcp: vi.fn(), executeMcp: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), mcp: vi.fn(), executeMcp: vi.fn(), refresh: vi.fn() }));
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
@@ -17,6 +17,11 @@ vi.mock("@/lib/convex-client", async () => {
 vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/integrations/server/mcp/build-agent-tools")>()),
   buildMcpAgentTools: mocks.mcp,
+}));
+
+vi.mock("@/features/integrations/server/oauth/refresh-connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/integrations/server/oauth/refresh-connections")>()),
+  refreshExpiredOAuthConnections: mocks.refresh,
 }));
 
 import { buildIntegrationsPromptSection } from "@/features/integrations/server/mcp/build-agent-tools";
@@ -33,6 +38,7 @@ const QUERIES: Record<string, unknown> = {
   "system:getProjectById": { ownerId: "user_1" },
   // An existing Next.js project, so the run has no scaffoldViteApp.
   "system:getProjectFiles": ["package.json", "next.config.ts"].map((name) => ({ _id: name, name, type: "file" })),
+  "chatWaits:kinds": { publish: false, githubChecks: false, bots: [] },
 };
 
 interface ChatBody {
@@ -221,6 +227,27 @@ describe("MCP admission across real Inngest replays", () => {
     expect(restored.finalType).toBe("function-resolved");
     expect((restored.inferenceBodies[0] as ChatBody).messages.some((message) =>
       message.role === "tool" && String(message.content).includes("so nothing was done"))).toBe(false);
+  });
+
+  it("refreshes a connection's token each time it expires during one run", async () => {
+    const connection = { _id: "uc1", authMode: "oauth", tokenExpiresAt: 0 };
+    mocks.query.mockImplementation(async (ref) =>
+      getFunctionName(ref) === "system:getProjectMcpConnections" ? [{ connection: { ...connection }, link: {} }] : QUERIES[getFunctionName(ref)] ?? []);
+    mocks.refresh.mockImplementation(async () => {
+      connection.tokenExpiresAt = Date.now() + 60 * 60_000;
+      return { refreshedConnectionIds: ["uc1"], warnings: [] };
+    });
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_existing"]));
+    let run = await drive(MODEL, [{ data: toolCall("mcp_existing") }], undefined, {}, { cancelWhen: pauseAfterCall });
+    expect(run.finalType).toBe("cancelled");
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+    for (const [expiresAt, refreshes] of [[1, 2], [2, 3]]) {
+      connection.tokenExpiresAt = expiresAt;
+      run = await drive(MODEL, [{ data: text("Done.") }], undefined, {}, { initialStepState: run.stepState });
+      expect(run.finalType).toBe("function-resolved");
+      expect(mocks.refresh).toHaveBeenCalledTimes(refreshes);
+    }
   });
 
   it("keeps an initial connection lookup outage nonfatal and freezes the empty admission", async () => {

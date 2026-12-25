@@ -1,0 +1,48 @@
+import { MAX_QUEUED_MESSAGES } from "@/features/conversations/message-queue";
+import { MAX_PUBLIC_PREVIEWS } from "@/features/share/preview-policy";
+import { MAX_LIVE_SANDBOXES } from "@/features/sandbox-preview/server/project-sandbox";
+
+See what you have left under **Settings**, **Usage**. The page shows your credits and when they reset. It also says so if your default model runs on your own key.
+
+## When credits run out
+
+A run that is under way stops and says that you ran out. What it wrote so far stays in your files. A new one does not start. The message says why:
+
+| Message | What to do |
+| --- | --- |
+| **Your credits are used up** | Wait for the reset, or use your own key. |
+| **This model needs about … credits to start** | You have some left, but too few for this model. Pick a cheaper one. |
+| **You've reached today's credit limit** | It resets at midnight UTC. |
+| **Platform AI is unavailable for this account** | Use your own key, or [contact us](/docs/report-a-problem). |
+
+If a run stopped for lack of credits, the card under its reply offers **Get credits**. Once you have enough again, after a top-up or a reset, the same button becomes **Continue** and the next run goes on from what is done. Nothing starts until you press it.
+
+Your projects stay open. You can edit, preview, export and share them without credits.
+
+## Limits that apply to everyone
+
+| What | Limit |
+| --- | --- |
+| Messages to the agent | 10 a minute |
+| New projects from a prompt | 5 a minute |
+| New projects in total, when you copy one | 20 an hour |
+| Cloud previews at the same time | {MAX_LIVE_SANDBOXES} |
+| One cloud preview | 1 hour, then restart it |
+| Shared apps running at the same time | {MAX_PUBLIC_PREVIEWS} per owner |
+| Waiting messages in a conversation | {MAX_QUEUED_MESSAGES} |
+
+If you are too fast, the message says how long to wait. Your own key does not change these limits.
+
+## Limits of a single run
+
+A run ends by itself when it has done very many steps or used a lot of a model. That protects your credits from an agent that goes in circles. The card under its reply says so, and what was written stays in your files. Press **Continue**, or split the task into smaller messages.
+
+## Set your own limit for a run
+
+In a project, press **Skills** and fill in **Credit limit for one run**. A run that reaches it stops, sums up what it did and offers **Continue**, which starts a new run with the same limit. All helpers of a swarm share one limit.
+
+The agent checks after each step, so a run can go a little over. Leave the field empty for no limit. Runs on your own key don't count, and bots have their own limit.
+
+## See what a run cost
+
+A finished run shows its cost under the reply. If nothing is shown, it ran on your own key or used no credits.

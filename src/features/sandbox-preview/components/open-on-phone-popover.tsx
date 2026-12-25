@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { CopyIcon, CheckIcon, SmartphoneIcon, ExternalLinkIcon } from "lucide-react";
+import { CopyIcon, CheckIcon, SmartphoneIcon, ExternalLinkIcon, QrCodeIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { PREVIEW_BAR_ICON } from "./preview-device-toggle";
 import { PreviewQrCode } from "./qr-code";
 
 interface OpenOnPhonePopoverProps {
@@ -62,7 +63,7 @@ export const OpenOnPhonePopover = ({
   };
 
   return (
-    <div className="hidden @md:inline-flex">
+    <div className="hidden @md/ide:inline-flex">
       <span
         className="flex"
         title={isRunning ? "Open on phone" : "Available once the preview is running"}
@@ -72,11 +73,11 @@ export const OpenOnPhonePopover = ({
             <Button
               size="icon"
               variant="ghost"
-              className="size-8 rounded-md hover:bg-muted"
+              className={PREVIEW_BAR_ICON}
               disabled={!isRunning}
               aria-label="Open on phone"
             >
-              <SmartphoneIcon className="size-4" />
+              <QrCodeIcon className="size-4" />
             </Button>
           </PopoverTrigger>
           {isRunning && previewUrl && (

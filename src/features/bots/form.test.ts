@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { changedFields, changedSchedule, emptyForm, scheduleFormOf, toFields } from "./form";
+import { changedFields, changedSchedule, emptyForm, scheduleFormOf, toFields, toSchedule } from "./form";
 
 const blank = emptyForm("bird", { modelId: "auto" });
 
@@ -16,6 +16,13 @@ test("only what changed is saved, so an old pick can't block a rename", () => {
     creditsPerDay: 30,
   });
   expect(changedFields(saved, { ...saved, model: { modelId: "other" } })).toEqual({ model: { modelId: "other" } });
+});
+
+test.each(["onlyIfChanged", "suggestOnly"] as const)("a schedule's %s is off until the owner switches it on", (name) => {
+  const before = scheduleFormOf(undefined);
+  expect(before[name]).toBe(false);
+  expect(toSchedule(before)).not.toHaveProperty(name);
+  expect(changedSchedule({ ...before, on: true }, { ...before, on: true, [name]: true })?.schedule).toMatchObject({ [name]: true });
 });
 
 test("a schedule sends a weekday only when weekly, and nothing when it stays as it was", () => {

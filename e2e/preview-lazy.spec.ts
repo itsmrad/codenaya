@@ -42,8 +42,8 @@ test.describe("preview boot", () => {
     const alert = page.getByRole("alert").filter({ hasText: "Cloud sandbox isn't available" });
     await expect(alert).toBeVisible({ timeout: 60_000 });
     await expect(alert).toContainText("E2B_API_KEY is not configured");
-    await expect(alert.getByRole("button", { name: "Retry" })).toBeVisible();
-    await expect(alert.getByRole("button", { name: "Use in-browser preview" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use in-browser preview" })).toBeVisible();
 
     // No silent fallback: the page stays put and the sandbox isn't retried. (Dev
     // Strict Mode mounts twice, so the first boot can be one aborted request plus one.)

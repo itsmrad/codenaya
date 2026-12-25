@@ -31,10 +31,12 @@ export const SHORTCUTS: Shortcut[] = [
   { label: "Send message", keys: [["enter"]], scope: "Chat" },
   { label: "New line", keys: [["shift", "enter"]], scope: "Chat" },
   { label: "Toggle Ask / Plan mode", description: "Build ↔ Ask / Plan; Swarm is not in this cycle.", keys: [["alt", "m"]], scope: "Chat" },
-  { label: "Stop the agent", keys: [["esc"]], scope: "Chat" },
+  { label: "Stop the agent (press twice)", keys: [["esc"]], scope: "Chat" },
+  { label: "Find in this chat", keys: [["mod", "f"]], scope: "Chat" },
   { label: "Start or stop dictation", keys: [["alt", "v"]], scope: "Chat" },
 
   { label: "Quick edit the selection", keys: [["mod", "k"]], scope: "Editor" },
+  { label: "Comment on the selected lines", keys: [["mod", "j"]], scope: "Editor" },
   { label: "Accept AI suggestion", keys: [["tab"]], scope: "Editor" },
   { label: "Close quick edit", keys: [["esc"]], scope: "Editor" },
   { label: "Toggle comment", keys: [["mod", "/"]], scope: "Editor" },
@@ -87,6 +89,12 @@ export const isCommandPaletteKey = (event: KeyboardEvent, isMac: boolean): boole
   if (event.shiftKey) return key === "p";
   return key === "k" && !isInCodeEditor(event.target);
 };
+
+/** Cmd/Ctrl+F that nothing else handled. On a Mac Ctrl+F moves the text cursor. */
+export const isFindKey = (event: KeyboardEvent, isMac: boolean): boolean =>
+  (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
+  !event.shiftKey && !event.altKey && !event.defaultPrevented &&
+  event.key.toLowerCase() === "f";
 
 /** Alt+M only in the composer textarea whose local handler received it. */
 export const isComposerPlanKey = (event: KeyboardEvent, composer: HTMLTextAreaElement): boolean =>

@@ -310,6 +310,13 @@ describe("platformCatalog reads", () => {
     });
   });
 
+  test("getForUsers says which models take a thinking effort", async () => {
+    const base = setup();
+    await save(base.withIdentity(ADMIN), [model("a"), model("grok", { provider: "openrouter", providerModelId: "x-ai/grok-4.7" })]);
+    const { models } = (await base.withIdentity({ subject: "user_x" }).query(api.platformCatalog.getForUsers, {}))!;
+    expect(models.map(({ id, effort }) => [id, effort])).toEqual([["a", undefined], ["grok", true]]);
+  });
+
   test("getForUsers requires a signed-in user", async () => {
     expect(await codeOf(setup().query(api.platformCatalog.getForUsers, {}))).toMatchObject({
       code: "UNAUTHENTICATED",

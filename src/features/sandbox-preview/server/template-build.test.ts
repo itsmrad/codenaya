@@ -28,7 +28,7 @@ import { CONNECTION_TAG } from "./provider/account";
 import { SandboxTemplateNotReadyError } from "./provider/types";
 import { killRevokedRuntimes } from "./runtime-fence";
 import { startTemplateBuild, type TemplateBuildJob } from "./template-build";
-import { STARTER_WARMUP_COMMANDS, TEMPLATE_RECIPE_VERSION } from "./template-recipe";
+import { BROWSER_INSTALL_COMMAND, STARTER_WARMUP_COMMANDS, TEMPLATE_RECIPE_VERSION } from "./template-recipe";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
 const internalKey = "test-internal-key";
@@ -273,7 +273,8 @@ afterEach(async () => {
     expect(authorization ?? "").not.toMatch(KEYS);
     if (host === "api.e2b.app") expect({ key, authorization }).toEqual({ key: expect.stringMatching(/^e2b_key_/), authorization: null });
     else expect(key).toBeNull();
-    expect(body).not.toMatch(/our|8192|e2b_/);
+    // Whole values: a template's random name can hold "our".
+    expect(body).not.toMatch(/our-private-template|ours\.example|\b8192\b|e2b_/);
   }
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -303,7 +304,10 @@ describe("building the template in the user's account", () => {
     // What E2B got is the recipe, and nothing else.
     const sent = (pattern: RegExp) => requests.filter(({ route }) => pattern.test(route)).map(({ body }) => JSON.parse(body));
     expect(sent(CREATE)).toEqual([{ name, cpuCount: 2, memoryMB: 2048 }]);
-    expect(sent(START)).toEqual([{ fromImage: "node:22", force: false, steps: [{ type: "RUN", args: [STARTER_WARMUP_COMMANDS.join(" && "), "user"], force: false }] }]);
+    expect(sent(START)).toEqual([{ fromImage: "node:22", force: false, steps: [
+      { type: "RUN", args: [BROWSER_INSTALL_COMMAND, "root"], force: false },
+      { type: "RUN", args: [STARTER_WARMUP_COMMANDS.join(" && "), "user"], force: false },
+    ] }]);
     const [test, ...more] = sent(TEST);
     expect(more).toEqual([]);
     expect(test).toMatchObject({ templateID: `${templateId}:${builds[0].id}`, timeout: 300, metadata: { [CONNECTION_TAG]: alices, purpose: "template-test" } });

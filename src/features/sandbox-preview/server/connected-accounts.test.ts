@@ -35,7 +35,7 @@ const e2b = vi.hoisted(() => {
     return row;
   };
   const Sandbox = Object.assign(
-    vi.fn(function (opts: Opts) { return { sandboxId: opts.sandboxId }; }),
+    vi.fn(function (opts: Opts) { return { sandboxId: opts.sandboxId, getInfo: async () => find("get", opts, opts.sandboxId!) }; }),
     {
       connect: vi.fn(async (id: string, opts: Opts) => {
         find("connect", opts, id);
@@ -72,7 +72,7 @@ vi.mock("@/lib/convex-client", () => ({
 }));
 vi.mock("@/features/auth/server/require-user-id", () => ({ requireUserId: mocks.auth }));
 
-import { DELETE, PATCH, POST } from "@/app/api/sandbox/[sandboxId]/route";
+import { DELETE, GET, PATCH, POST } from "@/app/api/sandbox/[sandboxId]/route";
 import { POST as boot } from "@/app/api/sandbox/route";
 import { sealProviderKey } from "@/features/ai-providers/server/sealed-key";
 import { clearDekCache, resetSecretSealer } from "@/features/integrations/server/crypto";
@@ -177,6 +177,7 @@ describe("finding a sandbox by its id", () => {
       const at = { params: Promise.resolve({ sandboxId }) };
       const to = (method: string, body?: string) => new Request("http://localhost/api/sandbox/x", { method, body });
       return [
+        GET(to("GET"), at),
         DELETE(to("DELETE"), at),
         POST(to("POST", '{"action":"recover-esbuild"}'), at),
         PATCH(to("PATCH", JSON.stringify({ files: [{ path: "a", content: "x" }] })), at),
@@ -184,10 +185,22 @@ describe("finding a sandbox by its id", () => {
     }));
     for (const answer of answers) {
       expect(answer.status).toBe(404);
-      expect(await answer.json()).toEqual({ error: "Sandbox not found" });
+      expect(await answer.json()).toEqual({ error: "Sandbox not found", code: "sandbox_gone" });
     }
     expect(e2b.calls).toEqual([]);
     expect(await handles()).toEqual([]);
+  });
+
+  it("tells an open tab whether a preview on the user's account still runs, by reads only", async () => {
+    mocks.auth.mockResolvedValue({ userId: ALICE, unauthorized: null });
+    const check = () => GET(new Request("http://localhost/api/sandbox/x"), { params: Promise.resolve({ sandboxId: `e2b~${alices}:same` }) });
+    expect(await (await check()).json()).toEqual({ status: "running", endsInMs: 60 * MINUTE });
+
+    e2b.accounts.get("key-a")!.delete("same");
+    expect((await check()).status).toBe(404);
+    e2b.failures.set("key-a", DEAD_KEY());
+    expect((await check()).status).toBe(502);
+    expect(new Set(e2b.calls)).toEqual(new Set(["get key-a same"]));
   });
 
   it("doesn't know the user's own connection by another spelling of its id, which Convex accepts", async () => {

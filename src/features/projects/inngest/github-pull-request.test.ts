@@ -353,6 +353,32 @@ describe("opening and updating a pull request", () => {
     expect(gh.opened[0].body).not.toContain("- One");
   });
 
+  it("has its checks followed only when the owner switched that on, and counts the fixes sent", async () => {
+    await addRun("Make it blue", { "index.html": "v2" });
+    await send();
+    expect(mocks.send).not.toHaveBeenCalled();
+
+    await t.run((ctx) => ctx.db.patch("projects", projectId, { fixFailedChecks: { tries: 2 } }));
+    await addRun("Fix the test", { "index.html": "v3" });
+    await send({ fix: { number: 1, tries: 1 } });
+    const { headSha } = (await sync()).pullRequest!;
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    expect(mocks.send).toHaveBeenCalledWith({
+      id: `checks-${projectId}-${headSha}`,
+      name: "github/checks.watch",
+      data: { projectId, userId: "owner", number: 1, headSha, tries: 1 },
+    });
+  });
+
+  it("does not open another pull request for a fix whose own was closed", async () => {
+    await addRun("Make it blue", { "index.html": "v2" });
+    await send();
+    gh.close(1);
+    await addRun("Fix the test", { "index.html": "v3" });
+    await expect(send({ fix: { number: 1, tries: 1 } })).rejects.toThrow(/no longer open, so the fix was not sent/);
+    expect(gh.opened).toHaveLength(1);
+  });
+
   it("refuses an ordinary push while the pull request is open", async () => {
     await addRun("One", { "index.html": "v2" });
     await send();
@@ -923,7 +949,7 @@ describe("POST /api/github/pull", () => {
   it("says so when the project is over the file limit", async () => {
     gh.commit("main", { "theirs.md": "x" });
     mocks.query.mockImplementation(async (ref, args) => {
-      if (getFunctionName(ref) === "files:getTransferFiles") {
+      if (getFunctionName(ref).startsWith("files:getTransferFiles")) {
         throw new ConvexError({ code: "LIMIT_EXCEEDED", message: "This project has too many files." });
       }
       return t.query(ref, args);
@@ -990,5 +1016,48 @@ describe("POST /api/github/push/draft", () => {
     expect(res.status).toBe(409);
     expect(error).toBe("Nothing to send: main already has these files.");
     expect(error).not.toContain("[for user]");
+  });
+});
+
+describe("after the second repository was removed", () => {
+  /** Two runs while octocat/api was in the folder "api", so the second's checkpoint holds it. Then its removal. */
+  async function runsAndRemoval() {
+    const folderId = await t.run((ctx) =>
+      ctx.db.insert("files", { projectId, name: "api", type: "folder", updatedAt: Date.now() }));
+    await t.run(async (ctx) => {
+      await ctx.db.insert("files", { projectId, parentId: folderId, name: "server.ts", type: "file", content: "private", updatedAt: Date.now() });
+      await ctx.db.patch("projects", projectId, {
+        folderRepo: { folderId, path: "api", ready: true, sync: { repo: "octocat/api", branch: "main", lastSyncedSha: "a0", lastSyncedAt: 1 } },
+      });
+    });
+    for (const prompt of ["Two", "Three"]) {
+      vi.advanceTimersByTime(1000);
+      const messageId = await t.run((ctx) =>
+        ctx.db.insert("messages", { conversationId, projectId, role: "assistant", content: `Did: ${prompt}`, status: "completed" }));
+      await t.mutation(api.system.createProjectCheckpoint, { internalKey, projectId, messageId, label: prompt });
+      await t.run(async (ctx) => {
+        await ctx.db.insert("files", { projectId, name: `${prompt}.md`, type: "file", content: prompt, updatedAt: Date.now() });
+      });
+    }
+    await t.withIdentity({ subject: "owner" }).mutation(api.folderRepo.remove, { projectId });
+    vi.advanceTimersByTime(1000);
+  }
+  const pathsSent = () => gh.git.createTree.mock.calls.flatMap(([{ tree }]) => tree.map(({ path }) => path));
+
+  it("a push sends none of its files, not even in an earlier commit", async () => {
+    await runsAndRemoval();
+    await push();
+    expect(pathsSent()).toEqual(expect.arrayContaining(["Two.md", "Three.md"]));
+    expect(pathsSent()).not.toContain("api/server.ts");
+  });
+
+  it("nor does one after a pull request that was open meanwhile is merged", async () => {
+    await addRun("One", { "index.html": "v2" });
+    await send();
+    await runsAndRemoval();
+    gh.merge(1);
+    await push();
+    expect(pathsSent()).toEqual(expect.arrayContaining(["Two.md", "Three.md"]));
+    expect(pathsSent()).not.toContain("api/server.ts");
   });
 });

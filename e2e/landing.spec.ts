@@ -162,30 +162,33 @@ test.describe("landing approval", () => {
 });
 
 test.describe("landing example run", () => {
-  const run = (page: Page) => page.locator(".run");
+  const count = (page: Page) => page.locator(".w-ring span");
 
-  test("plays once in view, ends finished, and replays from the keyboard", async ({ page }) => {
+  test("ticks its own habits in view until the visitor takes over", async ({ page }) => {
     await page.goto("/");
-    await expect(run(page)).not.toHaveAttribute("data-run");
     await page.getByRole("group", { name: "Example run" }).scrollIntoViewIfNeeded();
-    await page.mouse.wheel(0, 500);
-    await expect(run(page)).toHaveAttribute("data-run", "playing");
-    await expect(run(page)).not.toHaveAttribute("data-run", { timeout: 15_000 });
-    await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
+    await page.locator(".w-app").scrollIntoViewIfNeeded();
+    await expect(count(page)).not.toHaveText("0/3", { timeout: 10_000 });
 
-    const replay = page.getByRole("button", { name: "Replay" });
-    await replay.focus();
+    const stretch = page.getByRole("button", { name: "Stretch, done today" });
+    await stretch.focus();
+    const before = await stretch.getAttribute("aria-pressed");
     await page.keyboard.press("Enter");
-    await expect(run(page)).toHaveAttribute("data-run", "playing");
+    await expect(stretch).toHaveAttribute("aria-pressed", before === "true" ? "false" : "true");
+    const mine = await count(page).textContent();
+    // Two of its own beats.
+    await page.waitForTimeout(2_800);
+    await expect(count(page)).toHaveText(mine!);
   });
 
-  test("shows the finished run and no Replay under reduced motion", async ({ page }) => {
+  test("stays still under reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    await page.getByRole("group", { name: "Example run" }).scrollIntoViewIfNeeded();
+    await page.locator(".w-app").scrollIntoViewIfNeeded();
     await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
-    await expect(run(page)).not.toHaveAttribute("data-run");
-    await expect(page.getByRole("button", { name: "Replay" })).toBeHidden();
+    await page.waitForTimeout(2_800);
+    await expect(count(page)).toHaveText("0/3");
+    expect(await page.locator(".watch").evaluate((node) => node.getAnimations({ subtree: true }).length)).toBe(0);
   });
 
   test("keeps the built app working: a missed day does not end the streak", async ({ page }) => {
@@ -195,19 +198,24 @@ test.describe("landing example run", () => {
     await expect(stretch).toContainText("5 days");
     await stretch.getByRole("button", { name: "Stretch, done today" }).click();
     await expect(stretch).toContainText("6 days");
+    await expect(count(page)).toHaveText("1/3");
   });
 });
 
 test.describe("landing model and key", () => {
-  test("lights the keys that can run the chosen model, by keyboard, with nothing to type a key into", async ({ page }) => {
+  test("names the key that runs the chosen model, by keyboard, with nothing to type a key into", async ({ page }) => {
     await page.goto("/");
     const section = page.getByRole("region", { name: "Your model, your key" });
-    const runs = section.getByRole("listitem").filter({ has: page.getByText("Runs it").and(page.locator(":visible")) });
-    await expect(runs).toHaveText([/OpenRouter/, /Anthropic/]);
-    await section.getByRole("radio", { name: "Claude Opus 5.5" }).focus();
-    await page.keyboard.press("ArrowUp");
-    await expect(section.getByRole("radio", { name: "GPT-6 Luna" })).toBeChecked();
-    await expect(runs).toHaveText([/OpenRouter/, /OpenAI/]);
+    await expect(section.getByRole("button", { name: "Claude" })).toHaveAttribute("aria-pressed", "true");
+    await expect(section.getByText("Claude runs on your Anthropic key")).toBeVisible();
+    await expect(section.getByText("Your OpenRouter key works too.")).toBeVisible();
+    await section.getByRole("button", { name: "GPT" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(section.getByRole("button", { name: "GPT" })).toHaveAttribute("aria-pressed", "true");
+    await expect(section.getByText("GPT runs on your OpenAI key")).toBeVisible();
+    await section.getByRole("button", { name: "Llama" }).press("Enter");
+    await expect(section.getByText("Llama runs on your OpenRouter key")).toBeVisible();
+    await expect(section.getByText("key works too.")).toHaveCount(0);
     await expect(section.getByRole("textbox")).toHaveCount(0);
   });
 });
@@ -251,32 +259,56 @@ test.describe("the end of the landing page", () => {
 });
 
 test.describe("landing hero picture", () => {
-  const posters = (page: Page) => {
-    const files: string[] = [];
+  const drawings = (page: Page) => {
+    const files = new Set<string>();
     page.on("request", (request) => {
-      const file = request.url().match(/\/landing\/([\w-]+)\.webp$/);
-      if (file && !files.includes(file[1])) files.push(file[1]);
+      const file = request.url().match(/\/landing\/v2\/([\w-]+\.)(webp|webm|mp4)$/);
+      // The browser picks one of the loop's two formats.
+      if (file) files.add(file[1] + (file[2] === "webp" ? "webp" : "loop"));
     });
     return files;
   };
 
   for (const theme of ["light", "dark"] as const) {
-    test(`downloads only the ${theme} drawing for this screen`, async ({ page }) => {
-      const files = posters(page);
+    test(`downloads only the ${theme} drawing and its loop for this screen`, async ({ page }) => {
+      const files = drawings(page);
+      await page.clock.setFixedTime(new Date(2026, 0, 15, 12));
       await page.addInitScript((value) => localStorage.setItem("codenaya-landing-theme", value), theme);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/");
-      await page.waitForLoadState("networkidle");
+      await expect(page.locator(".land-scene video[data-live]")).toBeVisible();
       const hour = theme === "dark" ? "night" : "day";
-      expect(files.sort()).toEqual([`phone-${hour}`, `phone-${hour}-feet`]);
+      const heroFiles = [...files].filter((file) => file.startsWith("hero-")).sort();
+      expect(heroFiles).toEqual([`hero-phone-${hour}.loop`, `hero-phone-${hour}.webp`]);
     });
   }
 
+  test("can be paused", async ({ page }) => {
+    await page.goto("/");
+    const paused = () => page.locator(".land-scene video").evaluate((video: HTMLVideoElement) => video.paused);
+    await expect.poll(paused).toBe(false);
+    await page.getByRole("button", { name: "Pause the moving picture" }).click();
+    await expect.poll(paused).toBe(true);
+    await page.getByRole("button", { name: "Play the moving picture" }).click();
+    await expect.poll(paused).toBe(false);
+  });
+
   test("stays a still picture under reduced motion", async ({ page }) => {
+    const files = drawings(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await page.waitForLoadState("networkidle");
-    await expect(page.locator(".land-scene canvas")).toHaveCount(0);
+    await expect(page.locator(".land-scene video")).toHaveCount(0);
+    expect([...files].filter((file) => file.endsWith(".loop"))).toEqual([]);
+  });
+
+  test("stays a still picture for a visitor who saves data", async ({ page }) => {
+    const files = drawings(page);
+    await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator(".land-scene video")).toHaveCount(0);
+    expect([...files].filter((file) => file.endsWith(".loop"))).toEqual([]);
   });
 
   test("shows its words without JavaScript", async ({ browser }) => {
@@ -286,7 +318,7 @@ test.describe("landing hero picture", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Your words, up and running" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
     await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Replay" })).toBeHidden();
+    await expect(page.getByText("Claude runs on your Anthropic key")).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Your model, your key" })).toBeVisible();
     await page.locator("summary", { hasText: "What can it build?" }).click();
     await expect(page.getByText("Web apps in React")).toBeVisible();
@@ -295,5 +327,45 @@ test.describe("landing hero picture", () => {
     await page.getByText("Deny", { exact: true }).click();
     await expect(page.getByText("Denied. Nothing ran.")).toBeVisible();
     await context.close();
+  });
+});
+
+test.describe("time of day", () => {
+  // One moment, two places: 12:30 in Kolkata is 02:00 in New York.
+  for (const [timezoneId, theme, hour] of [["Asia/Kolkata", "light", "day"], ["America/New_York", "dark", "night"]] as const) {
+    test.describe(timezoneId, () => {
+      test.use({ timezoneId });
+
+      test(`shows the ${hour} to a first visitor, and remembers another choice`, async ({ page }) => {
+        const errors = collectConsoleErrors(page);
+        await page.clock.setFixedTime("2026-01-15T07:00:00Z");
+        await page.goto("/");
+
+        const land = page.locator(".land-scene");
+        await expect(page.locator(`div.${theme}:has(.land-scene)`)).toHaveCount(1);
+        await expect(land.locator(`picture[data-hour="${hour}"] img`)).toBeVisible();
+
+        const other = theme === "dark" ? "light" : "dark";
+        await page.getByRole("button", { name: `Switch to ${other} theme` }).first().click();
+        await expect(page.locator(`div.${other}:has(.land-scene)`)).toHaveCount(1);
+        await page.reload();
+        await expect(page.locator(`div.${other}:has(.land-scene)`)).toHaveCount(1);
+
+        // Back to what the clock shows, it follows the clock again.
+        await page.getByRole("button", { name: `Switch to ${theme} theme` }).first().click();
+        await expect(page.locator(`div.${theme}:has(.land-scene)`)).toHaveCount(1);
+        expect(await page.evaluate(() => localStorage.getItem("codenaya-landing-theme"))).toBeNull();
+        expect(errors).toEqual([]);
+      });
+    });
+  }
+
+  test("shows the day at noon to a visitor who set the app itself to dark", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+    await page.clock.setFixedTime(new Date(2026, 0, 15, 12));
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(page.locator('.land-scene picture[data-hour="day"] img')).toBeVisible();
+    await expect(page.locator('.land-scene picture[data-hour="night"] img')).toBeHidden();
   });
 });

@@ -1,10 +1,12 @@
 import { gzipSync } from "node:zlib";
 import { Header } from "tar";
+import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getUserOauthAccessToken: vi.fn(),
   mutation: vi.fn(),
+  startNextQueued: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -19,6 +21,7 @@ vi.mock("@/lib/convex-client", () => ({
     mutation: mocks.mutation,
   },
 }));
+vi.mock("@/features/conversations/server/start-queued", () => ({ startNextQueued: mocks.startNextQueued }));
 // Expose the job handler directly, with its config for `onFailure`; steps run inline.
 vi.mock("@/inngest/client", () => ({
   inngest: {
@@ -35,7 +38,7 @@ import { asOnFailureReceives } from "./sdk-error.test-utils";
 import { MAX_IMPORT_BYTES } from "../server/github-archive";
 import { userError } from "../server/user-error";
 
-type Entry = { path: string; body?: string; type?: "File" | "Directory"; size?: number };
+type Entry = { path: string; body?: string | Buffer; type?: "File" | "Directory"; size?: number };
 
 // A gzipped tarball shaped like GitHub's: everything under "<owner>-<repo>-<sha>/".
 // `size` overrides the header size, to claim a big file without writing one.
@@ -85,6 +88,8 @@ describe("importGithubRepo", () => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
     vi.stubGlobal("fetch", fetchMock);
     mocks.getUserOauthAccessToken.mockResolvedValue({ data: [] });
+    mocks.startNextQueued.mockResolvedValue(undefined);
+    vi.mocked(convex.query).mockImplementation(async () => ({ _id: "p1", ownerId: "user_1" }));
     // File writes return an id; `system.cleanup` (no name) reports it is done.
     mocks.mutation.mockImplementation(async (_fn, args) =>
       args.name ? `id:${args.name}` : { deleted: 0, done: true }
@@ -102,6 +107,26 @@ describe("importGithubRepo", () => {
     );
   });
 
+  it("starts what was sent during the import, once the project is marked imported (ADR 0020)", async () => {
+    mocks.startNextQueued.mockImplementation(async () => expect(completed()).toBeDefined());
+    await expect(runJob()).resolves.toEqual({ success: true, projectId: "p1" });
+    expect(mocks.startNextQueued).toHaveBeenCalledExactlyOnceWith({
+      internalKey: "test-key", projectId: "p1", step: expect.anything(),
+    });
+  });
+
+  it("stays imported when that message can't be started", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    mocks.startNextQueued.mockRejectedValue(new Error("convex unreachable"));
+    await expect(runJob()).resolves.toEqual({ success: true, projectId: "p1" });
+  });
+
+  it("starts nothing when the import fails", async () => {
+    fetchMock.mockResolvedValue(new Response("Not Found", { status: 404 }));
+    await expect(runJob()).rejects.toThrow();
+    expect(mocks.startNextQueued).not.toHaveBeenCalled();
+  });
+
   it("persists names-only inspection and never imports real dotenv files (#310)", async () => {
     fetchMock.mockResolvedValueOnce(new Response(tarball([
       { path: ".bolt/", type: "Directory" },
@@ -116,6 +141,44 @@ describe("importGithubRepo", () => {
     expect(created(".env.example")).toHaveLength(1);
     expect(mocks.mutation.mock.calls.find(([, args]) => args.status === "completed")?.[1]).toMatchObject({
       importInfo: { source: "other-builder", envVarNames: ["API_KEY", "VITE_SUPABASE_URL"] },
+    });
+  });
+
+  it("imports a chosen branch from an encoded tarball URL", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/branches/")) return new Response("", { status: 200 });
+      return new Response(
+        tarball([
+          { path: "", type: "Directory" },
+          { path: "README.md", body: "# hi" },
+        ]),
+      );
+    });
+
+    await expect(runJob({ branch: "feat/x" })).resolves.toMatchObject({ success: true });
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.github.com/repos/octocat/Hello-World/branches/feat%2Fx",
+      "https://api.github.com/repos/octocat/Hello-World/tarball/feat%2Fx",
+    ]);
+  });
+
+  it("fails with a clear message when the chosen branch is gone", async () => {
+    fetchMock.mockResolvedValue(new Response("Not Found", { status: 404 }));
+
+    await expect(runJob({ branch: "gone" })).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringContaining("That branch is gone from octocat/Hello-World."),
+    });
+    expect(created("README.md")).toEqual([]);
+  });
+
+  it("says to reconnect when GitHub refuses the saved sign-in", async () => {
+    fetchMock.mockResolvedValue(new Response("Bad credentials", { status: 401 }));
+
+    await expect(runJob()).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringContaining("Reconnect GitHub in your account settings"),
     });
   });
 
@@ -357,6 +420,22 @@ describe("importGithubRepo", () => {
     await expect(runJob()).rejects.toThrow("transient");
   });
 
+  it("stores a non-UTF-8 file as binary instead of replacing invalid bytes", async () => {
+    fetchMock.mockImplementation(async (input: string | Request) =>
+      input instanceof Request
+        ? Response.json({ storageId: "storage_1" })
+        : new Response(tarball([{ path: "notes.txt", body: Buffer.from([0x63, 0x61, 0x66, 0xe9]) }]))
+    );
+    mocks.mutation.mockImplementation(async (_fn, args) =>
+      args.name ? `id:${args.name}` : args.projectId ? { deleted: 0, done: true } : "https://upload.example/"
+    );
+
+    await runJob();
+
+    expect(created("notes.txt")[0][1]).toMatchObject({ storageId: "storage_1" });
+    expect(created("notes.txt")[0][1]).not.toHaveProperty("content");
+  });
+
   it("uploads a binary file to storage instead of writing it as text", async () => {
     // ky posts a Request object; the archive download passes a URL string.
     fetchMock.mockImplementation(async (input: string | Request) =>
@@ -372,6 +451,16 @@ describe("importGithubRepo", () => {
 
     expect(created("logo.png")[0][1]).toMatchObject({ storageId: "storage_1" });
     expect(created("logo.png")[0][1]).not.toHaveProperty("content");
+  });
+
+  it("stops after the download when the project is gone, without writing files", async () => {
+    vi.mocked(convex.query).mockImplementation(async (fn, _args?) =>
+      getFunctionName(fn).endsWith("getProjectById") ? null : { _id: "p1", ownerId: "user_1" }
+    );
+
+    await expect(runJob()).resolves.toEqual({ success: false, projectId: "p1" });
+    expect(created("README.md")).toEqual([]);
+    expect(mocks.mutation.mock.calls.some(([, args]) => args.files || args.name)).toBe(false);
   });
 
   it("clears the previous import in batches before writing", async () => {
@@ -488,6 +577,7 @@ describe("importGithubRepo", () => {
 
     await expect(runJob()).resolves.toMatchObject({ success: false, projectId: "p1" });
     expect(completed()).toBeDefined();
+    expect(mocks.startNextQueued).not.toHaveBeenCalled();
   });
 
   it("reads nothing after the completed write, so a failed read cannot fail a finished import", async () => {

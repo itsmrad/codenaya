@@ -5,6 +5,7 @@ import { MutationCtx, QueryCtx, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
 import { getOwnedProject } from "./projects";
+import { connectionName, getProvider } from "../src/features/integrations/catalog";
 
 /**
  * User-facing integration functions, called from React through the
@@ -23,7 +24,7 @@ import { getOwnedProject } from "./projects";
  */
 
 /** Most connections read for one user, and links for one project (#212). */
-const MAX_USER_CONNECTIONS = 100;
+export const MAX_USER_CONNECTIONS = 100;
 export const MAX_PROJECT_CONNECTIONS = 100;
 
 /** Pending approvals listed at once; a run waits on one at a time. */
@@ -390,6 +391,14 @@ export const deleteUserConnection = mutation({
 // Approvals (human-in-the-loop gate for destructive tools)
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** The account an approval's call goes to, or just the service once the connection is gone. */
+async function approvalProviderName(ctx: QueryCtx, { projectConnectionId, ownerId, providerId }: Doc<"mcpApprovals">) {
+  const link = await ctx.db.get("projectConnections", projectConnectionId);
+  const connection = link && (await ctx.db.get("userConnections", link.userConnectionId));
+  const provider = getProvider(providerId);
+  return connection?.userId === ownerId ? connectionName(provider, connection.label) : (provider?.displayName ?? providerId);
+}
+
 /** Pending approval requests for a project, oldest first. */
 export const listPendingApprovals = query({
   args: { projectId: v.id("projects") },
@@ -407,7 +416,12 @@ export const listPendingApprovals = query({
       )
       .take(MAX_PENDING_APPROVALS);
 
-    return pending.sort((a, b) => a.createdAt - b.createdAt);
+    // Named here, so that no page loads the whole catalog to show a name.
+    return await Promise.all(
+      pending
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map(async (row) => ({ ...row, providerName: await approvalProviderName(ctx, row) })),
+    );
   },
 });
 
@@ -437,6 +451,7 @@ export const listOwnPendingApprovals = query({
           projectId: row.projectId,
           projectName: project.name,
           providerId: row.providerId,
+          providerName: await approvalProviderName(ctx, row),
           toolName: row.toolName,
           argsPreview: row.argsPreview,
           expiresAt: row.expiresAt,
@@ -449,7 +464,8 @@ export const listOwnPendingApprovals = query({
 
 /**
  * Approve or deny a pending tool call. Returns "expired" when the deadline had
- * passed, instead of throwing: a throw would roll back the expiry write (#212).
+ * passed or the run has ended, instead of throwing: a throw would roll back the
+ * expiry write (#212).
  */
 export const resolveApproval = mutation({
   args: {
@@ -467,6 +483,7 @@ export const resolveApproval = mutation({
     if (approval.ownerId !== identity.subject) {
       throw appError("FORBIDDEN", "Unauthorized to resolve this approval");
     }
+    if (approval.status === "expired") return "expired";
     if (approval.status !== "pending") {
       throw appError(
         "CONFLICT",
@@ -474,7 +491,10 @@ export const resolveApproval = mutation({
         { status: approval.status },
       );
     }
-    if (approval.expiresAt <= Date.now()) {
+    const runEnded =
+      approval.messageId !== undefined &&
+      (await ctx.db.get("messages", approval.messageId))?.status !== "processing";
+    if (runEnded || approval.expiresAt <= Date.now()) {
       // Record the expiry so the row reflects reality, then refuse. Approving
       // after the agent stopped waiting would leave the user believing an action
       // ran when it did not.

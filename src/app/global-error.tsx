@@ -11,7 +11,7 @@ import { CodenayaLogo } from "@/components/codenaya-logo";
 const STYLES = `
   :root { --bg: #fbfcfd; --fg: #0e1526; --muted: #55617a; --border: rgba(14,21,38,.16); --primary: #0e1526; --primary-fg: #fbfcfd; --ring: #3e8ede; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #0b1326; --fg: #dce8ff; --muted: #93a4c7; --border: rgba(220,232,255,.16); --primary: #ffd23f; --primary-fg: #0e1526; --ring: #6fb1f2; }
+    :root { --bg: #0a0a0a; --fg: #ededed; --muted: #a1a1a1; --border: rgba(255,255,255,.16); --primary: #ededed; --primary-fg: #0a0a0a; --ring: #52a8ff; }
   }
   body { margin: 0; background: var(--bg); color: var(--fg); font-family: ui-sans-serif, system-ui, sans-serif; }
   main { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 0 1rem; text-align: center; }

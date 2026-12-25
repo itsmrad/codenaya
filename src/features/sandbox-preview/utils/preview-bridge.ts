@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { MAX_ERROR_TEXT, overlayError, type AppError } from "./app-error";
+import { activityBatch, installPreviewInspector, type ActivityBatch } from "./preview-inspector";
 
 export const PREVIEW_MESSAGE_SOURCE = "codenaya-preview";
 /** Bump when the message shape changes; select-to-edit (#227) extends this protocol. */
@@ -22,6 +23,7 @@ export function installPreviewBridge(
   source: string,
   version: number,
   maxText: number,
+  installInspector?: typeof installPreviewInspector,
 ): void {
   if (win.parent === win) return;
   // A new document: errors the last one reported are gone. Vite reloads the
@@ -38,6 +40,7 @@ export function installPreviewBridge(
   } catch {
     // Without a known embedding origin, Select mode stays unavailable.
   }
+  let inspect: ((on: boolean) => void) | null = null;
   let selecting = false;
   let outline: HTMLDivElement | null = null;
   const stopSelecting = () => {
@@ -45,12 +48,109 @@ export function installPreviewBridge(
     outline?.remove();
     outline = null;
   };
+  // "Clear saved data": only this page can reach its own origin's storage.
+  // Cookies its server marked HttpOnly and the browser's HTTP cache are out of reach.
+  // The in-browser preview is served by its host's worker on this origin, so leave
+  // that worker and Cache Storage alone.
+  const clearData = () => {
+    const hostPreview = String(win.location?.hostname || "").endsWith("webcontainer-api.io");
+    let failed = false;
+    const attempt = (step: () => unknown) =>
+      new Promise((resolve) => resolve(step())).catch(() => {
+        failed = true;
+      });
+    return Promise.all([
+      attempt(() => win.localStorage.clear()),
+      attempt(() => win.sessionStorage.clear()),
+      attempt(() => {
+        win.document.cookie.split(";").forEach((cookie) => {
+          const expired = cookie.split("=")[0].trim() + "=; Max-Age=0; Path=/";
+          win.document.cookie = expired;
+          // An embedded app's cookies are usually cross-site, partitioned or not.
+          win.document.cookie = expired + "; Secure; SameSite=None";
+          win.document.cookie = expired + "; Secure; SameSite=None; Partitioned";
+        });
+        // A refused write is silent, so look again. HttpOnly cookies never show here.
+        if (win.document.cookie) failed = true;
+      }),
+      attempt(() =>
+        hostPreview
+          ? undefined
+          : win.caches?.keys().then((keys) => Promise.all(keys.map((key) => win.caches.delete(key)))),
+      ),
+      attempt(() =>
+        hostPreview
+          ? undefined
+          : win.navigator.serviceWorker?.getRegistrations().then((all) => Promise.all(all.map((one) => one.unregister()))),
+      ),
+      attempt(() =>
+        win.indexedDB?.databases().then((databases) =>
+          Promise.all(databases.map((database) => new Promise((resolve, reject) => {
+            const request = win.indexedDB.deleteDatabase(database.name as string);
+            request.onsuccess = resolve;
+            request.onerror = reject;
+            // Still open here: it is deleted as this page unloads for the reload.
+            request.onblocked = resolve;
+          }))),
+        ),
+      ),
+    ]).then(() => failed);
+  };
+  const describe = (target: Element) => {
+    const rect = target.getBoundingClientRect();
+    const path: string[] = [];
+    let node: Element | null = target;
+    while (node && path.join(" > ").length < 512) {
+      const index = node.parentElement ? Array.from(node.parentElement.children).indexOf(node) + 1 : 1;
+      path.unshift(node.tagName.toLowerCase() + ":nth-child(" + index + ")");
+      node = node.parentElement;
+    }
+    return {
+      tag: target.tagName.toLowerCase().slice(0, 64),
+      id: target.id.slice(0, 128),
+      classes: Array.from(target.classList).slice(0, 20).map((name) => name.slice(0, 64)),
+      text: (target.textContent || "").trim().slice(0, 200),
+      outerHTML: target.outerHTML.slice(0, 2048),
+      domPath: path.join(" > ").slice(0, 512),
+      siblingText: (target.parentElement?.textContent || "").trim().slice(0, 300),
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    };
+  };
+  // The element a circled area is about: what lies inside it, or what holds all of that;
+  // with nothing whole inside, what is at its middle. Looked up at 8 by 8 points, so only what shows counts.
+  const elementIn = (area: { x: number; y: number; width: number; height: number }) => {
+    const at = (x: number, y: number) => win.document.elementFromPoint(area.x + area.width * x, area.y + area.height * y);
+    const isInside = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= area.x && rect.top >= area.y && rect.right <= area.x + area.width && rect.bottom <= area.y + area.height;
+    };
+    let found: Element | null = null;
+    for (let i = 0; i < 64; i++) {
+      let element = at(((i % 8) + 0.5) / 8, (Math.floor(i / 8) + 0.5) / 8);
+      if (!element || !isInside(element)) continue;
+      while (element.parentElement && isInside(element.parentElement)) element = element.parentElement;
+      if (!found) found = element;
+      while (found && !found.contains(element)) found = found.parentElement;
+    }
+    return found || at(0.5, 0.5);
+  };
   win.addEventListener("message", (event) => {
     try {
       if (!parentOrigin || event.origin !== parentOrigin || event.source !== win.parent ||
         event.data?.source !== source || event.data?.version !== version) return;
       if (event.data.kind === "select:on") selecting = true;
       if (event.data.kind === "select:off") stopSelecting();
+      if (event.data.kind === "area:pick") {
+        const element = elementIn(event.data.area);
+        event.ports[0].postMessage(element && describe(element));
+      }
+      if (event.data.kind === "inspect:on") inspect?.(true);
+      if (event.data.kind === "inspect:off") inspect?.(false);
+      if (event.data.kind === "data:clear") {
+        void clearData().then((failed) =>
+          win.parent.postMessage({ source, version, kind: "data:cleared", failed }, parentOrigin),
+        );
+      }
     } catch {
       // Page objects must never break the app.
     }
@@ -76,24 +176,7 @@ export function installPreviewBridge(
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      const rect = target.getBoundingClientRect();
-      const path: string[] = [];
-      let node: Element | null = target;
-      while (node && path.join(" > ").length < 512) {
-        const index = node.parentElement ? Array.from(node.parentElement.children).indexOf(node) + 1 : 1;
-        path.unshift(node.tagName.toLowerCase() + ":nth-child(" + index + ")");
-        node = node.parentElement;
-      }
-      const element = {
-        tag: target.tagName.toLowerCase().slice(0, 64),
-        id: target.id.slice(0, 128),
-        classes: Array.from(target.classList).slice(0, 20).map((name) => name.slice(0, 64)),
-        text: (target.textContent || "").trim().slice(0, 200),
-        outerHTML: target.outerHTML.slice(0, 2048),
-        domPath: path.join(" > ").slice(0, 512),
-        siblingText: (target.parentElement?.textContent || "").trim().slice(0, 300),
-        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-      };
+      const element = describe(target);
       stopSelecting();
       win.parent.postMessage({ source, version, kind: "select:picked", element }, parentOrigin);
     } catch {
@@ -248,13 +331,24 @@ export function installPreviewBridge(
     }
     return consoleError.apply(this, args);
   };
+
+  try {
+    // What the app logs and requests can be private: without a verified parent nothing is noted.
+    if (parentOrigin && installInspector) {
+      inspect = installInspector(win, ({ messages, requests }) =>
+        win.parent.postMessage({ source, version, kind: "inspect", messages, requests }, parentOrigin),
+      );
+    }
+  } catch {
+    // The app runs on without it.
+  }
 }
 
 /**
  * The bridge as a script tag. It is injected when served (E2B proxy) or
  * mounted (WebContainer), never written to the user's files, so exports stay clean.
  */
-export const PREVIEW_BRIDGE_SCRIPT = `<script data-codenaya-preview>(${String(installPreviewBridge)})(window, ${JSON.stringify(PREVIEW_MESSAGE_SOURCE)}, ${PREVIEW_PROTOCOL_VERSION}, ${MAX_ERROR_TEXT});</script>`;
+export const PREVIEW_BRIDGE_SCRIPT = `<script data-codenaya-preview>(${String(installPreviewBridge)})(window, ${JSON.stringify(PREVIEW_MESSAGE_SOURCE)}, ${PREVIEW_PROTOCOL_VERSION}, ${MAX_ERROR_TEXT}, ${String(installPreviewInspector)});</script>`;
 
 /**
  * Puts `bridge` first in <head>, so it is listening before the app's scripts
@@ -270,7 +364,7 @@ export function insertBridge(html: string, bridge: string): string {
 
 export const injectPreviewBridge = (html: string) => insertBridge(html, PREVIEW_BRIDGE_SCRIPT);
 
-const pickedElement = z.object({
+export const pickedElement = z.object({
   tag: z.string().max(64),
   id: z.string().max(128).optional(),
   classes: z.array(z.string().max(64)).max(20).optional(),
@@ -294,6 +388,8 @@ const previewMessage = z.discriminatedUnion("kind", [
   z.object({ ...envelope, kind: z.literal("page"), message: z.string() }),
   z.object({ ...envelope, kind: z.literal("select:picked"), element: pickedElement }),
   z.object({ ...envelope, kind: z.literal("select:off") }),
+  z.object({ ...envelope, kind: z.literal("data:cleared"), failed: z.boolean() }),
+  z.object({ ...envelope, kind: z.literal("inspect"), ...activityBatch }),
 ]);
 
 /**
@@ -319,7 +415,14 @@ export const readPreviewMessage = (
   event: Pick<MessageEvent, "data" | "origin" | "source">,
   frame: Window | null | undefined,
   previewUrl: string | null | undefined,
-): AppError | { kind: "page" } | { kind: "select:off" } | { kind: "select:picked"; element: PickedElement } | null => {
+):
+  | AppError
+  | { kind: "page" }
+  | { kind: "select:off" }
+  | { kind: "select:picked"; element: PickedElement }
+  | { kind: "data:cleared"; failed: boolean }
+  | ({ kind: "inspect" } & ActivityBatch)
+  | null => {
   const origin = previewTargetOrigin(previewUrl);
   if (!frame || !origin || event.source !== frame || event.origin !== origin) return null;
   const parsed = previewMessage.safeParse(event.data);
@@ -327,6 +430,10 @@ export const readPreviewMessage = (
   if (parsed.data.kind === "select:picked") return { kind: "select:picked", element: parsed.data.element };
   if (parsed.data.kind === "select:off") return { kind: "select:off" };
   if (parsed.data.kind === "page") return { kind: "page" };
+  if (parsed.data.kind === "data:cleared") return { kind: "data:cleared", failed: parsed.data.failed };
+  if (parsed.data.kind === "inspect") {
+    return { kind: "inspect", messages: parsed.data.messages, requests: parsed.data.requests };
+  }
   if (parsed.data.kind === "build") return overlayError(parsed.data.message, parsed.data.file);
   return {
     kind: "runtime",
@@ -335,16 +442,21 @@ export const readPreviewMessage = (
   };
 };
 
-/** Select messages never enter the error setter, including when a banner is already shown. */
+/**
+ * Select messages never enter the error setter, including when a banner is already shown.
+ * What the app logs and requests goes to `useAppActivity` instead.
+ */
 export const routePreviewMessage = (
   reported: ReturnType<typeof readPreviewMessage>,
   onError: (error: AppError | null) => void,
   onPick: (element: PickedElement) => void,
   onSelectOff: () => void,
+  onDataCleared: (failed: boolean) => void,
 ) => {
-  if (!reported) return;
+  if (!reported || reported.kind === "inspect") return;
   if (reported.kind === "select:picked") onPick(reported.element);
   else if (reported.kind === "select:off") onSelectOff();
+  else if (reported.kind === "data:cleared") onDataCleared(reported.failed);
   else if (reported.kind === "page") onError(null);
   else onError(reported);
 };

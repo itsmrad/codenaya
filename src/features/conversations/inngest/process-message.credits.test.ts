@@ -21,6 +21,7 @@ vi.mock("@/lib/convex-client", async () => {
 });
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
+import { refusedRunReply } from "../failed-run-reply";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { drive, text, toolCall } from "./process-message.driver";
 
@@ -169,7 +170,8 @@ describe("processMessage credit limit", () => {
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
     expect(reply.content).toContain("ran out of credits");
     expect(reply.outcome).not.toBe("error");
-    expect(reply).not.toHaveProperty("stoppedByLimit"); // only a bot's run is told
+    expect(reply).toHaveProperty("ending", "credits");
+    expect(reply).toHaveProperty("stoppedByLimit", true); // holds what waits in the queue
     expect(claims()).toHaveLength(1); // one durable snapshot, however many replays
   });
 
@@ -212,6 +214,71 @@ describe("processMessage credit limit", () => {
   });
 });
 
+describe("the project's limit for one run", () => {
+  const inference = { ...toolCall("listFiles"), usage: { prompt_tokens: 1_000, completion_tokens: 1_000 } }; // $0.02 = 3 credits
+  const reply = () => mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
+  const given = (runCreditLimit: number, ledger: () => number) => mocks.query.mockImplementation(async (ref) => {
+    const name = getFunctionName(ref);
+    if (name === "system:getProjectById") return { ownerId: "user_1", runCreditLimit };
+    if (name === "system:getConversationById") return { title: "Existing chat" };
+    if (name === "credits:runCreditsForServer") return ledger();
+    return QUERIES[name]?.();
+  });
+
+  it("ends the run with a summary and says so, where credits aren't enforced too", async () => {
+    given(6, () => 3 * usageRecords().length);
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
+      { data: inference }, { data: inference }, { data: text("Half of it.") },
+    ]);
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(outcome.inferenceBodies).toHaveLength(3);
+    expect(JSON.stringify(outcome.inferenceBodies.at(-1))).toContain("limit for one run (credits: 6)");
+    expect(reply()).toMatchObject({ ending: "run_limit", stoppedByLimit: true });
+    expect(reply().content).toContain("Half of it.\n\nThis run stopped because it reached this project's limit for one run (credits: 6).");
+    expect(reply().content).not.toContain("ran out of credits");
+    expect(reply()).not.toHaveProperty("outcome");
+  });
+
+  it("counts what the helpers used, from the run's ledger", async () => {
+    given(50, () => 60);
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: inference }, { data: text("Half of it.") }]);
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    expect(reply()).toHaveProperty("ending", "run_limit");
+  });
+
+  it("holds while the ledger can't be read", async () => {
+    given(3, () => { throw new Error("Convex down"); });
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: inference }, { data: text("Half of it.") }]);
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    expect(reply()).toHaveProperty("ending", "run_limit");
+  });
+
+  it("leaves a run below it alone", async () => {
+    given(50, () => 3);
+    await drive({ modelId: "x-ai/grok-4.7" }, [{ data: inference }, { data: text("All of it.") }]);
+    expect(reply()).toMatchObject({ content: "All of it." });
+    expect(reply()).not.toHaveProperty("ending");
+  });
+});
+
+describe("the project's thinking effort", () => {
+  it.each(["platform", "enforced"])("goes with every coding call (%s)", async (kind) => {
+    if (kind === "enforced") vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+    mocks.mutation.mockImplementation(async (ref) => getFunctionName(ref) === "credits:claimExecution"
+      ? { allowed: true, limit: 50, runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } } : null);
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"
+      ? { ownerId: "user_1", thinkingEffort: "deep" } : getFunctionName(ref) === "system:getConversationById"
+        ? { title: "Existing chat" } : QUERIES[getFunctionName(ref)]?.());
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: toolCall("listFiles") }, { data: text("Done.") }]);
+    expect(outcome.inferenceBodies.map((body) => (body as { reasoning?: unknown }).reasoning)).toEqual([{ effort: "xhigh" }, { effort: "xhigh" }]);
+  });
+
+  it("sends nothing without one", async () => {
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: text("Done.") }]);
+    expect(outcome.inferenceBodies.at(-1)).not.toHaveProperty("reasoning");
+  });
+});
+
 describe("execution admission", () => {
   it("refuses the project owner's hold at run start, before inference, with enforcement off", async () => {
     mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"
@@ -222,7 +289,7 @@ describe("execution admission", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
-    expect(reply).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+    expect(reply).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error", ending: "account" });
   });
 
   it("refuses a newly queued zero-balance run before title, summary, or model inference", async () => {
@@ -234,6 +301,8 @@ describe("execution admission", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
     expect(mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "credits:claimExecution")).toHaveLength(1);
+    expect(mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1])
+      .toMatchObject({ content: refusedRunReply("You have 0 credits left."), outcome: "error" });
   });
 
   it("lets an admitted parent finish past zero and replay its final success", async () => {

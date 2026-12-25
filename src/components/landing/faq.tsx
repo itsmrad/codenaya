@@ -30,8 +30,9 @@ const QUESTIONS = [
     q: "Can I teach it how I work?",
     a: (
       <>
-        Yes, with skills. A skill is a <code>SKILL.md</code> with your instructions. Write one or import it from GitHub,
-        then type <code>/</code> and its name in a message to use it.
+        Yes, with skills. A skill is a <code>SKILL.md</code> with your instructions. Write one or import it from GitHub.
+        Turn a library skill on in a project from <strong>Skills</strong> in the project bar, then type <code>/</code> and
+        its name in a message to use it.
       </>
     ),
   },

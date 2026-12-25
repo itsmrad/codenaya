@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const e2b = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), connect: vi.fn() }));
-const mocks = vi.hoisted(() => ({ query: vi.fn(), resolveEnv: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), upload: vi.fn(), resolveEnv: vi.fn() }));
 /** Set by a test to answer the fan-out list itself; the real listAll otherwise. */
 const fanout = vi.hoisted(() => ({ listAll: undefined as undefined | ((...args: unknown[]) => Promise<unknown>) }));
 
@@ -13,7 +13,8 @@ vi.mock("@/features/sandbox-preview/server/provider/fanout", async (importOrigin
   const actual = await importOriginal<typeof import("@/features/sandbox-preview/server/provider/fanout")>();
   return { ...actual, listAll: ((...args: Parameters<typeof actual.listAll>) => (fanout.listAll ?? actual.listAll)(...args)) as typeof actual.listAll };
 });
-vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query } }));
+vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
+vi.mock("@/lib/upload-blob", () => ({ uploadBlob: mocks.upload }));
 vi.mock("@/features/integrations/server/env/resolve-env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/integrations/server/env/resolve-env")>()),
   resolveProjectEnv: mocks.resolveEnv,
@@ -23,6 +24,7 @@ import { CommandExitError, type CommandResult, type Sandbox as E2bSandbox, Sandb
 import { getFunctionName } from "convex/server";
 
 import { BOOT_INSTALL_ENVS, DEV_COMMAND_ENV, DEV_START_COMMAND, READ_DEV_PGID_COMMAND, PROXY_TARGET_ENV, killProjectNodesCommand, killTreeCommand } from "@/features/sandbox-preview/server/dev-server";
+import { buildCommand } from "@/features/sandbox-preview/utils/build-command";
 import { createE2bProvider, fromE2bSandbox } from "@/features/sandbox-preview/server/provider/e2b";
 import { createProviderCooldown, createWithFailover } from "@/features/sandbox-preview/server/provider/failover";
 import type { SandboxPool } from "@/features/sandbox-preview/server/provider/registry";
@@ -31,6 +33,7 @@ import {
 } from "@/features/sandbox-preview/server/provider/types";
 
 import { VITE_REACT_STARTER } from "../vite-starter";
+import { buildCheckScope } from "@/features/conversations/build-check-scope";
 import { REDACTION_UNAVAILABLE_NOTICE } from "@/features/integrations/server/env/stream-redactor";
 
 import {
@@ -40,7 +43,7 @@ import {
   STATIC_CHECKS_PASSED,
 } from "../../agent-steps";
 import { START_BUILD_ERROR, START_TYPE_ERROR } from "./start-build-output.fixture";
-import { buildCommand, checkProjectBuild, createCheckBuildTool, trimBuildOutput, warmSlow } from "./check-build";
+import { checkProjectBuild, createCheckBuildTool, trimBuildOutput, warmSlow } from "./check-build";
 import { brokenImagesWarning } from "./remote-images";
 import {
   NEXT16_MODULE_NOT_FOUND,
@@ -52,7 +55,8 @@ import {
   NEXT_TYPE_ERROR,
 } from "./next-build-output.fixture";
 
-const starter = () => VITE_REACT_STARTER.map((file) => ({ ...file }));
+// Without its lint config, so the tests of the build see only the build's commands; lint has its own below.
+const starter = () => VITE_REACT_STARTER.filter((file) => file.path !== "eslint.config.js").map((file) => ({ ...file }));
 const check = (files = starter(), apiKey: string | null = "e2b_key") =>
   checkProjectBuild({
     files,
@@ -70,12 +74,16 @@ type Answer = { exitCode: number; stdout?: string; stderr?: string } | Error;
 
 type Proc = { cmd: string; args: string[]; pid?: number; envs?: Record<string, string>; cwd?: string };
 
+const isOpening = (command: string) => command.includes("openApp({");
+/** The answer of the script that opens the app; by default an app that answers, in an image with no browser. */
+const opening = (probe: object = { status: 200 }) => ({ exitCode: 0, stdout: `${JSON.stringify(probe)}\n` });
+
 /** A sandbox whose commands get `respond`'s answer: a result, or an error to throw. */
 const sandboxWith = (respond: (command: string) => Answer | undefined, processes: Proc[] = []) => ({
     files: { makeDir: vi.fn(async () => true), write: vi.fn(async () => ({})) },
     commands: {
       run: vi.fn<(command: string, opts?: object) => Promise<CommandResult>>(async (command) => {
-        const answer = respond(command) ?? { exitCode: 0 };
+        const answer = respond(command) ?? (isOpening(command) ? opening() : { exitCode: 0 });
         if (answer instanceof Error) throw answer;
         const result = { stdout: "", stderr: "", ...answer };
         if (result.exitCode !== 0) throw new CommandExitError(result);
@@ -289,7 +297,7 @@ describe("checkProjectBuild", () => {
     expect(result).toContain("no such export");
     expect(result).toContain("replace v3 @tailwind");
     expect(result).toMatch(/^Build verified/);
-    expect(sandbox.commands.run).toHaveBeenCalledTimes(2);
+    expect(sandbox.commands.run).toHaveBeenCalledTimes(3);
   });
 
   it.each(["next", "oversized", "malformed", "many-files"])("retains unconditional import/package gates for %s snapshots", async (kind) => {
@@ -345,7 +353,7 @@ describe("checkProjectBuild", () => {
       { path: "src/App.tsx", content: `export default function App() { return <img src="${DEAD}" alt="Sushi" />; }` },
     ];
     const checkWithProbe = (stdout: string) => {
-      const sandbox = sandboxWith((command) => (command.startsWith("node -e") ? { exitCode: 0, stdout } : undefined));
+      const sandbox = sandboxWith((command) => (command.startsWith("node -e") && !isOpening(command) ? { exitCode: 0, stdout } : undefined));
       const files = withImage();
       const result = checkProjectBuild({
         files,
@@ -462,6 +470,7 @@ describe("checkProjectBuild", () => {
     expect(commands).toEqual([
       "npm install --prefer-offline --no-audit --no-fund --loglevel=error || npm install --no-audit --no-fund --loglevel=error",
       "NEXT_TELEMETRY_DISABLED=1 npx next build",
+      expect.stringContaining("next start"),
     ]);
   });
 
@@ -521,6 +530,7 @@ describe("checkProjectBuild", () => {
     expect(commands).toEqual([
       "npm install --prefer-offline --no-audit --no-fund --loglevel=error || npm install --no-audit --no-fund --loglevel=error",
       "npx tsc --noEmit -p tsconfig.app.json && npx vite build",
+      expect.stringContaining("vite preview"),
     ]);
     expect(sandbox.kill).toHaveBeenCalledTimes(1);
   });
@@ -587,6 +597,98 @@ describe("checkProjectBuild", () => {
 });
 
 const SECRET = "sk_live_SYNTHETIC_0123456789";
+
+describe("opening the built app", () => {
+  const CRASH = { status: 200, page: { exceptions: [{ text: "TypeError: items.map is not a function", url: "" }], failedAssets: [], visible: false } };
+  const checkOpening = async (answer: Answer, options: Partial<Parameters<typeof checkProjectBuild>[0]> = {}, files = starter()) => {
+    const sandbox = sandboxWith((command) => (isOpening(command) ? answer : undefined));
+    const result = await checkProjectBuild({
+      files, paths: new Set(files.map((file) => file.path)), sandbox: fromE2bSandbox(sandbox as unknown as E2bSandbox), ...options,
+    });
+    return { result, commands: sandbox.commands.run.mock.calls.map(([command]) => command) };
+  };
+  const works = { status: 200, page: { exceptions: [], failedAssets: [], visible: true } };
+
+  it("says what was checked and what was not, as far as the app was seen", async () => {
+    const lines = async (...args: Parameters<typeof checkOpening>) => (await checkOpening(...args)).result.split("\n");
+    expect(await lines(opening(works))).toEqual([
+      BUILD_VERIFIED, "Checked: packages install, types, production build, first page opens.", "Not checked: forms and clicks, other pages.",
+    ]);
+    expect(await lines(opening(), { hasEnvVars: true })).toEqual([
+      BUILD_VERIFIED, "Checked: packages install, types, production build, first page responds.",
+      "Not checked: errors in the browser, forms and clicks, other pages, environment variables.",
+    ]);
+    const untyped = starter().filter(({ path }) => !path.startsWith("tsconfig"));
+    expect((await lines(opening(works), {}, untyped)).slice(1, 3)).toEqual([
+      "Checked: packages install, production build, first page opens.", "Not checked: types, forms and clicks, other pages.",
+    ]);
+    const unchecked = nextApp().map((file) => (file.path === "next.config.ts" ? { ...file, content: "export default { typescript: { ignoreBuildErrors: true } };" } : file));
+    expect((await lines(opening(works), {}, unchecked))[2]).toMatch(/^Not checked: types,/);
+    expect((await lines(opening(works), {}, nextApp()))[1]).toContain(" types,");
+  });
+
+  it("fails when the page breaks, with the error redacted, so the agent repairs it", async () => {
+    const { result } = await checkOpening(opening(CRASH), { secrets: ["items.map"] });
+    expect(result).toBe(
+      "Error: The app does not open correctly. Fix this, then call checkBuild again:\nThe first page stays blank.\nTypeError: [redacted] is not a function",
+    );
+  });
+
+  it("reports the steps the agent wanted tried, redacted, without failing the check", async () => {
+    const steps = [{ action: "click" as const, target: "Add" }, { action: "look" as const, target: "Milk" }];
+    const tried = { ...works, tried: [{}, { problem: "missing", saw: "token abc123def" }] };
+    const { result, commands } = await checkOpening(opening(tried), { steps, secrets: ["abc123def"] });
+    expect(commands.find(isOpening)).toContain('"steps":[{"action":"click","target":"Add"}');
+    expect(result.split("\n").slice(0, 3)).toEqual([
+      BUILD_VERIFIED, "Checked: packages install, types, production build, first page opens, 1 of 2 steps tried in the app worked.",
+      "Not checked: other forms and clicks, other pages.",
+    ]);
+    expect(result).toContain('1. click "Add": worked\n2. look "Milk": DID NOT WORK, not found on the page (page text: token [redacted])');
+    // Without a browser.
+    expect((await checkOpening(opening(), { steps })).result).toContain("were not tried, because the app was not seen in a browser");
+  });
+
+  it("only notes a broken page when the project has variables, which the check does not get", async () => {
+    for (const { result } of [
+      await checkOpening(opening(CRASH), { hasEnvVars: true }),
+      await checkOpening(opening(CRASH), { paths: new Set([...starter().map(({ path }) => path), ".env.local"]) }),
+    ]) {
+      expect(result.split("\n").slice(0, 3)).toEqual([
+        BUILD_VERIFIED, "Checked: packages install, types, production build.",
+        "Not checked: whether the app opens, forms and clicks, other pages, environment variables.",
+      ]);
+      expect(result).toContain("does not fail the check");
+      expect(result).toContain("TypeError: items.map is not a function");
+    }
+  });
+
+  it("keeps the build verified when the app can't be opened, and stops what may be left running", async () => {
+    const { result, commands } = await checkOpening(new TimeoutError("Command timed out"));
+    expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
+    expect(result).toContain("whether the app opens");
+    const opened = commands.findIndex(isOpening);
+    expect(commands[opened + 1]).toContain("kill -9");
+    expect(commands[opened + 2]).toMatch(/^rm -rf /);
+  });
+
+  it("does not open an app that did not build, or that is not whole yet", async () => {
+    const failing = fakeSandbox({ exitCode: 0 }, { exitCode: 1, stderr: "error" });
+    await check();
+    expect(failing.commands.run.mock.calls.some(([command]) => isOpening(command))).toBe(false);
+    const { result, commands } = await checkOpening(opening(CRASH), { open: false });
+    expect(commands.some(isOpening)).toBe(false);
+    expect(result).toContain("Not checked: whether the app opens");
+  });
+
+  it("states a scope for a check that built nothing", async () => {
+    for (const result of [await check(starter(), null), await check([{ path: "index.js", content: "" }])]) {
+      expect(result.split("\n").slice(1, 3)).toEqual([
+        "Checked: files and imports.",
+        "Not checked: packages install, types, production build, whether the app opens, forms and clicks, other pages.",
+      ]);
+    }
+  });
+});
 
 describe("checkProjectBuild redaction (#465)", () => {
   it("redacts the project's secrets from build errors", async () => {
@@ -778,6 +880,9 @@ describe("checkProjectBuild in the warm preview sandbox (#465)", () => {
     expect(install).toMatch(/^npm install/);
     expect(build).toBe("npx tsc --noEmit -p tsconfig.app.json && npx vite build");
     expect(warm.commands.run.mock.calls[3][1]).toMatchObject({ cwd: dir });
+    // A browser might not fit in memory beside the dev server.
+    expect(commandsOf(warm).some(isOpening)).toBe(false);
+    expect(result).toContain("\nNot checked: whether the app opens,");
     expect(cleanup).toBe(`rm -rf ${dir}`);
     // Awaited and bounded, not left running in the background.
     expect(warm.commands.run.mock.calls[5][1]).toEqual({ timeoutMs: 10_000, requestTimeoutMs: 10_000 });
@@ -823,7 +928,7 @@ describe("checkProjectBuild in the warm preview sandbox (#465)", () => {
     const proxy: Proc = { cmd: "/bin/bash", args: ["-l", "-c", "node /home/user/e2b-proxy.js"], pid: 5, envs: { [PROXY_TARGET_ENV]: "3000" } };
     const afterBuild = (warm: ReturnType<typeof sandboxWith>) => {
       const commands = commandsOf(warm);
-      return commands.slice(commands.indexOf("npx tsc --noEmit -p tsconfig.app.json && npx vite build") + 1);
+      return commands.slice(commands.indexOf("npx tsc --noEmit -p tsconfig.app.json && npx vite build") + 1).filter((command) => !isOpening(command));
     };
 
     it("starts the dev server again, the same way, when the build took its port down", async () => {
@@ -1405,16 +1510,96 @@ describe("checkBuild tool (#465)", () => {
     return rows;
   };
 
-  const runTool = async (envVars: unknown, arrange?: () => void) => {
+  const runTool = async (envVars: unknown, arrange?: () => void, userWords?: () => string | null) => {
     vi.stubEnv("E2B_API_KEY", "e2b_key");
     mocks.query.mockImplementation(async (ref) =>
       getFunctionName(ref) === "system:getEnvVarsForSandbox" ? envVars : rowsOf(starter()),
     );
     arrange?.();
-    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1" });
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", userWords });
     const step = { run: vi.fn(async (_name: string, fn: () => Promise<string>) => fn()) };
     return tool.handler({}, { step } as unknown as Parameters<typeof tool.handler>[1]);
   };
+
+  it("tries steps in three checks of a run, never in the preview's sandbox", async () => {
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => (getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf(starter())));
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1" });
+    const step = { run: vi.fn(async (_name: string, fn: () => Promise<string>) => fn()) };
+    const results: string[] = [];
+    for (let check = 0; check < 4; check++) {
+      fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+      results.push(String(await tool.handler({ tryOut: [{ action: "click", target: "Add" }] }, { step } as unknown as Parameters<typeof tool.handler>[1])));
+    }
+    expect(results.map((result) => result.includes("this run used its 3"))).toEqual([false, false, false, true]);
+    expect(results.every((result) => result.startsWith(BUILD_VERIFIED))).toBe(true);
+    // Only the check without steps looked for the preview.
+    expect(e2b.list).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["shows the picture of the tried app under the reply", true, ["system:addRunPicture"]],
+    ["releases a picture the reply does not take", false, ["system:addRunPicture", "system:releaseUpload"]],
+  ])("%s", async (_case, taken, expected) => {
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => (getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf(starter())));
+    mocks.upload.mockResolvedValue("blob_1");
+    mocks.mutation.mockResolvedValue(taken);
+    const picture = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const probe = { status: 200, page: { exceptions: [], failedAssets: [], visible: true }, tried: [{}], pictured: true };
+    const sandbox = sandboxWith((command) => (isOpening(command) ? opening(probe) : undefined));
+    e2b.create.mockResolvedValue({ ...sandbox, files: { ...sandbox.files, read: async () => picture } });
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", messageId: "reply_1" as never });
+    const step = { run: async (_name: string, fn: () => Promise<string>) => fn() };
+    const result = await tool.handler({ tryOut: [{ action: "click", target: "Add" }] }, { step } as unknown as Parameters<typeof tool.handler>[1]);
+    expect(result).toContain("1 of 1 steps tried in the app worked");
+    expect(mocks.upload).toHaveBeenCalledWith("internal", Buffer.from(picture), 10_000, "image/jpeg");
+    expect(mocks.mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(expected);
+    expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "internal", messageId: "reply_1", storageId: "blob_1" });
+  });
+
+  const VIOLET = { path: "src/pages/home.tsx", content: 'export default () => <main className="bg-violet-600" />;' };
+  const withViolet = () => mocks.query.mockImplementation(async (ref) =>
+    getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf([...starter(), VIOLET]));
+
+  it("adds a warning about a look the user never asked for to a passing check only", async () => {
+    fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+    const warned = await runTool([], withViolet, () => "habit tracker");
+    expect(warned).toMatch(/^Build verified\n/);
+    expect(warned).toContain("Warning: this app has a look the user did not ask for.");
+    expect(warned).toContain("- src/pages/home.tsx:1: ");
+    // The warning follows the scope, which the chat still reads.
+    expect(buildCheckScope(warned)).toEqual({
+      checked: ["packages install", "types", "production build", "first page responds"],
+      notChecked: ["errors in the browser", "forms and clicks", "other pages"],
+    });
+
+    fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+    expect(await runTool([], withViolet, () => "a violet habit tracker")).not.toContain("Warning:");
+    // An app that was there before the run.
+    fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+    expect(await runTool([], withViolet, () => null)).not.toContain("Warning:");
+    fakeSandbox({ exitCode: 0 }, { exitCode: 1, stdout: "src/App.tsx: broken" });
+    expect(await runTool([], withViolet, () => "habit tracker")).not.toContain("Warning:");
+  });
+
+  it("asks for a design repair once per run, then lets the app pass", async () => {
+    const small = { path: "src/pages/home.tsx", content: 'export default () => <p className="text-xs">Hi</p>;' };
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf([...starter(), small]));
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", userWords: () => "habit tracker" });
+    const check = (run: (name: string, fn: () => Promise<string>) => Promise<string>) =>
+      tool.handler({}, { step: { run } } as unknown as Parameters<typeof tool.handler>[1]);
+    const live = async (_name: string, fn: () => Promise<string>) => { fakeSandbox({ exitCode: 0 }, { exitCode: 0 }); return fn(); };
+
+    // The first result comes from the step's record, as on a replay.
+    const first = await createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", userWords: () => "habit tracker" })
+      .handler({}, { step: { run: live } } as unknown as Parameters<typeof tool.handler>[1]) as string;
+    expect(first).toMatch(/^Build verified\n/);
+    expect(first).toContain("- Text under 14px. Use text-sm or larger:\n  src/pages/home.tsx:1: ");
+    expect(await check(async () => first)).toBe(first);
+    expect(await check(live)).not.toContain("Design check:");
+  });
 
   it("skips the warm preview and redacts the output when the project has secrets", async () => {
     mocks.resolveEnv.mockResolvedValue({
@@ -1483,6 +1668,55 @@ describe("checkBuild tool (#465)", () => {
     expect(written).toContain("package.json");
     expect(written).not.toContain(".env.local");
     expect(written).not.toContain("CANARY_VALUE_123");
+  });
+
+  describe("with a saved setup", () => {
+    const withSetup = (settings: object, files = starter()) => () => mocks.query.mockImplementation(async (ref) => {
+      const name = getFunctionName(ref);
+      if (name === "system:getEnvVarsForSandbox") return [];
+      return name === "system:getProjectById" ? { _id: "proj_1", settings } : rowsOf(files);
+    });
+    const other = [{ path: "package.json", content: "{}" }, { path: "server.js", content: "" }];
+
+    it("builds a framework it doesn't know with the saved commands, in a sandbox of its own", async () => {
+      const sandbox = fakeSandbox();
+      const result = await runTool([], withSetup({ installCommand: "pnpm install", buildCommand: "pnpm build", setBy: "agent" }, other));
+      expect(result?.split("\n")[0]).toBe(BUILD_VERIFIED);
+      // Types are only claimed when the command names tsc, and the app is not opened with a start command of ours.
+      expect(result?.split("\n").slice(1, 3)).toEqual([
+        "Checked: packages install, production build.",
+        "Not checked: types, whether the app opens, forms and clicks, other pages.",
+      ]);
+      expect(sandbox.commands.run.mock.calls.map(([command]) => command)).toEqual(["pnpm install", "pnpm build"]);
+      expect(e2b.list).not.toHaveBeenCalled();
+    });
+
+    it("builds a known one with the saved build command, and reports its errors", async () => {
+      const sandbox = fakeSandbox({ exitCode: 0 }, { exitCode: 1, stderr: "bad build" });
+      const result = await runTool([], withSetup({ buildCommand: "npm run build:prod", setBy: "user" }));
+      expect(result).toMatch(/^Error: Build failed[^]*bad build/);
+      expect(sandbox.commands.run.mock.calls[1][0]).toBe("npm run build:prod");
+    });
+
+    it("goes by the command that ran for what was checked, and claims no install when there was none", async () => {
+      const noTsconfig = starter().filter(({ path }) => !path.startsWith("tsconfig"));
+      const typed = fakeSandbox();
+      const checked = await runTool([], withSetup({ buildCommand: "npx tsc -b && npx vite build", setBy: "user" }, noTsconfig));
+      expect(checked?.split("\n")[1]).toBe("Checked: packages install, types, production build.");
+      expect(typed.commands.run.mock.calls.some(([command]) => isOpening(command))).toBe(false);
+
+      fakeSandbox();
+      const plain = await runTool([], withSetup({ buildCommand: "make", setBy: "user" }, [{ path: "Makefile", content: "" }]));
+      expect(plain?.split("\n")[1]).toBe("Checked: production build.");
+    });
+
+    it.each([
+      ["only a start command is saved", { devCommand: "node server.js", setBy: "user" }],
+      ["the override is from before automatic commands", { buildCommand: "old" }],
+    ])("still doesn't build an unknown framework when %s", async (_case, settings) => {
+      expect(await runTool([], withSetup(settings, other))).toContain(BUILD_NOT_CHECKED);
+      expect(e2b.create).not.toHaveBeenCalled();
+    });
   });
 
   it("looks for the owner's warm preview when the project has no variables", async () => {
@@ -1653,5 +1887,44 @@ describe("checkProjectBuild on any provider", () => {
     expect(made.kill).toHaveBeenCalledTimes(1);
     expect(primary.kill).not.toHaveBeenCalled();
     expect(cooldown.isCoolingDown("e2b")).toBe(true);
+  });
+});
+
+describe("checkBuild's lint (#336)", () => {
+  const eslint = (...messages: object[]) => ({
+    exitCode: 0,
+    stdout: JSON.stringify([{ filePath: "/home/user/app/src/App.tsx", messages }]),
+  });
+  const respond = (answer: Answer) => {
+    const sandbox = sandboxWith((command) => (command.includes("eslint") ? answer : undefined));
+    e2b.create.mockResolvedValue(sandbox);
+    return sandbox;
+  };
+
+  it("fails on a broken Hook rule, with where it is", async () => {
+    respond({ ...eslint({ ruleId: "react-hooks/rules-of-hooks", line: 4, column: 3, message: "Hook is called conditionally." }), exitCode: 1 });
+    const result = await check([...VITE_REACT_STARTER]);
+    expect(result).toMatch(/^Error: /);
+    expect(result).toContain("src/App.tsx(4,3): react-hooks/rules-of-hooks: Hook is called conditionally.");
+  });
+
+  it("only notes every other finding", async () => {
+    respond({ ...eslint({ ruleId: "jsx-a11y/alt-text", line: 2, column: 1, message: "img needs alt." }), exitCode: 1 });
+    const result = await check([...VITE_REACT_STARTER]);
+    expect(result.startsWith(BUILD_VERIFIED)).toBe(true);
+    expect(result).toContain("Lint notes (these do not fail the check):\nsrc/App.tsx(2,1): jsx-a11y/alt-text: img needs alt.");
+  });
+
+  it("says nothing when lint can't run", async () => {
+    respond({ exitCode: 127, stderr: "eslint: not found" });
+    const result = await check([...VITE_REACT_STARTER]);
+    expect(result.startsWith(BUILD_VERIFIED)).toBe(true);
+    expect(result).not.toContain("Lint");
+  });
+
+  it("leaves a project without a lint config alone", async () => {
+    const sandbox = respond({ exitCode: 0 });
+    await check();
+    expect(sandbox.commands.run.mock.calls.some(([command]) => command.includes("eslint"))).toBe(false);
   });
 });

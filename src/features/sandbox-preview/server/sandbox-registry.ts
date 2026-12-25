@@ -2,7 +2,8 @@ import { getOwnedConnection, openConnection } from "./connected-accounts";
 import { parseProviderConfig } from "./provider/config";
 import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull, toPublicSandboxId } from "./provider/ids";
 import { getProvider } from "./provider/registry";
-import { type Sandbox, SandboxNotFoundError, type SandboxProvider } from "./provider/types";
+import { sharedTimeout } from "./provider/helpers";
+import { type AccountRef, type Sandbox, type SandboxInfo, SandboxNotFoundError, type SandboxProvider } from "./provider/types";
 
 interface OwnedSandbox {
   /** Dropped from an expired entry that is kept for its reinstall. */
@@ -83,6 +84,37 @@ export const forgetSandbox = (sandboxId: string) => {
   sandboxes.delete(canonicalSandboxIdOrNull(sandboxId) ?? "");
 };
 
+/** The account an id names, ours or `userId`'s own connection; null when it can't be used. */
+const openProvider = async ({ provider, account }: AccountRef, userId: string): Promise<SandboxProvider | null> => {
+  if (account === undefined) return parseProviderConfig().configured[provider] ? getProvider(provider) : null;
+  const connection = await getOwnedConnection({ provider, account }, userId);
+  return connection && (await openConnection(connection));
+};
+
+/** For one check, which is two reads. */
+const CHECK_TIMEOUT_MS = 8_000;
+
+/**
+ * What the provider says now about `userId`'s running sandbox. It only reads, so unlike
+ * `getOwnedSandbox` it never extends or resumes one. Null in the cases where that answers
+ * null, and for one that is no longer running; rejects when the provider gives no clear answer.
+ */
+export const readOwnedSandbox = async (sandboxId: string, userId: string): Promise<SandboxInfo | null> => {
+  const parsed = parsePublicSandboxIdOrNull(sandboxId);
+  const provider = parsed && (await openProvider(parsed, userId));
+  if (!provider) return null;
+  if (!provider.inspect) throw new Error("The provider can't read a sandbox without connecting to it");
+  const timeout = sharedTimeout(CHECK_TIMEOUT_MS);
+  try {
+    const sandbox = await provider.inspect(parsed.nativeId, { requestTimeoutMs: timeout() });
+    const info = await sandbox.info({ requestTimeoutMs: timeout() });
+    return info.metadata?.userId === userId ? info : null;
+  } catch (error) {
+    if (error instanceof SandboxNotFoundError) return null;
+    throw error;
+  }
+};
+
 /**
  * The sandbox when `userId` owns it, `null` when someone else does, the id is
  * malformed or its provider is not configured: all alike, so a caller can't probe
@@ -104,13 +136,7 @@ export const getOwnedSandbox = async (
   let owned = known?.sandbox && !isExpired(known) ? { sandbox: known.sandbox, userId: known.userId } : undefined;
 
   if (!owned) {
-    let provider: Pick<SandboxProvider, "connect"> | null;
-    if (parsed.account === undefined) {
-      provider = parseProviderConfig().configured[parsed.provider] ? getProvider(parsed.provider) : null;
-    } else {
-      const connection = await getOwnedConnection({ ...parsed, account: parsed.account }, userId);
-      provider = connection && (await openConnection(connection));
-    }
+    const provider = await openProvider(parsed, userId);
     if (!provider) return null;
     let sandbox: Sandbox;
     let ownerId: string | undefined;

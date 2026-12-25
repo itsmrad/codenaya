@@ -63,6 +63,7 @@ export interface BuildMcpToolsOptions {
   entries: ReadonlyArray<{
     link: ProjectLinkRecord;
     connection: ConnectionRecord;
+    nth?: number;
   }>;
   approvalGate?: McpApprovalGate;
   audit?: McpAuditSink;

@@ -47,7 +47,7 @@ export const DSN_PASSWORD_PATTERN =
  * secret label. This catches custom MCP keys without flagging every long hash or
  * identifier in a coding prompt.
  */
-const LABELED_SECRET_PATTERN =
+export const LABELED_SECRET_PATTERN =
   /\b(?:api[ _-]?key|access[ _-]?token|secret(?:[ _-]?key)?|auth(?:orization)?[ _-]?token)\b\s*(?:=|:)\s*["']?(?!process\.env\b|import\.meta\.env\b|\$\{|\[?redacted\b|your[ _-]|example\b|placeholder\b|<)[A-Za-z0-9_./+=~-]{16,}/gi;
 
 const MCP_INTENT_PATTERN = /\b(?:mcp|model context protocol)\b/i;
@@ -59,6 +59,10 @@ export interface CredentialDetection {
   /** Safe for telemetry and tests; never contains credential material. */
   matchedRules: string[];
 }
+
+/** The refusal of a project's first prompt, the same in the browser and on the server. */
+export const FIRST_PROMPT_KEY_REFUSAL =
+  "This prompt holds a key. Take it out, create the project, then add the key under Environment variables or connect the service under Integrations.";
 
 export function detectCredential(text: string): CredentialDetection {
   const matchedRules = new Set<string>();

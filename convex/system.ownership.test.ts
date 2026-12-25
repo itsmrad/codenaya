@@ -4,6 +4,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -212,6 +213,83 @@ describe("internal-key writes verify ownership from the database (#239)", () => 
       projectConnectionId: bob.linkId,
     });
     expect((await t.run((ctx) => ctx.db.get(id)))?.ownerId).toBe(BOB);
+  });
+
+  test("createMcpApproval scopes a record to its project and run", async () => {
+    const { t, projectId, conversationId, bob: other } = await setupTwoTenants();
+    const { linkId, run, nextRun, otherRun } = await t.run(async (ctx) => {
+      const addRun = (ids: { projectId: Id<"projects">; conversationId: Id<"conversations"> }) =>
+        ctx.db.insert("messages", { ...ids, role: "assistant", content: "", status: "processing" });
+      return {
+        linkId: await ctx.db.insert("projectConnections", {
+          projectId,
+          userConnectionId: other.connectionId,
+          ownerId: ALICE,
+          enabled: true,
+          readOnly: true,
+          providerScope: {},
+          writeApproved: false,
+          createdAt: 0,
+          updatedAt: 0,
+        }),
+        run: await addRun({ projectId, conversationId }),
+        nextRun: await addRun({ projectId, conversationId }),
+        otherRun: await addRun({ projectId: other.projectId, conversationId: other.conversationId }),
+      };
+    });
+    const create = (messageId?: Id<"messages">, own = true) =>
+      t.mutation(api.system.createMcpApproval, {
+        internalKey: INTERNAL_KEY,
+        projectId: own ? projectId : other.projectId,
+        projectConnectionId: own ? linkId : other.linkId,
+        messageId,
+        providerId: "supabase",
+        toolName: "apply_migration",
+        argsPreview: "{}",
+        expiresAt: Date.now() + 60_000,
+        mcpInvocationId: "supabase__apply_migration#0123456789abcdef#0",
+      });
+
+    const first = await create(run);
+    await t.run((ctx) => ctx.db.patch(first, { status: "approved" }));
+    const inOtherProject = await create(otherRun, false);
+    const inNextRun = await create(nextRun);
+    const withoutRun = await create();
+
+    expect(new Set([first, inOtherProject, inNextRun, withoutRun]).size).toBe(4);
+    expect(await t.run((ctx) => ctx.db.get(inOtherProject))).toMatchObject({
+      projectId: other.projectId,
+      messageId: otherRun,
+      status: "pending",
+    });
+    expect((await t.run((ctx) => ctx.db.get(inNextRun)))?.status).toBe("pending");
+
+    // A replay finds its own row, whichever was stored first.
+    expect(await create(run)).toBe(first);
+    expect(await create(nextRun)).toBe(inNextRun);
+    expect(await create(otherRun, false)).toBe(inOtherProject);
+  });
+
+  test("recordMcpToolCall keeps one row per status in each project", async () => {
+    const { t, projectId, bob: other } = await setupTwoTenants();
+    const record = (id: Id<"projects">) =>
+      t.mutation(api.system.recordMcpToolCall, {
+        internalKey: INTERNAL_KEY,
+        projectId: id,
+        providerId: "supabase",
+        toolName: "list_tables",
+        status: "ok",
+        argsDigest: "d",
+        durationMs: 1,
+        mcpInvocationId: "supabase__list_tables#0123456789abcdef#0",
+      });
+
+    await record(projectId);
+    await record(projectId);
+    await record(other.projectId);
+
+    const rows = await t.run((ctx) => ctx.db.query("mcpToolAuditLog").collect());
+    expect(rows.map((row) => row.projectId)).toEqual([projectId, other.projectId]);
   });
 
   test("recordMcpToolCall attributes the row to the project owner", async () => {

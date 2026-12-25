@@ -1,0 +1,42 @@
+import { MAX_UPLOAD_FILES, MAX_UPLOAD_FILE_BYTES } from "@/features/projects/upload-limits";
+
+The **Code** tab holds every file of your project. You can edit any of them while you work with the agent. There is no save button: your edits are saved as you type.
+
+## Work with files
+
+Use the buttons above the file list for **Upload files**, **Create file**, **Create folder** and **Collapse all**. For one file or folder, open its menu with a right click, or with the dots beside it.
+
+| Menu item | What it does |
+| --- | --- |
+| **New File...**, **New Folder...** | Creates one inside that folder. |
+| **Rename...** | Changes the name. <Keys combo="enter" /> does the same on a selected file. |
+| **Lock from AI** | The agent can read the file but not change it. You still can. A lock on a folder covers everything in it. |
+| **Delete...** | Asks first. An **Undo** button shows right after, except in projects that are too large for [checkpoints](/docs/checkpoints). |
+
+Files can't be dragged from one folder to another. Ask the agent to move them, which also corrects the imports.
+
+## Upload files
+
+Drop files from your computer on the file list or on a folder, or press **Upload files**. You can add {MAX_UPLOAD_FILES} files at a time, each up to {MAX_UPLOAD_FILE_BYTES / 1024 / 1024} MB. To add a folder, open it on your computer and drop the files inside it.
+
+If a name is taken, choose **Skip**, **Keep both** or **Replace**. Files that look like they hold secrets are refused. Put such values in [Environment variables](/docs/environment-variables).
+
+## Tabs
+
+A click opens a file in a tab that the next file replaces. Double-click to keep it open. Your open tabs come back when you return to the project.
+
+Pictures and PDFs open as they look, and CSV files open as a table. An SVG has a **Show source** button.
+
+## Write documents
+
+A Markdown file (`.md`) opens formatted, the way it reads. Press **Edit text** to change it, and **Show formatted** to see the result.
+
+While you edit, the bar above the text has buttons for headings, bold, italic, code, links, lists, checklists and quotes. Each one changes only the words or lines you selected. Everything else in the file stays exactly as it was.
+
+## When a file changes under you
+
+If the agent or another window changed a file you are editing, a bar appears and saving pauses. Choose **Reload file** to take the new version, or **Keep my edits** to replace it with yours.
+
+## Find in a file
+
+Press <Keys combo="mod+f" /> to search the open file. To search the whole project, ask the agent.

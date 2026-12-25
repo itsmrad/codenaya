@@ -23,19 +23,25 @@ vi.mock("./constants", async (importOriginal) => ({
   MAX_AGENT_STEPS: 26,
 }));
 
+import { TODO_PROMPT } from "./tools/update-todos";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { MAX_AGENT_STEPS, STEP_BUDGET_NOTE } from "./constants";
-import { AGENT_FAILURE_MESSAGE, UNFINISHED_REPLY } from "./lib/conversation-history";
+import { AGENT_FAILURE_MESSAGE, OLDER_REQUESTS_NOTE, OLDER_REQUESTS_REPLY, UNFINISHED_REPLY } from "./lib/conversation-history";
 import { drive, text, toolCall } from "./process-message.driver";
 
-type Stored = { _id: string; role: "user" | "assistant"; content: string; status?: string; imageUrls?: string[] };
+type Stored = { _creationTime?: number; _id: string; role: "user" | "assistant"; content: string; status?: string; imageUrls?: string[] };
 
 let recentMessages: Stored[] = [];
 let conversationTitle = "Existing chat";
-let projectFiles: { _id: string; name: string; type: "file" | "folder"; parentId?: string }[] = [];
+let contextStartsAt: number | undefined;
+let olderRequests: () => unknown = () => [];
+// An app with a file of its own: a new one would get a design kit's note with its request.
+const OWN_FILES: { _id: string; name: string; type: "file" | "folder"; parentId?: string }[] = [{ _id: "readme", name: "README.md", type: "file" }];
+let projectFiles = OWN_FILES;
 
 const QUERIES: Record<string, () => unknown> = {
-  "system:getConversationById": () => ({ title: conversationTitle }),
+  "system:getConversationById": () => ({ title: conversationTitle, contextStartsAt }),
+  "conversations:olderRequests": () => olderRequests(),
   "system:getRecentMessages": () => recentMessages,
   "system:getProjectById": () => ({ ownerId: "user_1" }),
   "system:getProjectMcpConnections": () => [],
@@ -70,6 +76,8 @@ const run = async () =>
 beforeEach(() => {
   vi.resetAllMocks();
   conversationTitle = "Existing chat";
+  contextStartsAt = undefined;
+  olderRequests = () => [];
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -197,6 +205,75 @@ describe("processMessage conversation history", () => {
     expect(JSON.stringify(request?.messages[0])).not.toContain("Build a todo app");
   });
 
+  describe("in a chat longer than the messages it reads whole", () => {
+    /** Ten rows: four requests with their replies, then the current one. */
+    const longChat = () => conversation(...Array.from({ length: 4 }, (_, i): Stored[] => [
+      { _id: `u${i}`, role: "user", content: `Request ${i}` },
+      { _id: `a${i}`, role: "assistant", content: `Reply ${i}`, status: "completed" },
+    ]).flat()).map((row, i) => ({ ...row, _creationTime: 100 + i }));
+    const older = [
+      { _id: "o1", _creationTime: 1, content: "Build a pizzeria site" },
+      { _id: "o2", _creationTime: 2, content: "Only green, never red" },
+    ];
+    const memory = [
+      { role: "user", content: `${OLDER_REQUESTS_NOTE}\n\n- Build a pizzeria site\n- Only green, never red` },
+      { role: "assistant", content: OLDER_REQUESTS_REPLY },
+    ];
+    const olderQueries = () =>
+      mocks.query.mock.calls.filter(([ref]) => getFunctionName(ref) === "conversations:olderRequests").map(([, args]) => args);
+
+    it("sends the older requests after the unchanged system prompt, before the earlier turns", async () => {
+      recentMessages = conversation();
+      const system = (await run())!.messages[0];
+      expect(olderQueries()).toEqual([]);
+
+      recentMessages = longChat();
+      olderRequests = () => older;
+      const request = await run();
+
+      expect(request!.messages[0]).toEqual(system);
+      expect(request!.messages.slice(1, 4)).toEqual([...memory, { role: "user", content: "Request 0" }]);
+      expect(request!.messages).toHaveLength(1 + 2 + 8 + 1);
+      expect(request!.messages.at(-1)).toEqual({ role: "user", content: "Now make it dark" });
+      expect(olderQueries()).toEqual([{ internalKey: "ik", conversationId: "c1", before: 100 }]);
+    });
+
+    it("reads nothing from before a fresh start", async () => {
+      recentMessages = longChat();
+      olderRequests = () => older;
+      contextStartsAt = 106;
+      expect((await run())!.messages.slice(1)).toEqual([
+        { role: "user", content: "Request 3" },
+        { role: "assistant", content: "Reply 3" },
+        { role: "user", content: "Now make it dark" },
+      ]);
+    });
+
+    it("runs without them when they can't be read", async () => {
+      recentMessages = longChat();
+      olderRequests = () => { throw new Error("down"); };
+      expect((await run())!.messages[1]).toEqual({ role: "user", content: "Request 0" });
+    });
+
+    it("goes on with the plain list that a run saved before there were older requests", async () => {
+      recentMessages = longChat();
+      const first = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: text("Done.") }], "Now make it dark");
+      const saved = Object.values(first.stepState).find((step) =>
+        (step as { data?: { older?: unknown } }).data?.older) as { id: string };
+      // Only the saved step holds the chat now.
+      const rows = recentMessages;
+      recentMessages = [];
+      const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: text("Done.") }], "Now make it dark", {}, {
+        initialStepState: { [saved.id]: { id: saved.id, data: rows } },
+      });
+
+      expect(outcome.finalType).toBe("function-resolved");
+      const messages = firstCodingRequest(outcome.inferenceBodies)!.messages;
+      expect(messages).toHaveLength(1 + 8 + 1);
+      expect(messages[1]).toEqual({ role: "user", content: "Request 0" });
+    });
+  });
+
   it("puts the project's paths in the system prompt (#292)", async () => {
     recentMessages = conversation();
     projectFiles = [
@@ -204,9 +281,9 @@ describe("processMessage conversation history", () => {
       { _id: "f1", name: "src", type: "folder" },
     ];
     const request = await run();
-    projectFiles = [];
+    projectFiles = OWN_FILES;
 
-    expect(String(request?.messages[0].content)).toMatch(/## Project files\n.*\nsrc\/\nsrc\/App\.tsx$/);
+    expect(String(request?.messages[0].content).replace(TODO_PROMPT, "")).toMatch(/## Project files\n.*\nsrc\/\nsrc\/App\.tsx$/);
   });
 
   it("keeps the system prompt byte-identical across runs with different history", async () => {

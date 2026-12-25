@@ -6,6 +6,7 @@ import {
   formatShortcutKey,
   isCommandPaletteKey,
   isComposerPlanKey,
+  isFindKey,
   isShortcutSheetKey,
 } from "./shortcuts";
 
@@ -173,5 +174,23 @@ describe("isShortcutSheetKey", () => {
       expect(isCommandPaletteKey(keyEvent({ key: "k", ctrlKey: true, altKey: true }), false)).toBe(false);
       expect(isCommandPaletteKey(keyEvent({ key: "k", ctrlKey: true, defaultPrevented: true }), false)).toBe(false);
     });
+  });
+});
+
+describe("isFindKey", () => {
+  const key = (fields: object) =>
+    ({ key: "f", ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false, ...fields }) as KeyboardEvent;
+
+  it("is Cmd+F on a Mac and Ctrl+F elsewhere", () => {
+    expect(isFindKey(key({ metaKey: true }), true)).toBe(true);
+    expect(isFindKey(key({ ctrlKey: true }), true)).toBe(false);
+    expect(isFindKey(key({ ctrlKey: true }), false)).toBe(true);
+    expect(isFindKey(key({ metaKey: true }), false)).toBe(false);
+  });
+
+  it("leaves other combinations, and what the code editor handled, alone", () => {
+    expect(isFindKey(key({ ctrlKey: true, shiftKey: true }), false)).toBe(false);
+    expect(isFindKey(key({ ctrlKey: true, defaultPrevented: true }), false)).toBe(false);
+    expect(isFindKey(key({}), false)).toBe(false);
   });
 });

@@ -230,3 +230,18 @@ describe("project.updatedAt throttle", () => {
     expect(await updatedAt()).toBe(1_060_000);
   });
 });
+
+test("files.getFileStorageUrl returns one owner URL and nothing to another user", async () => {
+  const { t, alice, projectId, fileId } = await setup();
+  const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["png"])));
+  const imageId = await t.run((ctx) =>
+    ctx.db.insert("files", { projectId, name: "logo.png", type: "file", storageId, updatedAt: 0 }),
+  );
+  const forbidden = expect.objectContaining({ data: expect.objectContaining({ code: "FORBIDDEN" }) });
+
+  await expect(alice.query(api.files.getFileStorageUrl, { id: imageId })).resolves.toEqual(expect.any(String));
+  await expect(alice.query(api.files.getFileStorageUrl, { id: fileId })).resolves.toBeNull();
+  await expect(
+    t.withIdentity({ subject: "user_bob" }).query(api.files.getFileStorageUrl, { id: imageId }),
+  ).rejects.toEqual(forbidden);
+});

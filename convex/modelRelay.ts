@@ -39,7 +39,7 @@ export const KEEP_ALIVE_MS = 10_000;
 export const RENEW_MS = 30_000;
 /** Outlives a few missed renewals. */
 export const SLOT_TTL_MS = 4 * RENEW_MS;
-/** Well under `STALLED_RUN_MS`, after which a run counts as stalled. */
+/** Well under `STALLED_RUN_MS`, after which old clients call a run stopped. */
 export const HEARTBEAT_MS = 3 * 60_000;
 
 // ─── Slots ───
@@ -95,6 +95,24 @@ export const renew = internalMutation({
     return "continue";
   },
 });
+
+/** Replies that start in the same second all write the slots, so some lose against Convex's own retries. */
+export const OPEN_TRIES = 5;
+/** The longest wait after the first try; it doubles with each. */
+export const OPEN_WAIT_MS = 200;
+
+/** Takes a slot, a few times over: failing here costs a run a whole Inngest retry, though no call was made. */
+async function openSlot(ctx: ActionCtx, ids: { messageId: Id<"messages">; turn: number; attempt: number }) {
+  for (let failed = 1; ; failed++) {
+    try {
+      return await ctx.runMutation(internal.modelRelay.open, ids);
+    } catch (error) {
+      if (failed === OPEN_TRIES) throw error;
+      // Random, so those that met don't meet again.
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * OPEN_WAIT_MS * 2 ** (failed - 1)));
+    }
+  }
+}
 
 export const release = internalMutation({
   args: { slotId: v.id("relaySlots") },
@@ -197,7 +215,7 @@ export const relayModelCall = httpAction(async (ctx, request) => {
   const call = await providerCall(request, claim);
   if (!call) return refuse("request");
   const ids = { messageId: claim.messageId as Id<"messages">, turn: claim.turn, attempt: claim.attempt };
-  const slot = await ctx.runMutation(internal.modelRelay.open, ids);
+  const slot = await openSlot(ctx, ids);
   if ("refusal" in slot) return refuse(slot.refusal);
   const releaseSlot = () => ctx.runMutation(internal.modelRelay.release, slot).catch(() => null);
 
@@ -272,7 +290,7 @@ async function relayReply(
   const renew = async () => {
     const verdicts = [await ctx.runMutation(internal.modelRelay.renew, { slotId, ...ids })];
     const now = Date.now();
-    // A provider that went quiet is left to the stalled-run checks.
+    // A provider that went quiet is left to the lost-run sweep.
     if (now - beatAt >= HEARTBEAT_MS && now - heardAt < RENEW_MS) {
       beatAt = now;
       verdicts.push(await ctx.runMutation(internal.liveText.heartbeat, ids));

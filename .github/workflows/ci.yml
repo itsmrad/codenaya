@@ -93,6 +93,7 @@ jobs:
         if: steps.changes.outputs.mobile == 'true'
         working-directory: mobile
 
-      - run: npm run typecheck && npm run lint
+      # Vitest comes from the root's packages.
+      - run: npm run typecheck && npm run lint && npm test
         if: steps.changes.outputs.mobile == 'true'
         working-directory: mobile

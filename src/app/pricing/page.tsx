@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/table";
 import { SIGN_UP_URL } from "@/features/auth/constants";
 import { formatCredits, PLANS, TOP_UP, type Plan } from "@/features/billing/plans";
+import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -33,7 +34,7 @@ export const metadata: Metadata = {
 const { free, pro } = PLANS;
 const topUp = `$${TOP_UP.priceUsd} for ${formatCredits(TOP_UP.credits)} credits`;
 
-const PLAN_CARDS: { plan: Plan; description: string; features: string[] }[] = [
+const planCards = (topUps: boolean): { plan: Plan; description: string; features: string[] }[] => [
   {
     plan: free,
     description: "Everything you need to build and ship.",
@@ -51,7 +52,7 @@ const PLAN_CARDS: { plan: Plan; description: string; features: string[] }[] = [
     features: [
       "No daily cap",
       "All models",
-      `Top-ups: ${topUp}`,
+      ...(topUps ? [`Top-ups: ${topUp}`] : []),
       "Unlimited runs with your own key (BYOK)",
       "Everything in Free",
     ],
@@ -59,7 +60,7 @@ const PLAN_CARDS: { plan: Plan; description: string; features: string[] }[] = [
 ];
 
 // `true` renders a check, `false` a dash.
-const COMPARISON: { feature: string; free: string | boolean; pro: string | boolean }[] = [
+const comparison = (topUps: boolean): { feature: string; free: string | boolean; pro: string | boolean }[] => [
   {
     feature: "Monthly credits",
     free: formatCredits(free.monthlyCredits),
@@ -71,7 +72,7 @@ const COMPARISON: { feature: string; free: string | boolean; pro: string | boole
     pro: "No cap",
   },
   { feature: "Models", free: "Default model", pro: "All models" },
-  { feature: "Credit top-ups", free: false, pro: topUp },
+  ...(topUps ? [{ feature: "Credit top-ups", free: false, pro: topUp }] : []),
   { feature: "Bring your own key (BYOK)", free: "Unlimited", pro: "Unlimited" },
   { feature: "GitHub import & export", free: true, pro: true },
   { feature: "Download as ZIP", free: true, pro: true },
@@ -79,7 +80,7 @@ const COMPARISON: { feature: string; free: string | boolean; pro: string | boole
   { feature: "Skills & integrations", free: true, pro: true },
 ];
 
-const FAQ: { question: string; answer: string }[] = [
+const faq = (topUps: boolean): { question: string; answer: string }[] => [
   {
     question: "What is a credit?",
     answer:
@@ -102,7 +103,9 @@ const FAQ: { question: string; answer: string }[] = [
   },
   {
     question: "Can I buy more credits?",
-    answer: `Pro members can buy top-ups: ${topUp}. Top-ups are only for paid plans. On Free, you can always add your own key for unlimited runs.`,
+    answer: topUps
+      ? `Pro members can buy top-ups: ${topUp}. Top-ups are only for paid plans. On Free, you can always add your own key for unlimited runs.`
+      : "Credit top-ups aren't on sale. On any plan, you can add your own key for unlimited runs.",
   },
   {
     question: "How do I upgrade to Pro?",
@@ -140,6 +143,8 @@ const ComparisonValue = ({ value }: { value: string | boolean }) => {
 
 // Public: a static page, so signed-out visitors can see the plans.
 const PricingPage = () => {
+  // As Settings > Billing: both switches on. Read at build, like every static page's.
+  const topUps = billingRolloutEnabled() && process.env.CODENAYA_BILLING_TOP_UPS_ENABLED === "true";
   return (
     <PublicShell>
       <section className="border-b border-border">
@@ -153,7 +158,7 @@ const PricingPage = () => {
 
         {/* Plans */}
         <div className="grid border-t border-border md:grid-cols-2">
-          {PLAN_CARDS.map(({ plan, description, features }) => (
+          {planCards(topUps).map(({ plan, description, features }) => (
             <div
               key={plan.id}
               className={cn(
@@ -214,10 +219,12 @@ const PricingPage = () => {
             </div>
           ))}
         </div>
-        <p className="border-t border-border px-6 py-5 text-sm text-muted-foreground md:px-10">
-          <span className="font-mono text-foreground">[*]</span> Need more credits? Pro members can
-          buy top-ups: {topUp}. Top-ups are for paid plans only.
-        </p>
+        {topUps && (
+          <p className="border-t border-border px-6 py-5 text-sm text-muted-foreground md:px-10">
+            <span className="font-mono text-foreground">[*]</span> Need more credits? Pro members can
+            buy top-ups: {topUp}. Top-ups are for paid plans only.
+          </p>
+        )}
       </section>
 
       {/* How credits work */}
@@ -266,7 +273,7 @@ const PricingPage = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {COMPARISON.map((row) => (
+                {comparison(topUps).map((row) => (
                   <TableRow key={row.feature}>
                     <TableCell className="whitespace-normal px-4 py-4 font-medium">
                       {row.feature}
@@ -296,7 +303,7 @@ const PricingPage = () => {
             <div aria-hidden className="hidden h-11 border-b border-border lg:block" />
             <Reveal>
               <Accordion type="single" collapsible>
-                {FAQ.map(({ question, answer }) => (
+                {faq(topUps).map(({ question, answer }) => (
                   <AccordionItem
                     key={question}
                     value={question}

@@ -1,0 +1,63 @@
+name: Browser harness
+
+# The real pages in three browsers, with made-up data and no secrets: see browser-harness/README.md.
+on:
+  pull_request:
+    paths: ["browser-harness/**", ".github/workflows/browser-harness.yml"]
+  push:
+    branches: ["browser-harness/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-harness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Build
+        run: npx next build browser-harness
+        env:
+          # The same non-secret placeholders as in ci.yml. Nothing is called.
+          NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+
+      - name: Built with Turbopack, and with the fakes instead of Clerk
+        working-directory: browser-harness/.next
+        run: |
+          grep -rlq TURBOPACK static
+          grep -rlq user_alice static
+          grep -rlq user_alice server
+          ! grep -rl --include='*.js' clerk.browser.js static server
+
+      - run: npx playwright test -c browser-harness --project='${{ matrix.browser }}-*'
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: screens-${{ matrix.browser }}
+          path: |
+            browser-harness/shots
+            browser-harness/results
+          retention-days: 7

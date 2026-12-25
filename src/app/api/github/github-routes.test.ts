@@ -1,3 +1,4 @@
+import { ClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -26,7 +27,7 @@ vi.mock("next/server", async (importOriginal) => ({
   after: mocks.after,
 }));
 
-import { POST as importPOST } from "./import/route";
+import { GET as importGET, POST as importPOST } from "./import/route";
 import { POST as exportPOST } from "./export/route";
 import { POST as pushPOST } from "./push/route";
 import { GITHUB_NOT_LINKED } from "@/features/projects/constants";
@@ -124,6 +125,30 @@ describe.each(routes)("POST /api/github/$name", ({ call, githubSync }) => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: GITHUB_NOT_LINKED });
     expect(mocks.inngestSend).not.toHaveBeenCalled();
+  });
+});
+
+describe("a GitHub link Clerk can't use", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+    mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
+  });
+
+  const refusal = (status: number) =>
+    new ClerkAPIResponseError("refused", { status, data: [{ code: "any", message: "any" }] });
+
+  it("asks to connect GitHub again instead of failing", async () => {
+    mocks.getUserOauthAccessToken.mockRejectedValue(refusal(422));
+    const res = await importPOST(post({ url: "https://github.com/acme/widgets" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: GITHUB_NOT_LINKED });
+  });
+
+  it("does not blame the link for an outage", async () => {
+    mocks.getUserOauthAccessToken.mockRejectedValue(refusal(500));
+    await expect(importPOST(post({ url: "https://github.com/acme/widgets" }))).rejects.toThrow("refused");
   });
 });
 
@@ -444,5 +469,109 @@ describe("POST /api/github/import when Inngest accepts the event but the reply i
     const secondId = mocks.inngestSend.mock.calls[1]?.[0]?.id;
     expect(firstId).toEqual(expect.stringContaining("p1"));
     expect(secondId).toBe(firstId);
+  });
+});
+
+describe("POST /api/github/import with a branch", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetRateLimits();
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+    mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
+    mocks.getUserOauthAccessToken.mockResolvedValue({ data: [{ token: "gho_test" }] });
+    mocks.createProject.mockResolvedValue(CREATED);
+    mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] });
+  });
+
+  it("without a branch, does not look the branch up", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await importPOST(post({ url: "https://github.com/acme/widgets" }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.inngestSend.mock.calls[0][0].data.branch).toBeUndefined();
+  });
+
+  it("rejects a branch name that is not a GitHub branch", async () => {
+    const res = await importPOST(post({ url: "https://github.com/acme/widgets", branch: "feat/../x" }));
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Invalid branch name" });
+    expect(mocks.createProject).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 when the branch is gone, without creating a project", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
+
+    const res = await importPOST(post({ url: "https://github.com/acme/widgets", branch: "gone" }));
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({
+      error: expect.stringMatching(/branch is gone/),
+    });
+    expect(mocks.createProject).not.toHaveBeenCalled();
+  });
+
+  it("puts a slash branch on the event after checking it encoded", async () => {
+    const fetchMock = vi.fn(async () => new Response("", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await importPOST(
+      post({ url: "https://github.com/acme/widgets", branch: "feat/x" }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.github.com/repos/acme/widgets/branches/feat%2Fx",
+      expect.anything(),
+    );
+    expect(mocks.inngestSend.mock.calls[0][0].data).toMatchObject({
+      owner: "acme",
+      repo: "widgets",
+      branch: "feat/x",
+    });
+  });
+});
+
+describe("GET /api/github/import", () => {
+  const getBranches = (url = "https://github.com/octocat/Hello-World") =>
+    importGET(new Request(`http://localhost/api/github/import?url=${encodeURIComponent(url)}`));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetRateLimits();
+    mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
+    mocks.getUserOauthAccessToken.mockResolvedValue({ data: [] });
+  });
+
+  it("returns 401 when signed out", async () => {
+    mocks.auth.mockResolvedValue({ userId: null, has: () => false });
+    expect((await getBranches()).status).toBe(401);
+  });
+
+  it("lists branches for a public repo and preselects the default", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "https://api.github.com/repos/octocat/Hello-World") {
+          return Response.json({ private: false, default_branch: "main" });
+        }
+        if (String(url).includes("/branches?")) {
+          return Response.json([{ name: "main" }, { name: "dev" }]);
+        }
+        return new Response("", { status: 404 });
+      }),
+    );
+
+    const res = await getBranches();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      defaultBranch: "main",
+      branches: ["main", "dev"],
+      truncated: false,
+    });
   });
 });

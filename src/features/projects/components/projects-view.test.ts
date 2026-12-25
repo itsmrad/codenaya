@@ -1,5 +1,6 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
+import type { DesignKitName } from "@/features/conversations/design-kits";
 import type { ProjectFramework } from "../utils/project-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,7 +34,8 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("sonner", () => ({ toast: { error: harness.toast, dismiss: harness.dismiss } }));
 vi.mock("@/lib/command-palette", () => ({ useCommandPalette: () => vi.fn() }));
 vi.mock("@/lib/hooks/use-is-mac", () => ({ useIsMac: () => false }));
-vi.mock("../hooks/use-projects", () => ({ useProjects: () => [] }));
+vi.mock("../hooks/use-projects", () => ({ useProjects: () => [], useArchivedProjects: () => [] }));
+vi.mock("../hooks/use-linked-prompt", () => ({ useLinkedPrompt: () => [undefined, vi.fn()] }));
 vi.mock("../hooks/use-dashboard-tab", () => ({ useDashboardTab: () => ["projects", vi.fn()] }));
 vi.mock("../hooks/use-create-project-from-prompt", () => ({
   useCreateProjectFromPrompt: () => ({ createProject: (...args: unknown[]) => harness.create(...args), isSubmitting: false }),
@@ -47,16 +49,18 @@ vi.mock("./import-github-dialog", () => ({ ImportGithubDialog: "div" }));
 vi.mock("./new-project-dialog", () => ({ NewProjectDialog: "div" }));
 vi.mock("./prompt-composer", () => ({ PromptComposer: "prompt-composer" }));
 vi.mock("./projects-grid", () => ({ ProjectsGrid: "div" }));
+vi.mock("./recent-chats", () => ({ RecentChats: () => null }));
 
 import { PENDING_RETRY_TOAST_ID, getProjectHandoff, resetProjectHandoff } from "../utils/project-handoff";
 import { ProjectsView } from "./projects-view";
 import { PENDING_PROMPT_KEY, clearPendingPrompt, peekPendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
 
 type ComposerProps = {
-  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework) => Promise<boolean>;
+  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName) => Promise<boolean>;
   initialPrompt?: string;
   initialMode?: ComposerMode;
   initialFramework?: ProjectFramework;
+  initialDesignKit?: DesignKitName;
 };
 const findComposer = (node: ReactNode): ReactElement<{ children?: ReactNode }> | null => {
   if (!isValidElement<{ children?: ReactNode }>(node)) return null;
@@ -109,8 +113,8 @@ describe("landing prompt resume effect", () => {
     });
   });
 
-  it.each(["build", "plan", "swarm"] as const)("restores %s and framework after failure", async (mode) => {
-    savePendingPrompt("A portfolio site", mode === "build" ? undefined : mode, "next");
+  it.each(["build", "plan", "swarm"] as const)("restores %s, framework and style after failure", async (mode) => {
+    savePendingPrompt("A portfolio site", mode === "build" ? undefined : mode, "next", "arcade");
     harness.create.mockResolvedValue(false);
     harness.render();
     expect(ProjectsView({}).type).toBe("main");
@@ -118,11 +122,11 @@ describe("landing prompt resume effect", () => {
     await vi.waitFor(() => expect(getProjectHandoff().phase).toBe("idle"));
     harness.render();
     const props = composer(ProjectsView({}));
-    expect(props).toMatchObject({ initialPrompt: "A portfolio site", initialMode: mode === "build" ? undefined : mode, initialFramework: "next" });
-    expect(harness.create).toHaveBeenCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next");
+    expect(props).toMatchObject({ initialPrompt: "A portfolio site", initialMode: mode === "build" ? undefined : mode, initialFramework: "next", initialDesignKit: "arcade" });
+    expect(harness.create).toHaveBeenCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "arcade");
     harness.create.mockResolvedValueOnce(true);
-    expect(await props!.onSubmit("A portfolio site", mode, "next")).toBe(true);
-    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next");
+    expect(await props!.onSubmit("A portfolio site", mode, "next", "bright-shop")).toBe(true);
+    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "bright-shop");
     expect(getProjectHandoff().phase).toBe("navigating");
     expect(peekPendingPrompt()).toBeNull();
   });
@@ -184,7 +188,7 @@ describe("landing prompt resume effect", () => {
     action.onClick();
     await vi.waitFor(() => expect(peekPendingPrompt()).toBeNull());
     expect(harness.create).toHaveBeenCalledTimes(2);
-    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, "plan", undefined);
+    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, "plan", undefined, undefined);
     render()();
     expect(harness.create).toHaveBeenCalledTimes(2);
   });
@@ -193,7 +197,7 @@ describe("landing prompt resume effect", () => {
     savePendingPrompt("A blog", undefined, "next");
     harness.create.mockResolvedValue(true);
     render()();
-    await vi.waitFor(() => expect(harness.create).toHaveBeenCalledWith("A blog", undefined, true, undefined, "next"));
+    await vi.waitFor(() => expect(harness.create).toHaveBeenCalledWith("A blog", undefined, true, undefined, "next", undefined));
   });
 
   it("renders the dashboard at once when no handoff is pending", () => {
@@ -273,7 +277,7 @@ describe("landing prompt resume effect", () => {
     expect(props.initialPrompt).toBe("A blog");
     expect(props.initialFramework).toBe(framework);
     await props.onSubmit("A blog", "build", props.initialFramework);
-    expect(harness.create).toHaveBeenLastCalledWith("A blog", "blog", false, "build", framework);
+    expect(harness.create).toHaveBeenLastCalledWith("A blog", "blog", false, "build", framework, undefined);
   });
 
   it("drops a stale draft when a template wins, so no second project is created", async () => {

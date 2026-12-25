@@ -6,6 +6,7 @@ import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
+import { readTransferFiles } from "@/features/projects/server/read-transfer-files";
 import { userError, userMessage } from "@/features/projects/server/user-error";
 import { buildFilePaths } from "@/features/projects/utils/github-tree";
 import { getInstructionsExportFile } from "@/features/projects/instructions";
@@ -66,12 +67,9 @@ function isNameTaken(error: unknown) {
 /** The files an export commits; throws when there is nothing to send. */
 async function readExportFiles(internalKey: string, projectId: Id<"projects">) {
   // Fetch all project files with storage URLs
-  const files = (await convex.query(api.files.getTransferFiles, {
-    internalKey,
-    projectId,
-  }).catch(error => {
+  const files = (await readTransferFiles({ internalKey, projectId }).catch(error => {
     const refusal = getAppError(error);
-    if (refusal?.code === "LIMIT_EXCEEDED") throw userError(refusal.message);
+    if (refusal?.code === "LIMIT_EXCEEDED" || refusal?.code === "CONFLICT") throw userError(refusal.message);
     throw error;
   })) as FileWithUrl[];
 
@@ -177,12 +175,14 @@ export const exportToGithub = inngest.createFunction(
     // Wait for GitHub to initialize the repo (auto_init is async on GitHub's side)
     await step.sleep("wait-for-repo-init", "3s");
 
+    const branch = repo.default_branch || "main";
+
     // Get the initial commit SHA (we need this as parent for our commit)
     const initialCommitSha = await step.run("get-initial-commit", async () => {
       const { data: ref } = await octokit.rest.git.getRef({
         owner: user.login,
         repo: repoName,
-        ref: "heads/main",
+        ref: `heads/${branch}`,
       });
       return ref.object.sha;
     });
@@ -190,7 +190,9 @@ export const exportToGithub = inngest.createFunction(
     // One step: a step's output is persisted and capped at 4 MiB, so file text
     // never leaves it. A retry makes new objects; the old ones are unreferenced.
     const commit = await step.run("commit-files", async () => {
-      const { files, filePaths, fileEntries } = await readExportFiles(internalKey, projectId);
+      // Read the clock before the files: an edit-only run does not bump files.updatedAt.
+      const lastSyncedAt = await convex.mutation(api.system.convexNow, { internalKey });
+      const { filePaths, fileEntries } = await readExportFiles(internalKey, projectId);
 
       // The project instructions ship as AGENTS.md when set (#299)
       const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
@@ -245,18 +247,16 @@ export const exportToGithub = inngest.createFunction(
       return {
         sha: created.sha,
         filesExported: entries.length,
-        // On Convex's clock, like the runs it is compared with. Runs after
-        // the newest file write are left for the next push.
-        lastSyncedAt: Math.max(0, ...files.map((file) => file.updatedAt)),
+        lastSyncedAt,
       };
     });
 
-    // Fast-forward main to our commit, which builds on the auto_init one
+    // Fast-forward the default branch to our commit, which builds on the auto_init one
     await step.run("update-branch-ref", async () => {
       return await octokit.rest.git.updateRef({
         owner: user.login,
         repo: repoName,
-        ref: "heads/main",
+        ref: `heads/${branch}`,
         sha: commit.sha,
       });
     });
@@ -269,7 +269,7 @@ export const exportToGithub = inngest.createFunction(
         projectId,
         githubSync: {
           repo: repo.full_name,
-          branch: "main",
+          branch,
           lastSyncedSha: commit.sha,
           lastSyncedAt: commit.lastSyncedAt,
         },

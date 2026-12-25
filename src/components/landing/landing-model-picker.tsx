@@ -8,6 +8,8 @@ import { Check, ChevronDown } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { type PublicCatalogModel, pickableModels } from "@/features/ai-providers/catalog";
 import { envCatalog, platformProviderId } from "@/features/ai-providers/platform";
+import { planCatalog } from "@/features/billing/model-access";
+import { PLANS } from "@/features/billing/plans";
 import { setModel, useStoredAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import { MenuHeader } from "@/components/menu-chrome";
 import { VendorIcon } from "@/components/vendor-icon";
@@ -16,7 +18,7 @@ import { cn } from "@/lib/utils";
 const ENV_CATALOG = envCatalog(platformProviderId());
 
 /** The model chip in the landing prompt box's header. */
-export const LandingModelPicker = () => {
+export const LandingModelPicker = ({ restrictFree = false }: { restrictFree?: boolean }) => {
   // The models a new account gets: the admin's catalog (everyone's models),
   // else the env catalog's. The pick is saved where the dashboard reads it.
   const saved = useQuery(api.platformCatalog.getForVisitors);
@@ -25,6 +27,10 @@ export const LandingModelPicker = () => {
     defaultModelId: string;
   } = saved ?? ENV_CATALOG;
   const models = pickableModels(catalog.models);
+  // What a new, Free account would be refused (none while billing is off).
+  const freeModels = planCatalog(catalog, "free", restrictFree).models;
+  const proTag = (model: (typeof models)[number]) =>
+    !freeModels.includes(model) && <span className="text-xs text-brand-text">{PLANS.pro.name}</span>;
   const stored = useStoredAgentModel();
   const [open, setOpen] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -60,13 +66,14 @@ export const LandingModelPicker = () => {
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`Model: ${selected.name}`}
+        aria-label={`Model: ${selected.name}${freeModels.includes(selected) ? "" : `, ${PLANS.pro.name}`}`}
         onClick={() => setOpen((value) => !value)}
         className="flex h-full w-full min-w-0 items-center gap-1.5 px-3 text-xs text-foreground transition-colors hover:bg-muted/50 aria-expanded:bg-muted/50"
       >
         <span className="size-1.5 rounded-full bg-brand" />
         {/* Dot and chevron only in a narrow composer (@container), like the mode toggle; aria-label keeps the name. */}
         <span className="hidden max-w-32 min-w-0 truncate whitespace-nowrap @[480px]:inline">{selected.name}</span>
+        {proTag(selected)}
         <ChevronDown className={cn("size-3 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
 
@@ -102,6 +109,7 @@ export const LandingModelPicker = () => {
                     >
                       <VendorIcon vendor={model.vendor} />
                       <span className="flex-1 truncate">{model.name}</span>
+                      {proTag(model)}
                       <span className="text-xs text-muted-foreground">
                         {model.vendor}
                       </span>

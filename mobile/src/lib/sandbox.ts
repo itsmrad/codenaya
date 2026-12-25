@@ -1,13 +1,18 @@
 import { useAuth } from "@clerk/expo";
 import { fetch } from "expo/fetch";
 import { useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { API_URL } from "./env";
 import { authHeaders } from "./http";
+import { previewEnd } from "./preview-end";
 import { BOOT_OUT_OF_TIME, type BootPhase, afterBootStream, buildFlatFileList, getChangedFiles, getRemovedPaths, isBootPhase } from "./shared";
 
-export type SandboxStatus = "idle" | "booting" | "installing" | "running" | "error";
+export type SandboxStatus = "idle" | "booting" | "installing" | "running" | "ended" | "error";
+
+/** How often an open project asks whether its preview still runs. Asking does not extend it. */
+const CHECK_MS = 60_000;
 
 const NETWORK_ERROR = "Couldn't reach the preview sandbox. Check your connection and retry.";
 
@@ -53,6 +58,16 @@ export function useSandbox({
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
+
+  /** The server says sandbox `id` is over. It stays so until the user starts another. */
+  const endIfOver = async (id: string, response: { status: number; json: () => Promise<unknown> }) => {
+    const over = previewEnd(response.status, (await response.json().catch(() => null)) as Parameters<typeof previewEnd>[1]);
+    if (!over || sandboxId.current !== id) return;
+    sandboxId.current = null;
+    setPreviewUrl(null);
+    setError(over);
+    setStatus("ended");
+  };
 
   const canBoot = enabled && !stopped && Boolean(files?.length);
 
@@ -149,7 +164,10 @@ export function useSandbox({
           removed: removed.length > 0 ? removed : undefined,
           installCommand: settings?.installCommand,
         }).then(
-          (response) => response.ok,
+          async (response) => {
+            if (!response.ok) await endIfOver(id, response);
+            return response.ok;
+          },
           () => false,
         );
         if (sandboxId.current !== id) return;
@@ -163,6 +181,23 @@ export function useSandbox({
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` only reads the latest token
   }, [files, status, settings?.installCommand]);
+
+  // A preview ends on its own after a while: notice it without an edit, and on coming back to the app.
+  useEffect(() => {
+    if (status !== "running") return;
+    const check = () => {
+      const id = sandboxId.current;
+      if (id && AppState.currentState === "active")
+        call(`/api/sandbox/${id}`, "GET").then((response) => endIfOver(id, response)).catch(() => undefined);
+    };
+    const timer = setInterval(check, CHECK_MS);
+    const app = AppState.addEventListener("change", check);
+    return () => {
+      clearInterval(timer);
+      app.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` only reads the latest token
+  }, [status]);
 
   return {
     status,

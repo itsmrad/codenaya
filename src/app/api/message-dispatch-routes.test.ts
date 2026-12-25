@@ -14,11 +14,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  // By name: the tests below queue the other answers in call order.
-  const answer = (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
-    getFunctionName(ref) === "botPolicy:listRunning" ? [] : mocks.query(ref, args);
   return {
-    convex: { query: withEnvPlatform(answer, mocks.platform), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) },
+    convex: { query: withEnvPlatform(mocks.query, mocks.platform), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) },
   };
 });
 vi.mock("@/features/integrations/server/env/resolve-env", async (importOriginal) => ({
@@ -59,6 +56,10 @@ const post = (body: unknown) =>
     body: JSON.stringify(body),
   });
 
+/** `messageQueue.send` with no run going: idle first, then the run's reply. */
+const sent = (args: { runModel?: object }) => (args.runModel ? { state: "started", messageId: "m_assistant" } : { state: "idle" });
+const isSend = (ref: Parameters<typeof getFunctionName>[0]) => getFunctionName(ref) === "messageQueue:send";
+
 const routes = [
   {
     name: "messages",
@@ -68,7 +69,7 @@ const routes = [
     failureBody: { messageId: "m_assistant" },
     rateLimit: AGENT_MESSAGE_RATE_LIMIT,
     // How the route's Convex call carries the reply's mode and model.
-    reply: (fields: object): object => ({ role: "assistant", ...fields }),
+    reply: (fields: object): object => ({ runModel: expect.anything(), ...fields }),
   },
   {
     name: "projects/create-with-prompt",
@@ -89,15 +90,10 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
     vi.stubEnv("OPENROUTER_API_KEY", "sk-or-test");
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.auth.mockResolvedValue({ userId: "user_1" });
-    // getOwnedConversation, then getProcessingMessages (messages route only).
-    mocks.query
-      .mockResolvedValueOnce({ _id: "c1", projectId: "p1" })
-      .mockResolvedValueOnce([]);
-    mocks.mutation.mockImplementation(async (_ref, args) => {
+    mocks.query.mockResolvedValueOnce({ _id: "c1", projectId: "p1" });
+    mocks.mutation.mockImplementation(async (ref, args) => {
       if ("projectName" in args) return { projectId: "p1", conversationId: "c1", assistantMessageId: "m_assistant" };
-      if (args.role === "user") return "m_user";
-      if (args.role === "assistant") return "m_assistant";
-      return null;
+      return isSend(ref) ? sent(args) : null;
     });
     mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] });
   });
@@ -150,8 +146,7 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
     // The kill switch's read comes first; it is on.
     mocks.query.mockReset()
       .mockResolvedValueOnce(true)
-      .mockResolvedValueOnce({ _id: "c1", projectId: "p1" })
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce({ _id: "c1", projectId: "p1" });
     expect((await call(undefined, undefined, "swarm")).status).toBe(200);
     expect(getFunctionName(mocks.query.mock.calls[0][0])).toBe("swarm:isEnabled");
     expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(reply({ mode: "swarm" })));
@@ -236,7 +231,6 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
       const answers: Record<string, unknown> = {
         "promoClaims:getForServer": { opusRunsUsed: 0 },
         "system:getOwnedConversation": { _id: "c1", projectId: "p1" },
-        "system:getProcessingMessages": [],
       };
       mocks.query.mockImplementation(async (ref) => answers[getFunctionName(ref)]);
     });
@@ -260,7 +254,7 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
     it("gives the run back when creating the send throws", async () => {
       const create = mocks.mutation.getMockImplementation()!;
       mocks.mutation.mockImplementation(async (ref, args) => {
-        if (args.role === "user" || "projectName" in args) throw new Error("Convex timeout");
+        if (args.runModel || "projectName" in args) throw new Error("Convex timeout");
         return create(ref, args);
       });
 
@@ -297,6 +291,7 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
       messageId: "m_assistant",
       content: DISPATCH_FAILED_MESSAGE,
       outcome: "error",
+      ending: "error",
     });
   });
 
@@ -323,7 +318,7 @@ describe("POST /api/messages with Auto (#322)", () => {
   const queried = (name: string) =>
     mocks.query.mock.calls.filter(([ref]) => getFunctionName(ref) === name).map(([, args]) => args);
   const recordedRunModel = () =>
-    mocks.mutation.mock.calls.find(([, args]) => args.role === "assistant")?.[1].runModel;
+    mocks.mutation.mock.calls.find(([, args]) => args.runModel)?.[1].runModel;
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -336,12 +331,9 @@ describe("POST /api/messages with Auto (#322)", () => {
     const answers: Record<string, () => unknown> = {
       [FIRST_BUILD]: () => firstBuild(),
       "system:getOwnedConversation": () => ({ _id: "c1", projectId: "p1" }),
-      "system:getProcessingMessages": () => [],
     };
     mocks.query.mockImplementation(async (ref) => answers[getFunctionName(ref)]?.());
-    mocks.mutation.mockImplementation(async (_ref, args) =>
-      args.role === "assistant" ? "m_assistant" : null,
-    );
+    mocks.mutation.mockImplementation(async (ref, args) => (isSend(ref) ? sent(args) : null));
     mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] });
   });
 
@@ -419,7 +411,7 @@ describe("POST /api/messages with Auto (#322)", () => {
   it("routes an Ask / Plan first run on Auto as a plan, and any other as a build", async () => {
     const tasks = () => vi.mocked(autoRouteModel).mock.calls.map(([, task]) => task);
     mocks.mutation.mockImplementation(async (_ref, args) =>
-      "projectName" in args ? { projectId: "p1", conversationId: "c1" } : args.role === "assistant" ? "m_assistant" : null,
+      "projectName" in args ? { projectId: "p1", conversationId: "c1" } : null,
     );
 
     expect((await createWithPromptPOST(post({ prompt: "Plan a todo app", model: "auto", mode: "plan" }))).status).toBe(200);
@@ -447,9 +439,7 @@ describe("cancelling processing messages while the backend is down", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.auth.mockResolvedValue({ userId: "user_1" });
     mocks.inngestSend.mockRejectedValue(new Error("connect ECONNREFUSED 127.0.0.1:8288"));
-    mocks.mutation.mockImplementation(async (_ref, args) =>
-      args.role === "assistant" ? "m_assistant" : null,
-    );
+    mocks.mutation.mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -530,17 +520,6 @@ describe("cancelling processing messages while the backend is down", () => {
     await expect(cancelPOST(post({ projectId: "p1", undo: true, messageId: "m_stuck" }))).rejects.toThrow("restore failed");
     expect(mocks.inngestSend).toHaveBeenCalledWith({ name: "message/cancel", data: { messageId: "m_stuck" } });
   });
-
-  it("a new message clears the stuck one before reporting its own failure", async () => {
-    mocks.query
-      .mockResolvedValueOnce({ _id: "c1", projectId: "p1" })
-      .mockResolvedValueOnce([{ _id: "m_stuck" }]);
-
-    const res = await messagesPOST(post({ conversationId: "c1", message: "Hi" }));
-
-    expect(res.status).toBe(502);
-    cancelledStuckMessage();
-  });
 });
 
 describe("POST /api/messages with a preview fix prompt", () => {
@@ -552,7 +531,7 @@ describe("POST /api/messages with a preview fix prompt", () => {
     "API_KEY=[redacted]\n",
   );
   const send = (message: string) => messagesPOST(post({ conversationId: "c1", message }));
-  const stored = () => mocks.mutation.mock.calls.find(([, args]) => args.role === "user")?.[1].content as string;
+  const stored = () => mocks.mutation.mock.calls.find(([, args]) => args.runModel)?.[1].content as string;
   const dispatched = () => mocks.inngestSend.mock.calls[0][0].data.message as string;
 
   beforeEach(() => {
@@ -564,11 +543,10 @@ describe("POST /api/messages with a preview fix prompt", () => {
     mocks.auth.mockResolvedValue({ userId: "user_1" });
     const answers: Record<string, () => unknown> = {
       "system:getOwnedConversation": () => ({ _id: "c1", projectId: "p1" }),
-      "system:getProcessingMessages": () => [],
       "system:getEnvVarsForSandbox": () => [{ _id: "env_1", key: "DATABASE_URL", visibility: "secret" }],
     };
     mocks.query.mockImplementation(async (ref) => answers[getFunctionName(ref)]?.());
-    mocks.mutation.mockImplementation(async (_ref, args) => (args.role === "assistant" ? "m_assistant" : null));
+    mocks.mutation.mockImplementation(async (ref, args) => (isSend(ref) ? sent(args) : null));
     mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] });
     mocks.resolveEnv.mockResolvedValue({ publicEntries: [], secretEntries: [{ key: "DATABASE_URL", value: CANARY }], failedKeys: [] });
   });

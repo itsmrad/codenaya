@@ -13,16 +13,32 @@ export const customTheme = EditorView.theme({
     backdropFilter: "blur(2px)",
     borderRight: "none",
   },
-  ".cm-content": {
+  ".cm-scroller": {
     fontFamily: "var(--font-nerd-mono), monospace",
-    fontSize: "14px",
+    fontSize: "13.5px",
+    lineHeight: "22px",
+    scrollbarWidth: "thin",
+    scrollbarColor: "var(--input) transparent",
+  },
+  ".cm-content": { padding: "5px 0" },
+  ".cm-line": { padding: "0 6px 0 0" },
+  ".cm-lineNumbers .cm-gutterElement": { minWidth: "34px", padding: "0" },
+  // Fold arrows wait for the pointer; what is folded away keeps its arrow.
+  ".cm-foldGutter .cm-gutterElement": { width: "18px", padding: "0 1px" },
+  ".cm-foldGutter [data-open]": { opacity: 0 },
+  ".cm-gutters:hover .cm-foldGutter [data-open]": { opacity: 1 },
+  // The map beside the code shows while the editor is in use.
+  ".cm-minimap-gutter": { opacity: 0, transition: "opacity 150ms", backgroundColor: "transparent !important" },
+  "&:hover .cm-minimap-gutter, &.cm-focused .cm-minimap-gutter": { opacity: 1 },
+  "&:not(.cm-focused) .cm-indent-markers::before": { display: "none" },
+  "&:not(.cm-focused) .cm-activeLine, &:not(.cm-focused) .cm-activeLineGutter": { backgroundColor: "transparent" },
+  "@media (max-width: 767px)": {
+    ".cm-scroller": { fontSize: "13px" },
+    ".cm-lineNumbers .cm-gutterElement": { minWidth: "28px" },
+    ".cm-foldGutter .cm-gutterElement": { width: "12px", padding: "0" },
   },
   ".cm-cursor, .cm-dropCursor": {
     borderLeftWidth: "2px",
-  },
-  ".cm-scroller": {
-    scrollbarWidth: "thin",
-    scrollbarColor: "var(--input) transparent",
   },
   // Tooltips (selection actions, quick edit, autocomplete) use the app's popover tokens.
   ".cm-tooltip": {
@@ -39,11 +55,9 @@ export const EDITOR_PALETTES = {
   day: {
     ink: "#0e1526",
     stone: "#55617a",
-    coral: "#a8341f",
-    malibu: "#1f5fbf",
+    malibu: "#1b5db8",
     whiskey: "#8a4b00",
     chalky: "#7a5c00",
-    cyan: "#0b6a83",
     sage: "#2f5d3a",
     violet: "#7a4e7d",
     invalid: "#b32b17",
@@ -52,19 +66,17 @@ export const EDITOR_PALETTES = {
     highlight: "#edf2f8",
   },
   night: {
-    ink: "#dce8ff",
-    stone: "#93a4c7",
-    coral: "#e9a7a0",
-    malibu: "#7db8f4",
+    ink: "#ededed",
+    stone: "#a1a1a1",
+    malibu: "#8cc2f7",
     whiskey: "#ffb27a",
     chalky: "#ffd23f",
-    cyan: "#7fd3d9",
     sage: "#a8cf6a",
     violet: "#cfa8d2",
     invalid: "#ff8a75",
-    cursor: "#6fb1f2",
-    selection: "#213a61",
-    highlight: "#172445",
+    cursor: "#52a8ff",
+    selection: "#1a3350",
+    highlight: "#1f1f1f",
   },
 };
 
@@ -93,29 +105,19 @@ const editorColors = (p: Palette, dark: boolean) => EditorView.theme({
   },
 }, { dark });
 
-// One tag-to-colour mapping, so code reads alike in both themes.
+// One tag-to-colour mapping, so code reads alike in both themes. Names and operators stay in ink.
 const highlightStyle = (p: Palette) => HighlightStyle.define([
-  { tag: tags.keyword, color: p.violet },
-  { tag: [tags.name, tags.deleted, tags.character, tags.propertyName, tags.macroName], color: p.coral },
-  { tag: [tags.function(tags.variableName), tags.labelName], color: p.malibu },
-  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: p.whiskey },
-  { tag: [tags.definition(tags.name), tags.separator], color: p.ink },
-  {
-    tag: [tags.typeName, tags.className, tags.number, tags.changed, tags.annotation, tags.modifier, tags.self, tags.namespace],
-    color: p.chalky,
-  },
-  {
-    tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp, tags.link, tags.special(tags.string)],
-    color: p.cyan,
-  },
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.self], color: p.malibu, fontWeight: "600" },
+  { tag: [tags.typeName, tags.className, tags.namespace, tags.annotation], color: p.violet },
+  { tag: [tags.string, tags.inserted, tags.regexp, tags.processingInstruction], color: p.sage },
+  { tag: tags.number, color: p.whiskey, fontWeight: "500" },
+  { tag: [tags.bool, tags.null, tags.atom, tags.color, tags.escape], color: p.whiskey },
   { tag: [tags.meta, tags.comment], color: p.stone },
   { tag: tags.strong, fontWeight: "bold" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strikethrough, textDecoration: "line-through" },
   { tag: tags.link, color: p.stone, textDecoration: "underline" },
-  { tag: tags.heading, fontWeight: "bold", color: p.coral },
-  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: p.whiskey },
-  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: p.sage },
+  { tag: tags.heading, fontWeight: "bold" },
   { tag: tags.invalid, color: p.invalid },
 ]);
 

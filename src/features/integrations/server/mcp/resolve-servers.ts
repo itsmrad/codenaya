@@ -26,7 +26,7 @@
  * Nothing here may be logged or returned to a client.
  */
 
-import { getProvider, resolveProviderMcpUrl } from "../../catalog";
+import { connectionName, getProvider, resolveProviderMcpUrl } from "../../catalog";
 import type { ProjectScopeSelection } from "../../types";
 import { getSecretSealer, secretContext } from "../crypto";
 import { buildScopedMcpUrl } from "../scope-url";
@@ -153,12 +153,14 @@ export async function resolveMcpServers(
   entries: ReadonlyArray<{
     link: ProjectLinkRecord;
     connection: ConnectionRecord;
+    /** Which of the project's connections to this provider it is, from 1. */
+    nth?: number;
   }>,
 ): Promise<ResolveResult> {
   const servers: ResolvedMcpServer[] = [];
   const problems: ResolveProblem[] = [];
 
-  for (const { link, connection } of entries) {
+  for (const { link, connection, nth = 1 } of entries) {
     const fail = (reason: string) => {
       problems.push({
         projectConnectionId: link._id,
@@ -223,7 +225,7 @@ export async function resolveMcpServers(
     // only; OAuth access tokens are always bearer tokens.
     const placement =
       (connection.authMode === "api_key" ? provider?.apiKey : undefined) ?? DEFAULT_PLACEMENT;
-    const displayName = provider?.displayName ?? connection.label;
+    const displayName = connectionName(provider, connection.label);
 
     // ── Apply per-project scope ──
     let url: string;
@@ -270,7 +272,8 @@ export async function resolveMcpServers(
       providerId: connection.providerId,
       // Underscores rather than a hyphen: tool names must survive being used as
       // identifiers by model providers that constrain the character set.
-      namespace: connection.providerId.replace(/[^a-zA-Z0-9_]/g, "_"),
+      // Numbered from the second connection on: an agent keeps one tool per name.
+      namespace: connection.providerId.replace(/[^a-zA-Z0-9_]/g, "_") + (nth > 1 ? `_${nth}` : ""),
       displayName,
       url,
       headers: noAuth ? {} : {

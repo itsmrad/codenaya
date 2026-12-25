@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 
 import { PROMPT_EXAMPLES } from "@/features/projects/utils/prompt-examples";
+import { useHydratedReducedMotion } from "@/hooks/use-hydrated-reduced-motion";
 
+import { BoxGrass } from "./box-grass";
+import { LandScene } from "./land-scene";
 import { LandingPromptComposer } from "./landing-prompt-composer";
-import { useLandingTheme } from "./landing-theme";
-import { useHydratedReducedMotion } from "./reveal";
 
 import "./hero.css";
 
@@ -21,46 +22,6 @@ const useExample = (running: boolean) => {
   return PROMPT_EXAMPLES[index];
 };
 
-/** Each screen shape has its own drawing; the media queries match hero.css. */
-const SHAPES = [
-  ["(max-width: 700px)", "phone"],
-  ["(max-width: 1180px)", "t1024"],
-  ["(min-aspect-ratio: 5/3)", "d1920"],
-] as const;
-
-/** One layer of the still land: the whole drawing, or only the grass that stands before the text. */
-const Still = ({ theme, layer }: { theme: "light" | "dark"; layer: "back" | "front" }) => {
-  const hour = theme === "dark" ? "night" : "day";
-  const file = (shape: string) => `/landing/${shape}-${hour}${layer === "front" ? "-feet" : ""}.webp`;
-  return (
-    <picture data-theme={theme}>
-      {SHAPES.map(([media, shape]) => (
-        <source key={shape} media={media} srcSet={file(shape)} />
-      ))}
-      {/* A plain img: next/image cannot swap drawings, and re-encoding would change the inks land.js reads back.
-          Lazy, so the hidden theme's drawing is never fetched. */}
-      <img
-        data-land={layer}
-        data-hour={hour}
-        src={file("d1440")}
-        alt=""
-        aria-hidden
-        loading="lazy"
-        fetchPriority={layer === "back" ? "high" : "auto"}
-      />
-    </picture>
-  );
-};
-
-/** The visitor's own hour by day; the dark theme is always night. */
-const hourNow = (theme: "light" | "dark") => {
-  if (theme === "dark") return "night";
-  const hour = new Date().getHours();
-  return hour >= 5 && hour < 10 ? "dawn" : hour >= 10 && hour < 17 ? "day" : "dusk";
-};
-
-const savesData = () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-
 /** Clicking the empty part of the box, or Start with nothing written yet, puts the cursor in it. */
 const focusPrompt = (event: MouseEvent<HTMLDivElement>) => {
   const target = event.target as Element;
@@ -69,33 +30,11 @@ const focusPrompt = (event: MouseEvent<HTMLDivElement>) => {
 };
 
 /**
- * The hero: a headline standing in a drawn landscape, with the working prompt box
- * in its grass. The drawing is a still picture; after idle it comes alive at the
- * visitor's hour (land.js), except under reduced motion or Save-Data.
+ * The hero: a headline in the sky of a drawn land, with the working prompt box
+ * lifted over its meadow. The land moves (land-scene.tsx); the words and the box are HTML.
  */
-export const LandingHero = () => {
-  const { theme } = useLandingTheme();
-  const reduceMotion = useHydratedReducedMotion();
-  const example = useExample(!reduceMotion);
-  const scene = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (reduceMotion || savesData()) return;
-    let gone = false;
-    let sleep: (() => void) | undefined;
-    const wake = async () => {
-      const { mountLand } = await import("./land");
-      if (gone || !scene.current) return;
-      sleep = mountLand(scene.current, { printed: theme === "dark" ? "night" : "day", hour: hourNow(theme) });
-    };
-    // Safari has no requestIdleCallback. A failed import leaves the still picture.
-    const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 200));
-    idle(() => void (gone || wake().catch(() => {})));
-    return () => {
-      gone = true;
-      sleep?.();
-    };
-  }, [theme, reduceMotion]);
+export const LandingHero = ({ restrictFree }: { restrictFree?: boolean }) => {
+  const example = useExample(!useHydratedReducedMotion());
 
   return (
     <section className="land">
@@ -106,24 +45,26 @@ export const LandingHero = () => {
           {'@layer theme{[hidden][id^="S:"]{display:block!important}template[id^="B:"]+*{display:none!important}main [style*="opacity:0"]{opacity:1!important}}'}
         </style>
       </noscript>
-      <div ref={scene} className="land-scene">
-        <Still theme="light" layer="back" />
-        <Still theme="dark" layer="back" />
-        <h1 className="land-title">
-          <span>Your words, </span>
-          <span>
-            up and <i className="not-italic">running</i>
-          </span>
-        </h1>
-        <div className="land-composer" onClick={focusPrompt}>
-          <p className="land-say">
-            Describe an app. An agent writes the code in a cloud sandbox, and you watch it run.
-          </p>
-          <LandingPromptComposer placeholder={example} />
-        </div>
-        <Still theme="light" layer="front" />
-        <Still theme="dark" layer="front" />
-      </div>
+      <LandScene name="hero" className="land-scene">
+        {(pause) => (
+          <>
+            <h1 className="land-title">
+              <span>Your words, </span>
+              <span>
+                up and <i className="not-italic">running</i>
+              </span>
+            </h1>
+            <div className="land-composer" onClick={focusPrompt}>
+              {pause}
+              <p className="land-say">
+                Describe an app. An agent writes the code in a cloud sandbox, and you watch it run.
+              </p>
+              <LandingPromptComposer placeholder={example} restrictFree={restrictFree} />
+              <BoxGrass />
+            </div>
+          </>
+        )}
+      </LandScene>
     </section>
   );
 };

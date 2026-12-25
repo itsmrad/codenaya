@@ -15,10 +15,13 @@ import {
   deleteProjectBatch,
   deleteRows,
   deleteShowcaseBatch,
+  hideShowcaseEntries,
+  releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
 import { markBillingDeleted } from "./billingDeletion";
 import { stopOwnerBotRuns, stopProjectBotRuns } from "./botRuns";
+import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { normalizeWaitlistEmail } from "./waitlist";
 import { markConnectionsRemoving } from "./sandboxConnections";
@@ -215,18 +218,9 @@ async function hideProjects(
       await bumpEnvGeneration(ctx, project._id);
       // `markDeleted` stopped the owner's runs, but one may have started here since.
       await stopProjectBotRuns(ctx, project._id);
+      await stopProjectReplies(ctx, project._id);
     }
-    for (const status of ["published", "unlisted"] as const) {
-      const entry = await ctx.db
-        .query("showcaseProjects")
-        .withIndex("by_projectId_and_status", (q) =>
-          q.eq("projectId", project._id).eq("status", status),
-        )
-        .first();
-      if (entry) {
-        await ctx.db.patch("showcaseProjects", entry._id, { status: "removed", updatedAt: now });
-      }
-    }
+    await hideShowcaseEntries(ctx, project._id);
   }
   return page.isDone ? null : page.continueCursor;
 }
@@ -360,11 +354,23 @@ async function purgeUserDataBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "userWorkspacePreferences", workspacePreferences)) return false;
 
+  const pushSubscriptions = await ctx.db
+    .query("pushSubscriptions")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "pushSubscriptions", pushSubscriptions)) return false;
+
   const aiProviderKeys = await ctx.db
     .query("aiProviderKeys")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "aiProviderKeys", aiProviderKeys)) return false;
+
+  const hostingConnections = await ctx.db
+    .query("hostingConnections")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "hostingConnections", hostingConnections)) return false;
 
   const ledger = await ctx.db
     .query("creditLedger")
@@ -391,6 +397,18 @@ async function purgeUserDataBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "activationEvents", activationEvents)) return false;
 
+  const chatAppLinks = await ctx.db
+    .query("chatAppLinks")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "chatAppLinks", chatAppLinks)) return false;
+
+  const chatAppRequests = await ctx.db
+    .query("chatAppRequests")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "chatAppRequests", chatAppRequests)) return false;
+
   // Matched by user ID.
   const waitlist = await ctx.db
     .query("proWaitlist")
@@ -403,6 +421,16 @@ async function purgeUserDataBatch(
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "promoClaims", promoClaims)) return false;
+
+  const feedbackReports = await ctx.db
+    .query("feedbackReports")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  for (const report of feedbackReports) {
+    await ctx.db.delete("feedbackReports", report._id);
+    if (report.pictureId) await releaseStorageIfUnreferenced(ctx, report.pictureId);
+  }
+  if (feedbackReports.length > 0) return false;
 
   return true;
 }

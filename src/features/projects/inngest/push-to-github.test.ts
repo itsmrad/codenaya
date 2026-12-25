@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -45,7 +46,7 @@ import { gitBlobSha, pushToGithub } from "./push-to-github";
 import { asOnFailureReceives } from "./sdk-error.test-utils";
 
 /** A small in-memory GitHub: commits, trees as path → blob SHA, and refs. */
-function fakeGithub(files: Record<string, string>) {
+function fakeGithub(files: Record<string, string>, modes: Record<string, string> = {}) {
   const trees = new Map<string, Map<string, string>>();
   const commits = new Map<string, { tree: string; parents: string[]; message: string }>();
   const refs = new Map<string, string>();
@@ -79,7 +80,12 @@ function fakeGithub(files: Record<string, string>) {
     }),
     getTree: vi.fn(({ tree_sha }: { tree_sha: string }) => ({
       data: {
-        tree: [...trees.get(tree_sha)!].map(([path, sha]) => ({ path, sha, type: "blob" })),
+        tree: [...trees.get(tree_sha)!].map(([path, sha]) => ({
+          path,
+          sha,
+          type: "blob",
+          mode: modes[path] ?? "100644",
+        })),
         truncated: false,
       },
     })),
@@ -148,6 +154,7 @@ function project(opts: {
   files: Record<string, string>;
   githubSync?: object;
   more?: boolean;
+  instructions?: string;
 }) {
   mocks.query.mockImplementation(async (ref, args) => {
     switch (getFunctionName(ref)) {
@@ -173,14 +180,16 @@ function project(opts: {
           content,
           storageUrl: null,
         }));
+      case "system:getProjectById":
+        return { instructions: opts.instructions };
     }
     throw new Error(`unexpected query ${getFunctionName(ref)}`);
   });
 }
 
-const runJob = () =>
+const runJob = (data: object = {}) =>
   (pushToGithub as unknown as (ctx: unknown) => Promise<unknown>)({
-    event: { data: { projectId: "p1", userId: "user_1" } },
+    event: { data: { projectId: "p1", userId: "user_1", ...data } },
     step: { run: (_name: string, fn: () => unknown) => fn() },
   });
 
@@ -228,6 +237,43 @@ describe("pushToGithub (#343)", () => {
     expect(statuses).toEqual(["exporting", "completed"]);
   });
 
+  it("pushes only the picked files, and the rest later in one commit", async () => {
+    const gh = fakeGithub({ "a.ts": "v1", "b.ts": "v1", "gone.ts": "v1", "kept.ts": "v1" });
+    const now = {
+      runs: [
+        { prompt: "Edit a", summary: "", checkpointId: null },
+        { prompt: "Edit both", summary: "", checkpointId: "cp2" },
+      ],
+      checkpoints: { cp2: { "a.ts": "half", "b.ts": "v1" } },
+      files: { "a.ts": "v2", "b.ts": "v2", "new.ts": "v1" },
+    };
+    project(now);
+    await expect(runJob({ paths: ["a.ts", "gone.ts"] })).resolves.toMatchObject({ branch: "main", commits: 1 });
+
+    const [first] = gh.log("main");
+    expect(first.message).toBe("Update 2 files\n\n- a.ts\n- gone.ts");
+    // "gone.ts" was deleted here and picked; "kept.ts" was deleted too, but not picked.
+    expect(first.files).toEqual({ "a.ts": gh.sha("v2"), "b.ts": gh.sha("v1"), "kept.ts": gh.sha("v1") });
+    // The runs still count as not pushed.
+    const sync = savedSync();
+    expect(sync).toEqual({ ...LINKED, lastSyncedSha: gh.refs.get("main"), picked: true });
+
+    mocks.mutation.mockClear();
+    project({ ...now, githubSync: sync });
+    await expect(runJob()).resolves.toMatchObject({ commits: 1 });
+    // Not one per run: the tree between the two runs has an older "a.ts".
+    expect(gh.log("main").at(-1)!.files).toEqual({ "a.ts": gh.sha("v2"), "b.ts": gh.sha("v2"), "new.ts": gh.sha("v1") });
+    expect(savedSync()).toEqual({ ...LINKED, lastSyncedSha: gh.refs.get("main"), lastSyncedAt: PLAN_AT });
+  });
+
+  it("says so when the picked files have nothing left to push", async () => {
+    const gh = fakeGithub({ "a.ts": "v1", "b.ts": "v1" });
+    project({ runs: [], files: { "a.ts": "v1", "b.ts": "v2" } });
+    await expect(runJob({ paths: ["a.ts"] })).rejects.toThrow(/no changes left to push/);
+    expect(gh.refs.get("main")).toBe("c0");
+    expect(savedSync()).toBeUndefined();
+  });
+
   it("pushes to codenaya-sync when the branch moved elsewhere, and keeps going there", async () => {
     const gh = fakeGithub({ "index.html": "v1" });
     gh.pushElsewhere("main");
@@ -266,6 +312,43 @@ describe("pushToGithub (#343)", () => {
     await expect(runJob()).rejects.toThrow("not a fast forward");
     await expect(runJob()).resolves.toMatchObject({ branch: "codenaya-sync" });
     expect(gh.refs.get("main")).toBe("elsewhere");
+  });
+
+  describe("with a project too large for one query", () => {
+    /** `lists` are the files as each reading of the parts finds them; the last one stays. */
+    const readInParts = (...lists: Record<string, string>[]) => {
+      const answer = mocks.query.getMockImplementation()!;
+      mocks.query.mockImplementation(async (ref, args) => {
+        const name = getFunctionName(ref);
+        if (name === "files:getTransferFiles") throw new ConvexError({ code: "LIMIT_EXCEEDED", message: "Too much text" });
+        if (name !== "files:getTransferFilesPart") return answer(ref, args);
+        const files = Object.entries(lists.length > 1 ? lists.shift()! : lists[0]);
+        return {
+          files: files.map(([path]) => ({ _id: path, name: path, type: "file", storageUrl: null })),
+          texts: files.map(([fileId, content]) => ({ fileId, content })),
+          next: null,
+        };
+      });
+    };
+    const run = { prompt: "Edit", summary: "- Edited", checkpointId: null };
+
+    it("sends the files as they were at one moment, and deletes none that was only missed", async () => {
+      const gh = fakeGithub({ "a.ts": "v1", "b.ts": "v1" });
+      project({ runs: [run], files: {} });
+      const now = { "a.ts": "v2", "b.ts": "v1" };
+      readInParts({ "a.ts": "v2" }, now, now);
+      await runJob();
+      expect(gh.log("main").map(({ files }) => files)).toEqual([{ "a.ts": gh.sha("v2"), "b.ts": gh.sha("v1") }]);
+    });
+
+    it("sends nothing while the files keep changing", async () => {
+      const gh = fakeGithub({ "a.ts": "v1", "b.ts": "v1" });
+      project({ runs: [run], files: {} });
+      readInParts(...Array.from({ length: 9 }, (_, i) => ({ "a.ts": `v${i}` })));
+      await expect(runJob()).rejects.toThrow("kept changing");
+      expect(gh.log("main")).toEqual([]);
+      expect(savedSync()).toBeUndefined();
+    });
   });
 
   it("recreates a deleted sync branch on the next push", async () => {
@@ -440,6 +523,41 @@ describe("pushToGithub (#343)", () => {
     await expect(runJob()).resolves.toMatchObject({ commits: 0 });
     expect(gh.refs.get("main")).toBe(head);
     expect(mocks.github.updateRef).not.toHaveBeenCalled();
+    expect(savedSync()).toEqual({ ...LINKED, lastSyncedSha: head, lastSyncedAt: PLAN_AT });
+  });
+
+  it("does not record a sync branch when the remote moved and nothing was committed", async () => {
+    const gh = fakeGithub({ "index.html": "v1" });
+    gh.pushElsewhere("main");
+    project({ runs: [], files: { "index.html": "v1" } });
+
+    await expect(runJob()).resolves.toMatchObject({ branch: "main", commits: 0 });
+    expect(gh.refs.has("codenaya-sync")).toBe(false);
+    expect(savedSync()).toBeUndefined();
+  });
+
+  it("keeps the generated AGENTS.md that export added", async () => {
+    const gh = fakeGithub({ "index.html": "v1", "AGENTS.md": "Use green.\n" });
+    project({
+      runs: [],
+      files: { "index.html": "v1" },
+      instructions: "Use green.",
+    });
+
+    await expect(runJob()).resolves.toMatchObject({ commits: 0 });
+    expect(gh.log("main")).toEqual([]);
+  });
+
+  it("keeps an executable file's mode when its content changes", async () => {
+    fakeGithub({ "run.sh": "echo v1" }, { "run.sh": "100755" });
+    project({ runs: [], files: { "run.sh": "echo v2" } });
+
+    await runJob();
+
+    const change = vi.mocked(mocks.github.createTree).mock.calls[0][0] as {
+      tree: { path: string; mode: string }[];
+    };
+    expect(change.tree).toEqual([expect.objectContaining({ path: "run.sh", mode: "100755" })]);
   });
 
   it("never deletes a binary it could not read", async () => {

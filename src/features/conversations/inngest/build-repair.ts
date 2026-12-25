@@ -1,5 +1,6 @@
 import {
   type AgentStep,
+  APP_NOT_OPENING,
   BUILD_CHECK_UNFINISHED,
   BUILD_NOT_CHECKED,
   BUILD_VERIFIED,
@@ -24,7 +25,9 @@ import { runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
 import { findProvider, parsePublicSandboxIdOrNull, toPublicSandboxId } from "@/features/sandbox-preview/server/provider/ids";
 import { type SandboxPool, getSandboxPool } from "@/features/sandbox-preview/server/provider/registry";
 import type { Sandbox } from "@/features/sandbox-preview/server/provider/types";
+import { activeSetup } from "@/features/sandbox-preview/utils/project-setup";
 import { convex } from "@/lib/convex-client";
+import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
 import { api } from "../../../../convex/_generated/api";
 import { withoutSecretFiles } from "../../../../convex/secretFiles";
@@ -85,7 +88,7 @@ const provision = async (
   pool: SandboxPool,
   { projectId, internalKey, runId }: Pick<VerifyAndFixOptions, "projectId" | "internalKey" | "runId">,
 ) => {
-  const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
+  const rows = await readBuildFiles(internalKey, projectId);
   const pathOf = buildPathIndex(rows);
   const all: ProjectFile[] = [];
   const allUploads: Array<{ path: string; url: string }> = [];
@@ -99,6 +102,9 @@ const provision = async (
   const uploads = withoutSecretFiles(allUploads);
   // Any other project could never verify, so a repair would only spend.
   if (!projectFramework(files, [...files, ...uploads].map(({ path }) => path))) return null;
+  // The repair checks with our commands: a pass would say nothing about a project that has its own.
+  const setup = activeSetup((await convex.query(api.system.getProjectById, { internalKey, projectId }))?.settings);
+  if (setup?.installCommand || setup?.buildCommand) return null;
   const sandbox = await pool.create({
     timeoutMs: REPAIR_SANDBOX_TIMEOUT_MS,
     metadata: { projectId, runId, purpose: REPAIR_PURPOSE },
@@ -121,7 +127,7 @@ const checkError = ({ errors = [], reason }: RepairEvent) =>
   reason
     ? reason.startsWith("Error:") ? reason : `${BUILD_CHECK_UNFINISHED} (${reason})`
     : clampStepText(
-        `${errors[0]?.kind === "static" ? STATIC_CHECKS_FAILED : "Error: Build failed"}: ` +
+        `${errors[0]?.kind === "static" ? STATIC_CHECKS_FAILED : errors[0]?.kind === "open" ? APP_NOT_OPENING : "Error: Build failed"}: ` +
           errors.map(({ file, message }) => (file ? `${file}: ${message}` : message)).join("; "),
       );
 
@@ -131,14 +137,14 @@ const checkError = ({ errors = [], reason }: RepairEvent) =>
  * run's diff and revert include them (#225).
  */
 export const repairSteps = (event: RepairEvent, now = Date.now()): AgentStep[] => {
-  const { id, phase, attempt, status, reason, filesChanged = [] } = event;
+  const { id, phase, attempt, status, reason, filesChanged = [], checks } = event;
   if (phase === "verify") {
     if (status === "running") return [{ id, kind: "tool", tool: "checkBuild", status, startedAt: now }];
     // A project this check cannot build is not an error, as with the checkBuild tool.
     if (status === "done" || reason === BUILD_NOT_CHECKED) {
-      return [{ id, kind: "tool", tool: "checkBuild", status: "done", text: status === "done" ? BUILD_VERIFIED : reason, startedAt: now, endedAt: now }];
+      return [{ id, kind: "tool", tool: "checkBuild", status: "done", text: status === "done" ? BUILD_VERIFIED : reason, ...(checks ? { checks } : {}), startedAt: now, endedAt: now }];
     }
-    return [{ id, kind: "tool", tool: "checkBuild", status: "error", error: checkError(event), startedAt: now, endedAt: now }];
+    return [{ id, kind: "tool", tool: "checkBuild", status: "error", error: checkError(event), ...(checks ? { checks } : {}), startedAt: now, endedAt: now }];
   }
   if (status === "running") {
     return [{
@@ -171,7 +177,7 @@ export const repairBuild = async ({
   recordSteps,
   fallbackModel,
   ...options
-}: Pick<VerifyAndFixOptions, "projectId" | "internalKey" | "runId" | "messageId" | "model" | "onResponse" | "signal"> & {
+}: Pick<VerifyAndFixOptions, "projectId" | "internalKey" | "runId" | "messageId" | "model" | "onResponse" | "signal" | "supervised"> & {
   /** Takes over once the repairs on `model` (a cheap one) fail or change nothing. */
   fallbackModel?: VerifyAndFixOptions["model"];
   step: NonNullable<VerifyAndFixOptions["step"]>;

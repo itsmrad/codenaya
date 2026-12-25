@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils";
  */
 const BARS = {
   app: "h-full border-l border-border [&>button]:h-full [&>button]:px-4 [&>button]:text-sm sm:[&_[data-label]]:inline",
-  // The project row is full below 1440px: glyph and count only.
-  project: "[&>button]:h-8 [&>button]:rounded-lg [&>button]:px-2 [&>button]:text-xs min-[1440px]:[&_[data-label]]:inline",
+  // The project row is full in a narrow pane: glyph and count only.
+  project: "[&>button]:h-8 [&>button]:rounded-lg [&>button]:px-2 [&>button]:text-xs @min-[60rem]/ide:[&_[data-label]]:inline",
 };
 
 let slots: HTMLElement[] = [];

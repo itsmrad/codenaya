@@ -8,18 +8,15 @@ import { Switch } from "@/components/ui/switch";
 import { useBuildSignalPreferences } from "@/hooks/use-build-signals";
 import { cn } from "@/lib/utils";
 
+import { DeviceAlerts } from "./device-alerts";
 import { PictureChoice } from "./picture-choice";
-import { SettingsRow, SettingsRows, SettingsSection } from "./settings-section";
+import { SETTINGS_SWITCH, SettingsRow, SettingsRows, SettingsSection } from "./settings-section";
 
 const THEMES = [
   { value: "system", label: "System", hours: ["day", "night"] },
   { value: "light", label: "Light", hours: ["day"] },
   { value: "dark", label: "Dark", hours: ["night"] },
 ] as const;
-
-/** An edge of 3:1 by day when off, and 44 px to touch. */
-const SWITCH =
-  "relative after:absolute after:-inset-x-1.5 after:-inset-y-3.5 data-[state=unchecked]:bg-foreground/50 dark:data-[state=unchecked]:bg-foreground/20";
 
 const subscribe = () => () => {};
 
@@ -82,7 +79,7 @@ export const AppearanceSettings = () => {
               checked={mounted ? soundEnabled : false}
               onCheckedChange={toggleSound}
               aria-label="Completion sound"
-              className={SWITCH}
+              className={SETTINGS_SWITCH}
             />
           </SettingsRow>
           <SettingsRow
@@ -92,7 +89,7 @@ export const AppearanceSettings = () => {
               ? "Notifications are blocked in your browser settings."
               : permission === "unsupported"
                 ? "This browser doesn't support notifications."
-                : "Tells you when a build finishes or a tool waits for your approval, while the tab is hidden."}
+                : "Tells you when a build finishes or the agent waits for your approval or answer, while the tab is hidden."}
           >
             <Switch
               id="build-notif-switch"
@@ -100,11 +97,13 @@ export const AppearanceSettings = () => {
               disabled={permission === "denied" || permission === "unsupported"}
               onCheckedChange={toggleNotif}
               aria-label="Browser notification"
-              className={SWITCH}
+              className={SETTINGS_SWITCH}
             />
           </SettingsRow>
         </SettingsRows>
       </SettingsSection>
+
+      <DeviceAlerts />
     </>
   );
 };
