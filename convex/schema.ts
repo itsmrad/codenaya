@@ -1298,6 +1298,15 @@ export default defineSchema({
     .index("by_showcaseProjectId", ["showcaseProjectId"])
     .index("by_userId_and_showcaseProjectId_and_kind_and_createdAt", ["userId", "showcaseProjectId", "kind", "createdAt"]),
 
+  /** Plain text; a comment goes with its entry and with its author's account. */
+  showcaseComments: defineTable({
+    showcaseProjectId: v.id("showcaseProjects"),
+    authorId: v.string(),
+    body: v.string(),
+  })
+    .index("by_showcaseProjectId", ["showcaseProjectId"])
+    .index("by_authorId", ["authorId"]),
+
   showcaseVotes: defineTable({
     showcaseProjectId: v.id("showcaseProjects"),
     userId: v.string(),

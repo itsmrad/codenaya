@@ -147,7 +147,7 @@ export async function hideShowcaseEntries(ctx: MutationCtx, projectId: Id<"proje
 }
 
 /**
- * One batch of a showcase entry's teardown: votes, views, imports, events, then the entry
+ * One batch of a showcase entry's teardown: votes, views, imports, events, comments, then the entry
  * and its preview image. Returns `true` once the entry is gone.
  */
 export async function deleteShowcaseBatch(
@@ -183,6 +183,12 @@ export async function deleteShowcaseBatch(
     .withIndex("by_showcaseProjectId", (q) => q.eq("showcaseProjectId", showcase._id))
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "showcaseEvents", events)) return false;
+
+  const comments = await ctx.db
+    .query("showcaseComments")
+    .withIndex("by_showcaseProjectId", (q) => q.eq("showcaseProjectId", showcase._id))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "showcaseComments", comments)) return false;
 
   await ctx.db.delete("showcaseProjects", showcase._id);
   if (showcase.previewImageId) {

@@ -56,9 +56,11 @@ interface ReportProblemDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Focuses what led here: with no DialogTrigger, the dialog cannot. */
   returnFocus: () => void;
+  /** What the report starts with, e.g. the comment it is about. */
+  initialMessage?: string;
 }
 
-export const ReportProblemDialog = ({ open, onOpenChange, returnFocus }: ReportProblemDialogProps) => {
+export const ReportProblemDialog = ({ open, onOpenChange, returnFocus, initialMessage }: ReportProblemDialogProps) => {
   const [isSending, setIsSending] = useState(false);
 
   return (
@@ -80,7 +82,12 @@ export const ReportProblemDialog = ({ open, onOpenChange, returnFocus }: ReportP
         </DialogHeader>
         {/* Remounts on open so each report starts empty, with fresh details. */}
         {open && (
-          <ReportForm isSending={isSending} onSendingChange={setIsSending} onDone={() => onOpenChange(false)} />
+          <ReportForm
+            initialMessage={initialMessage}
+            isSending={isSending}
+            onSendingChange={setIsSending}
+            onDone={() => onOpenChange(false)}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -88,14 +95,15 @@ export const ReportProblemDialog = ({ open, onOpenChange, returnFocus }: ReportP
 };
 
 interface ReportFormProps {
+  initialMessage?: string;
   isSending: boolean;
   onSendingChange: (isSending: boolean) => void;
   onDone: () => void;
 }
 
-const ReportForm = ({ isSending, onSendingChange, onDone }: ReportFormProps) => {
+const ReportForm = ({ initialMessage = "", isSending, onSendingChange, onDone }: ReportFormProps) => {
   const generateUploadUrl = useMutation(api.feedback.generateUploadUrl);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialMessage);
   const [picture, setPicture] = useState<{ file: File; url: string } | null>(null);
   const [details, setDetails] = useState(() =>
     technicalDetails({
