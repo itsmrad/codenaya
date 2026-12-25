@@ -42,13 +42,18 @@ const SKETCHES = {
   },
 } as const;
 
+const APP_URL = "http://localhost:3123/made-app";
+const MADE_APP = `<!doctype html><html lang="en"><title>Bakkerij De Molen</title><body style="margin:0;font:16px sans-serif">
+<header style="display:flex;gap:16px;padding:6px 12px;background:#cf3a08;color:#fff"><b>Bakkerij De Molen</b> Bread Visit</header><h1 style="padding:12px">Fresh every morning</h1></body></html>`;
+
 /** A new project whose first build runs, with its preview on screen. The sandbox answers when `ready` does. */
 const firstBuild = async (app: App, layout: keyof typeof SKETCHES | null, ready: Promise<void>) => {
   const { page, t, projectId } = app;
   app.routes["/api/sandbox"] = async () => {
     await ready;
-    return new Response(`${JSON.stringify({ type: "ready", sandboxId: "sbx_1", previewUrl: "http://localhost:3123/logo.svg" })}\n`);
+    return new Response(`${JSON.stringify({ type: "ready", sandboxId: "sbx_1", previewUrl: APP_URL })}\n`);
   };
+  await page.route(APP_URL, (route) => route.fulfill({ contentType: "text/html", body: MADE_APP }));
   await t.run((ctx) => ctx.db.patch("projects", projectId, { firstBuildPending: true }));
   await app.file("package.json", "{}");
   const pageId = await app.file("App.tsx", STARTER_PAGE);
@@ -66,7 +71,7 @@ const firstBuild = async (app: App, layout: keyof typeof SKETCHES | null, ready:
   await page.goto(`/projects/${projectId}`);
   if (app.phone) await page.getByRole("tab", { name: "Preview" }).click({ timeout: 30_000 });
   await expect(page.getByRole("status", { name: "Agents at work" })).toBeVisible({ timeout: 30_000 });
-  return pageId;
+  return { pageId, messageId };
 };
 const bar = (app: App) => app.page.getByText("Sketch, not your app yet. Codenaya is building the real one.");
 
@@ -81,7 +86,7 @@ for (const layout of Object.keys(SKETCHES) as (keyof typeof SKETCHES)[]) {
 
 test("a sketch lies over the build card until the app shows", async ({ app }) => {
   let start = () => {};
-  const pageId = await firstBuild(app, "site", new Promise((resolve) => { start = resolve; }));
+  const { pageId, messageId } = await firstBuild(app, "site", new Promise((resolve) => { start = resolve; }));
   await expect(bar(app)).toBeVisible();
 
   // Running, but still with the starter's empty page: nothing of the user's to show.
@@ -94,8 +99,21 @@ test("a sketch lies over the build card until the app shows", async ({ app }) =>
   await app.refresh();
   await expect(bar(app)).toHaveCount(0);
   await expect(app.page.getByRole("status", { name: "Agents at work" })).toHaveCount(0);
-  await expect(app.page.locator('iframe[title="Preview"]')).toBeVisible();
+  const frame = app.page.locator('iframe[title="Preview"]');
+  const stillBuilding = app.page.getByRole("status", { name: "Still building" });
+  await expect(app.page.frameLocator('iframe[title="Preview"]').getByText("Fresh every morning")).toBeVisible();
+  await expect(stillBuilding).toBeVisible();
   await app.shot("sketch-gone");
+
+  // The bar covers nothing of the app, and the app stays in its place when the bar goes.
+  const during = (await frame.boundingBox())!;
+  expect(during.y + during.height).toBeLessThanOrEqual((await stillBuilding.boundingBox())!.y);
+  await app.t.mutation(api.system.updateMessageStatus, { internalKey: KEY, messageId, status: "completed" });
+  await app.refresh();
+  await expect(stillBuilding).toHaveCount(0);
+  await expect.poll(async () => (await frame.boundingBox())?.height ?? 0).toBeGreaterThan(during.height);
+  expect((await frame.boundingBox())!.y).toBe(during.y);
+  await app.shot("first-build-done");
 });
 
 test("a first build without a sketch keeps the usual card", async ({ app }) => {
