@@ -34,6 +34,7 @@ import {
 import { useSandbox } from "@/features/sandbox-preview/hooks/use-sandbox";
 import { useEsbuildRecovery } from "@/features/sandbox-preview/hooks/use-esbuild-recovery";
 import { useWebContainer } from "@/features/webcontainer-preview/hooks/use-webcontainer";
+import { Panes } from "./panes";
 import { PreviewAddress, previewAddressUrl } from "./preview-address";
 import { PreviewSelectToggle } from "./preview-select-toggle";
 import { expoGoUrl, OpenOnPhonePopover } from "@/features/sandbox-preview/components/open-on-phone-popover";
@@ -1049,7 +1050,7 @@ export const PreviewView = ({
             <ElementOrigin projectId={projectId} picked={picked} onOpenFile={onOpenFile} onShowChat={onShowChat} onClose={() => setPicked(null)} />
           )}
           {/* Resize the logs pane without moving or remounting the preview. */}
-          <Allotment
+          <Panes
             vertical
             defaultSizes={[300, 150]}
           >
@@ -1076,7 +1077,7 @@ export const PreviewView = ({
                 />
               )}
             </Allotment.Pane>
-          </Allotment>
+          </Panes>
         </div>
         {!showTerminal && (
           <PreviewTerminalStrip

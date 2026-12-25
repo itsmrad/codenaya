@@ -67,6 +67,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, underlineTabClassName } from "@/components/ui/tabs";
 import { Id } from "../../../../convex/_generated/dataModel";
 import { ExportPopover } from "./export-popover";
+import { Panes } from "./panes";
 import { PreviewView } from "./preview-view";
 import { SharePopover } from "@/features/share/components/share-popover";
 import { ImportNotice } from "./import-notice";
@@ -755,7 +756,7 @@ export const ProjectIdView = ({
           onDoubleClick={isMobile ? undefined : explorerPane.onDoubleClick}
         >
           {/* Phones stack the explorer above the editor. */}
-          <Allotment
+          <Panes
             key={isMobile ? "stacked" : "side-by-side"}
             vertical={isMobile}
             {...(isMobile ? { defaultSizes: STACKED_SIZES } : explorerPane.panes)}
@@ -793,7 +794,7 @@ export const ProjectIdView = ({
                 {editorMounted ? <EditorView projectId={projectId} /> : <EditorLoading />}
               </div>
             </Allotment.Pane>
-          </Allotment>
+          </Panes>
         </div>
         )}
         {mode === "board" && (
