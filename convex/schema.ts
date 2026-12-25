@@ -231,6 +231,7 @@ export const openModelCallValidator = v.object({
     outputTokens: v.number(),
     cacheReadTokens: v.number(),
     cacheWriteTokens: v.number(),
+    fullPriceCacheTokens: v.optional(v.number()),
     costUsd: v.number(),
   }),
 });
@@ -1826,6 +1827,8 @@ export default defineSchema({
     /** Parts of inputTokens served from and written to the prompt cache; absent on older rows. */
     cacheReadTokens: v.optional(v.number()),
     cacheWriteTokens: v.optional(v.number()),
+    /** The part of inputTokens another model's provider read from its cache, charged at the full input price. Absent when 0. */
+    fullPriceCacheTokens: v.optional(v.number()),
     costUsd: v.number(),
     /** The chat title's part of the totals above. The run doesn't know it: its own totals never hold it. */
     title: v.optional(v.object({
@@ -1833,6 +1836,7 @@ export default defineSchema({
       outputTokens: v.number(),
       cacheReadTokens: v.optional(v.number()),
       cacheWriteTokens: v.optional(v.number()),
+      fullPriceCacheTokens: v.optional(v.number()),
       costUsd: v.number(),
     })),
     credits: v.number(),
