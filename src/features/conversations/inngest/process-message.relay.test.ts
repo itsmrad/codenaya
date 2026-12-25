@@ -67,7 +67,8 @@ beforeEach(() => {
       "promoClaims:hasClaimForProjectOwner": true,
       "system:getRecentMessages": [],
       "system:getProjectMcpConnections": [],
-      "system:getProjectFiles": [],
+      // An app of its own, so nothing is read before the first turn.
+      "system:getProjectFiles": [{ _id: "f1", name: "index.ts", type: "file" }],
       "system:getProjectSkills": [],
     } as Record<string, unknown>)[name];
   });
