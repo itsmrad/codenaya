@@ -46,6 +46,7 @@ import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
 import { TODO_PROMPT, createUpdateTodosTool } from './tools/update-todos';
 import { TODO_TOOL } from '../run-todos';
+import { MAX_PROOF_REQUEST, PROOF_AGENT_NAME, PROOF_SYSTEM_PROMPT, parseProofPoints, proofPointsPromptSection } from './lib/proof-points';
 import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
@@ -314,7 +315,8 @@ export const processMessage = inngest.createFunction(
       const project = policy ? null : await convex.query(api.system.getProjectById, { internalKey, projectId });
       return { version: 1, admission, refusal, hasMcpConnections, ...(project?.askBefore ? { askBefore: project.askBefore } : {}),
         ...(project?.runCreditLimit ? { runCreditLimit: project.runCreditLimit } : {}),
-        ...(project?.thinkingEffort ? { effort: project.thinkingEffort } : {}) };
+        ...(project?.thinkingEffort ? { effort: project.thinkingEffort } : {}),
+        ...(project?.proof ? { proof: true } : {}) };
     });
     let admittedLimit: number | null = null;
     if (limited) {
@@ -486,7 +488,8 @@ export const processMessage = inngest.createFunction(
         return await runCap.read();
       }));
     };
-    const recordUsage = async (raw: string | undefined, pricing: ModelPricing | undefined) => {
+    /** `stepId`: for a call that is not one of the coding agent's turns, which `usageRecords` counts. */
+    const recordUsage = async (raw: string | undefined, pricing: ModelPricing | undefined, stepId?: string) => {
       const tokens = usageOfResponse(raw);
       usage.inputTokens += tokens.inputTokens;
       usage.outputTokens += tokens.outputTokens;
@@ -497,7 +500,7 @@ export const processMessage = inngest.createFunction(
       if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
       codingCostUsd += cost;
       codingTokens += tokensToward(tokens);
-      await sendUsage(`record-usage-${++usageRecords}`);
+      await sendUsage(stepId ?? `record-usage-${++usageRecords}`);
     };
 
     // Fetch recent messages for conversation context
@@ -855,7 +858,34 @@ export const processMessage = inngest.createFunction(
     // Conversation goes in messages (see onStart).
     const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy || isLead ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, runCap, internalKey, step });
     // A task checklist for the user (#257). Not in plan runs, lead chats (they plan), side questions, bots or swarm runs.
-    const todosOn = !policy && !planMode && !aside && !leads && swarm.tools.length === 0;
+    const buildsAlone = !policy && !planMode && !aside && !leads && swarm.tools.length === 0;
+    // What the run has to prove (#348), from the request alone: the agent that does the work doesn't pick them.
+    const writeProofPoints = async () => {
+      try {
+        const writer = createAgent({
+          name: PROOF_AGENT_NAME,
+          system: PROOF_SYSTEM_PROMPT,
+          model: withRequestSeen(runModel.title(0), (body) => {
+            modelRequest = { body, pricing: runModel.metering.title };
+          }),
+        });
+        const { output, raw } = await gate.run(() => writer.run(request.slice(0, MAX_PROOF_REQUEST), { step }), callOf);
+        await recordUsage(raw, runModel.metering.title, "record-proof-usage");
+        const answer = output.find((m) => m.type === "text" && m.role === "assistant");
+        if (answer?.type !== "text") return [];
+        const points = parseProofPoints(typeof answer.content === "string" ? answer.content : answer.content.map(({ text }) => text).join(""));
+        return points.length > 0 && await step.run("save-proof-points", () =>
+          convex.mutation(api.proofPoints.start, { internalKey, messageId, texts: points })) ? points : [];
+      } catch (error) {
+        if (error instanceof AccessUnconfirmedError) throw error;
+        // The run can do without them. A refusal meets the coding agent too, which reports it.
+        console.error("[process-message] proof points failed", error);
+        return [];
+      }
+    };
+    const proofPoints = buildsAlone && (budget as { proof?: true } | null)?.proof ? await writeProofPoints() : [];
+    // The points stand in the checklist's place.
+    const todosOn = buildsAlone && proofPoints.length === 0;
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -905,6 +935,7 @@ export const processMessage = inngest.createFunction(
       soloFirstBuild ? firstBuildNote : "",
       buildBotSection(policy),
       todosOn ? TODO_PROMPT : "",
+      proofPointsPromptSection(proofPoints),
       // Stays last: a supervised run's prompt is the plain one with this appended.
       supervision.promptNote,
     ].join("");
@@ -1320,7 +1351,7 @@ export const processMessage = inngest.createFunction(
     // later one to catch it up. A cancelled run stops between steps; its
     // per-inference records are its flush.
     const settleRun = async (id: string) => {
-      if (usageRecords > 0) {
+      if (usageRecords > 0 || usage.inputTokens > 0) {
         await sendUsage(id);
       }
     };

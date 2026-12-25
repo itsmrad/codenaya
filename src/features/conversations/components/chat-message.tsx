@@ -398,10 +398,11 @@ export const AssistantMessage = ({
     />
   );
 
-  const run = (status === "processing" || steps.length > 0 || added || message.todos) && (
+  const run = (status === "processing" || steps.length > 0 || added || message.todos || message.proofPoints) && (
     <AgentRun
       steps={steps}
       todos={message.todos}
+      proofPoints={message.proofPoints}
       added={added}
       status={status}
       startedAt={message._creationTime}
