@@ -57,12 +57,19 @@ it("shows nothing for an empty chat or one still loading", async () => {
   }
 });
 
-it("says what is known in full and in short, and clears it", async () => {
+it("shows nothing while the agent knows every request", async () => {
   await show();
-  await click("Remembers 6 of 6 requests");
+  expect(host.innerHTML).toBe("");
+});
+
+it("says what is known in full and in short, and clears it", async () => {
+  // Cleared after the first request and its reply.
+  chat.contextStartsAt = 2.001;
+  await show();
+  await click("Remembers 5 of 6 requests");
   expect(popover()!.textContent).toContain("4 read in full");
-  expect(popover()!.textContent).toContain("2 older");
-  expect(popover()!.textContent).toContain("0 no longer known");
+  expect(popover()!.textContent).toContain("1 older");
+  expect(popover()!.textContent).toContain("1 no longer known");
   await click("Clear the agent's memory");
   expect(chat.setFreshStart).toHaveBeenCalledExactlyOnceWith({ id: conversationId, fresh: true });
   expect(popover()).toBeNull();
@@ -76,17 +83,19 @@ it("has nothing left to clear after that", async () => {
 });
 
 it("can't be cleared during a run", async () => {
-  chat.messages = [...turns(1), { _creationTime: 9, role: "assistant", content: "", status: "processing" }];
+  chat.messages = [...turns(2), { _creationTime: 9, role: "assistant", content: "", status: "processing" }];
+  chat.contextStartsAt = 2.001;
   await show();
-  await click("Remembers 1 of 1 request");
+  await click("Remembers 1 of 2 requests");
   expect(button("Clear the agent's memory").disabled).toBe(true);
   expect(popover()!.textContent).toContain("once the run has ended");
 });
 
 it("stays open and says so when it couldn't be cleared", async () => {
   chat.setFreshStart.mockRejectedValue(new Error("offline"));
+  chat.contextStartsAt = 2.001;
   await show();
-  await click("Remembers 6 of 6 requests");
+  await click("Remembers 5 of 6 requests");
   await click("Clear the agent's memory");
   expect(toast.error).toHaveBeenCalledWith("Couldn't change the agent's memory");
   expect(popover()).toBeTruthy();

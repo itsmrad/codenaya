@@ -3,13 +3,15 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ClockArrowUpIcon, HistoryIcon, ListXIcon, PlusIcon } from "lucide-react";
+import { ClockArrowUpIcon, HistoryIcon, ListXIcon, PlusIcon, SearchIcon } from "lucide-react";
 import type { FileUIPart } from "ai";
 
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
 import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Button } from "@/components/ui/button";
 import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
+import { useIsMac } from "@/lib/hooks/use-is-mac";
+import { formatShortcutKey } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
 import { detectCredential } from "@/features/integrations/credential-guard";
@@ -387,6 +389,8 @@ export const ConversationSidebar = ({
   };
 
   const { quiet, toggleQuiet } = useQuietChat();
+  const openFind = useChatStore((state) => state.openFind);
+  const isMac = useIsMac();
   useProjectCommands({
     "new-conversation": () => {
       if (!creating.current) void handleCreateConversation();
@@ -755,6 +759,18 @@ export const ConversationSidebar = ({
             {activeConversation?.title ?? DEFAULT_CONVERSATION_TITLE}
           </div>
           <div className={actionsInSheet ? "hidden @3xl/ide:flex items-center" : "flex items-center"}>
+            {openFind && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Find in this chat"
+                title={`Find in this chat (${["mod", "f"].map((key) => formatShortcutKey(key, isMac)).join(isMac ? "" : "+")})`}
+                className="rounded-sm text-muted-foreground hover:text-foreground"
+                onClick={openFind}
+              >
+                <SearchIcon className="size-4" />
+              </Button>
+            )}
             <Button
               size="icon-sm"
               variant="ghost"
