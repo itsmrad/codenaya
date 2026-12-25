@@ -23,7 +23,8 @@
 		"smoke:daytona": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/sandbox-smoke/daytona.mts",
 		"daytona:snapshot": "node daytona/build-snapshot.mts",
 		"postinstall": "patch-package",
-		"eval:agent": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/agent-eval/run.ts"
+		"eval:agent": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/agent-eval/run.ts",
+		"bench:people": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/agent-eval/people/run.ts"
 	},
 	"overrides": {
 		"postcss": ">=8.5.23 <9",
