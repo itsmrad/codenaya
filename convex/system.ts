@@ -60,6 +60,7 @@ import {
 import { folderRepoPath, isInside, withoutPrivateFiles } from "./projectTransfer";
 import { scheduleAlert } from "./pushSubscriptions";
 import { bumpEnvGeneration } from "./runtimeHandles";
+import { isSecretPath } from "./secretFiles";
 import { markEntryChanged } from "./showcaseEntry";
 import { resolveProjectSkills } from "./skills";
 import { countProjectBuilt } from "./stats";
@@ -81,7 +82,7 @@ import { MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES, isChatImageType } from "../src/f
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 import { clampTodos } from "../src/features/conversations/run-todos";
-import { lockedPathMessage, runWrittenPaths, turnHeartbeat } from "../src/features/conversations/agent-steps";
+import { lockedPathMessage, normalizePath, runWrittenPaths, turnHeartbeat } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -669,6 +670,78 @@ export const deleteFile = mutation({
     await markEntryChanged(ctx, args.projectId);
 
     return args.fileId;
+  },
+});
+
+/** Most files one repair may change. */
+const MAX_HELD_CHANGES = 100;
+
+/**
+ * Adds a repair that passed its check in a sandbox (#350), whole or not at all. `base` is a file's
+ * text when the repair began, `content` its new text, null for no file. Returns the path of a file
+ * that is no longer as the repair found it, and then writes nothing; null when all of it is in,
+ * also when a retried step finds its own changes there.
+ */
+export const applyHeldRepair = mutation({
+  args: {
+    internalKey: v.string(),
+    projectId: v.id("projects"),
+    messageId: v.optional(v.id("messages")),
+    changes: v.array(v.object({
+      path: v.string(),
+      base: v.union(v.string(), v.null()),
+      content: v.union(v.string(), v.null()),
+    })),
+  },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { internalKey, projectId, messageId, changes }) => {
+    validateInternalKey(internalKey);
+    await assertProjectOpen(ctx, projectId);
+    await assertRunWriting(ctx, projectId, messageId);
+    if (changes.length > MAX_HELD_CHANGES) throw appError("LIMIT_EXCEEDED", "This repair changes too many files");
+
+    const find = async (path: string) => {
+      const names = path.split("/");
+      const name = names.pop()!;
+      let parentId: Id<"files"> | undefined;
+      for (const [depth, folder] of names.entries()) {
+        const found = await findSibling(ctx, { projectId, parentId, name: folder, type: "folder" });
+        // `missing`: the folders to make for it.
+        if (!found) return { parentId, missing: names.slice(depth), name, file: null };
+        parentId = found._id;
+      }
+      return { parentId, missing: [], name, file: await findSibling(ctx, { projectId, parentId, name, type: "file" }) };
+    };
+
+    for (const { path, base, content } of changes) {
+      if (normalizePath(path) !== path || isSecretPath(path)) throw appError("INVALID_ARGUMENT", "Invalid file path");
+      const { file, parentId, missing, name } = await find(path);
+      const locked = await lockedPath(ctx, projectId, file?._id ?? parentId, file ? undefined : [...missing, name].join("/"));
+      if (locked) return path;
+      // A file can't hold a folder, nor a folder take the place of a file.
+      if (!file && (await findSibling(ctx, { projectId, parentId, name: missing[0] ?? name, type: missing.length > 0 ? "file" : "folder" }))) return path;
+      const now = file ? await readFileContent(ctx, file) : null;
+      if (now !== base && now !== content) return path;
+    }
+
+    // Root files last, as in writeFiles: a preview starts once package.json is there (#254).
+    for (const { path, content } of [...changes].sort((a, b) => Number(!a.path.includes("/")) - Number(!b.path.includes("/")))) {
+      const { file, missing, name, ...place } = await find(path);
+      if (file) {
+        if (content === null) await deleteFileTree(ctx, file);
+        else if ((await readFileContent(ctx, file)) !== content) await writeFileContent(ctx, file, content);
+        continue;
+      }
+      if (content === null) continue;
+      let { parentId } = place;
+      const updatedAt = Date.now();
+      for (const folder of missing) parentId = await ctx.db.insert("files", { projectId, parentId, name: folder, type: "folder", updatedAt });
+      const fileId = await ctx.db.insert("files", { projectId, parentId, name, type: "file", updatedAt });
+      await insertFileContent(ctx, fileId, projectId, content);
+      await recordPackageJsonReady(ctx, { projectId, parentId, name });
+    }
+    await markEntryChanged(ctx, projectId);
+    return null;
   },
 });
 
