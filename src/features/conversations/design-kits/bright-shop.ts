@@ -66,7 +66,7 @@ export function Picker({ title, items, onBuy }: { title: string; items: Item[]; 
             return (
               <button key={id} aria-pressed={on} onClick={() => setPicked(on ? picked.filter((other) => other !== id) : [...picked, id])}
                 className={cn("rounded-[26px] px-3 pt-6 pb-5 text-center font-semibold text-field-foreground transition duration-200 hover:-translate-y-1.5 aria-pressed:ring-5 aria-pressed:ring-primary-foreground", TILES[index % TILES.length])}>
-                <svg viewBox="-60 -110 120 120" aria-hidden="true" className="mx-auto mb-2 h-32">{ART[art]}</svg>
+                <svg viewBox="-60 -110 120 120" aria-hidden="true" className="mx-auto mb-2 size-32">{ART[art]}</svg>
                 {name}<span className="block text-[15px] font-medium">{on ? "In your order" : "Add, $" + price}</span>
               </button>
             );

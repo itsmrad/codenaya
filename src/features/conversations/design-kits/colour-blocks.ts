@@ -61,7 +61,7 @@ export function EntryList({ title, entries, onAdd }: { title: string; entries: {
           </li>
         ))}
       </ul>
-      <form className="mt-4 flex gap-2 rounded-full bg-secondary p-1.5" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onAdd(text.trim()); setText(""); }}>
+      <form className="mt-4 flex gap-2 rounded-full border border-input bg-secondary p-1.5" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onAdd(text.trim()); setText(""); }}>
         <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Add an entry" placeholder="Add an entry" className="min-w-0 flex-1 rounded-full bg-transparent px-4 placeholder:text-muted-foreground" />
         <Button className="h-11 rounded-full px-5">Add</Button>
       </form>

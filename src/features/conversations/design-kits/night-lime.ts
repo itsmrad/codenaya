@@ -58,7 +58,7 @@ export function SessionList({ items, onBook, onAdd }: { items: { id: string; tim
           </li>
         ))}
       </ul>
-      <form className="mt-4 flex gap-2 rounded-full bg-secondary p-1.5" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onAdd(name.trim()); setName(""); }}>
+      <form className="mt-4 flex gap-2 rounded-full border border-input bg-secondary p-1.5" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onAdd(name.trim()); setName(""); }}>
         <input value={name} onChange={(event) => setName(event.target.value)} aria-label="Add a session" placeholder="Add a session" className="min-w-0 flex-1 rounded-full bg-transparent px-5 placeholder:text-muted-foreground" />
         <Button className="h-11 rounded-full px-6">Add</Button>
       </form>

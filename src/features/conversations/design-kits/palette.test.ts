@@ -36,6 +36,7 @@ describe("paletteFrom", () => {
           ...theme.fields.map((_, at) => ["field-foreground", `field-${at + 1}`])];
         for (const [front, on] of pairs) if (contrast(tokens[front], tokens[on]) < 4.5) weak.push(`${main} ${second} ${mode} ${front} ${tokens[front]} on ${on} ${tokens[on]} ${contrast(tokens[front], tokens[on]).toFixed(2)}`);
         if (contrast(tokens.ring, tokens.background) < 3) weak.push(`${main} ${mode} ring`);
+        for (const ground of ["background", "card"]) if (contrast(tokens.input, tokens[ground]) < 3) weak.push(`${main} ${mode} input on ${ground}`);
       }
     }
     expect(weak).toEqual([]);

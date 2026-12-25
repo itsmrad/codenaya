@@ -35,7 +35,7 @@ export function OrderTable({ orders, onPacked }: { orders: Order[]; onPacked: (i
             {name} {name === "All" ? orders.length : orders.filter(({ state }) => state === name).length}
           </button>
         ))}
-        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search orders" placeholder="Search" className="h-11 rounded-xl bg-secondary px-4 placeholder:text-muted-foreground max-md:w-full md:ml-auto md:w-64" />
+        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search orders" placeholder="Search" className="h-11 rounded-xl border border-input bg-secondary px-4 placeholder:text-muted-foreground max-md:w-full md:ml-auto md:w-64" />
       </div>
       <table className="w-full text-left">
         <thead className="text-[15px] text-muted-foreground"><tr><th className="w-10 py-3"><span className="sr-only">Pick</span></th><th className="font-medium max-md:pl-3">Customer</th><th className="font-medium max-md:hidden">State</th><th className="font-medium max-md:hidden">Due</th><th className="text-right font-medium">Total</th></tr></thead>

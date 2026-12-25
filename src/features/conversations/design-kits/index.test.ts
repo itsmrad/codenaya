@@ -89,6 +89,21 @@ describe.each(KITS)("%s", (name, kit) => {
     }
   });
 
+  it("keeps drawings their size in the shared Button, which shrinks an svg without a size class", () => {
+    const code = `${kit.code}\n${kit.drawings?.map((drawing) => drawing.code).join("\n") ?? ""}`;
+    // Own components that return a drawing; one that brings its size itself is safe anywhere.
+    const drawn = [...code.matchAll(/(?:function|const) ([A-Z]\w*)[^\n]*(?:\n[^\n]*)?<svg [^\n]*/g)].filter(([text]) => !/<svg [^\n]*size-/.test(text)).map(([, component]) => component);
+    for (const [button] of code.matchAll(/<(button|Button)\b[\s\S]*?<\/\1>/g))
+      for (const [tag, name] of button.matchAll(/<([A-Za-z]+)\b[^\n]*?\/?>/g)) if (name === "svg" || drawn.includes(name)) expect(tag).toMatch(/size-/);
+  });
+
+  it("gives every form field a border one can see", () => {
+    for (const theme of kit.themes) for (const mode of ["light", "dark"] as const) {
+      const tokens = kitTokens(theme, mode);
+      for (const ground of [tokens.background, tokens.card]) expect(contrast(tokens.input, ground), `${mode} ${tokens.input} on ${ground}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it("holds no finished drawing", () => {
     // A curve this long is a picture, and small models hand on every picture they see.
     expect([...kit.code.matchAll(/\sd="([^"]{40,})"/g)].map(([, path]) => path)).toEqual([]);
@@ -132,6 +147,15 @@ describe("the new looks for people", () => {
     for (const name of names) expect(renderToString(createElement(book.Sticker, { name }))).toContain('stroke="#FFF" stroke-width="18"');
     for (const animal of ["bear", "bunny", "cat"]) expect(renderToString(createElement(book.Mascot, { animal }))).toContain("<ellipse");
     expect(bannedStyles([{ path: "src/components/stickers.tsx", content: kit.drawings![0].code }], "")).toEqual([]);
+  });
+
+  it("shows what a choice is before it is picked", () => {
+    // An invented choir votes on its songs.
+    const stamp = (done: boolean) => renderToString(createElement(book.Stamp, { label: "Evening song", done, sticker: "star", onStamp: () => {} }));
+    for (const html of [stamp(false), stamp(true)]) expect(html).toContain("<svg");
+    expect(stamp(false)).toContain('aria-pressed="false"');
+    expect(stamp(false)).not.toBe(stamp(true));
+    expect(renderToString(createElement(book.Sticker, { name: "star" }))).toContain("size-full");
   });
 
   it("shows placed stickers with a name and keys, and works without any", () => {

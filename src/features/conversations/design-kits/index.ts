@@ -172,6 +172,13 @@ const mix = (over: string, under: string, share: number) => {
   return `#${top.map((value, index) => Math.round(value * share + bottom[index] * (1 - share)).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
 };
 
+/** The border of a form field: as quiet as it can be at 3:1 on every ground it stands on. */
+const seen = (text: string, grounds: string[]) => {
+  let share = 0.3;
+  while (share < 1 && grounds.some((ground) => contrastRatio(mix(text, grounds[0], share), ground) < 3)) share += 0.02;
+  return mix(text, grounds[0], share);
+};
+
 /** The starter's token names with the kit's colours. */
 export const kitTokens = (theme: KitTheme, mode: "light" | "dark"): Record<string, string> => {
   const [ground, surface, text, quiet, accent, onAccent] = theme[mode] ?? theme.light;
@@ -185,7 +192,7 @@ export const kitTokens = (theme: KitTheme, mode: "light" | "dark"): Record<strin
   return {
     background: ground, foreground: text, card: surface, "card-foreground": text, popover: surface, "popover-foreground": text,
     primary: accent, "primary-foreground": onAccent, secondary: soft, "secondary-foreground": text, muted: soft, "muted-foreground": quiet,
-    accent: soft, "accent-foreground": text, border: line, input: line, ring: contrastRatio(accent, ground) >= 3 ? accent : quiet,
+    accent: soft, "accent-foreground": text, border: line, input: seen(text, [ground, surface]), ring: contrastRatio(accent, ground) >= 3 ? accent : quiet,
     sidebar, "sidebar-foreground": inkSidebar ? ground : text,
     "sidebar-primary": active[0], "sidebar-primary-foreground": active[1],
     "sidebar-accent": inkSidebar ? mix(ground, text, 0.14) : theme.soft ? soft : line, "sidebar-accent-foreground": inkSidebar ? ground : text,
