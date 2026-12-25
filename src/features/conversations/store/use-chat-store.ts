@@ -42,6 +42,8 @@ interface ChatStore {
   /** The message picked in the search, until its chat has scrolled to it. */
   jumpTarget: { conversationId: Id<"conversations">; messageId: Id<"messages"> } | null;
   setJumpTarget: (target: ChatStore["jumpTarget"]) => void;
+  /** Opens "Find in this chat"; null while no chat with messages is open. */
+  openFind: (() => void) | null;
   /** Build, Ask / Plan or Swarm, as picked in each project. Here for the same reason. */
   chosenModes: Partial<Record<string, ComposerMode>>;
   chooseMode: (projectId: string, mode: ComposerMode) => void;
@@ -78,6 +80,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
   },
   jumpTarget: null,
   setJumpTarget: (jumpTarget) => set({ jumpTarget }),
+  openFind: null,
   chosenModes: {},
   chooseMode: (projectId, mode) =>
     set(({ chosenModes }) => ({ chosenModes: { ...chosenModes, [projectId]: mode } })),

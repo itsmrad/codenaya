@@ -179,11 +179,17 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
     await app.message("assistant", `Answer ${i}. ${"More words about it. ".repeat(20)}`);
   }
   await app.open();
-  await expect.poll(async () => {
-    const last = (await page.locator("[data-message-id]").last().boundingBox())!;
-    const button = (await page.getByRole("button", { name: "Find in this chat" }).boundingBox())!;
-    return button.y - last.y - last.height;
-  }, "the round buttons are under the chat's end").toBeGreaterThan(0);
+  const log = page.getByRole("log");
+  await expect(log.locator("[data-message-id]").last()).toBeVisible();
+  /** From the last message to the message box; below 0 while the chat still glides to its end. */
+  const gap = () => log.evaluate((node) => {
+    const last = [...node.querySelectorAll("[data-message-id]")].at(-1)!;
+    return Math.round(node.parentElement!.querySelector(".chat-composer")!.getBoundingClientRect().top - last.getBoundingClientRect().bottom);
+  });
+  await expect.poll(gap, "the chat opens at its end").toBeGreaterThanOrEqual(0);
+  // The messages' own padding is 16 px.
+  expect(await gap(), "no empty strip between the chat and the message box").toBeLessThanOrEqual(40);
+  await expect(page.getByText(/^Remembers \d/), "nothing to say while the agent knows it all").toHaveCount(0);
   await app.look("chat-end");
   const model = page.getByRole("combobox", { name: "Agent model" });
   const name = model.getByText("GPT-5.6 Luna");
@@ -195,15 +201,10 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   } else {
     expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth), "the model's name is whole").toBeLessThanOrEqual(0);
   }
-  // A tall screen has to go back by more than one to leave the end.
-  await expect(async () => {
-    await page.getByRole("button", { name: "Previous request" }).click();
-    await expect(page.getByRole("button", { name: "Scroll to bottom" })).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
-  expect(await page.getByRole("log").evaluate((log) => {
-    const text = log.firstElementChild!.getBoundingClientRect().bottom;
-    return Math.min(...[...log.querySelectorAll("button")].filter((button) => !button.closest("[data-message-id]")).map((button) => button.getBoundingClientRect().top)) - text;
-  }), "no round button covers the messages").toBeGreaterThanOrEqual(0);
+  await log.hover();
+  await page.mouse.wheel(0, -900);
+  await expect.poll(gap, "scrolled up").toBeLessThan(0);
+  expect(await log.evaluate((node) => [...node.querySelectorAll("button")].filter((button) => !button.closest("[data-message-id]")).length), "no button over or under the messages").toBe(0);
   await app.look("chat-middle");
   await app.box.click();
   // Playwright's Safari says it is on a Mac.
@@ -219,6 +220,9 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   await expect(field).toHaveCount(0);
   await expect(app.box).toBeFocused();
   await app.look("find-closed");
+  await app.press("Find in this chat");
+  await expect(field).toBeFocused();
+  await app.look("find-from-button");
 });
 
 test("run an earlier request again, and Continue", async ({ app }) => {
