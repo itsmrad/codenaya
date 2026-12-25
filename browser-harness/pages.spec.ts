@@ -243,7 +243,7 @@ test("the settings for keys, skills and Slack", async ({ app }) => {
   await expect(page.getByText("No API keys yet")).toBeVisible({ timeout: 30_000 });
   await app.look("settings-keys-empty");
   const addKey = (key: { provider: "openai" | "custom"; label: string; maskedPreview: string; baseUrl?: string }) =>
-    t.mutation(api.system.createAiProviderKey, { internalKey: KEY, userId: ALICE, ...key, ...SEALED });
+    t.mutation(api.system.createAiProviderKey, { internalKey: KEY, userId: ALICE, secretRef: "n", ...key, ...SEALED });
   await addKey({ provider: "openai", label: "Work key", maskedPreview: "••••1234" });
   await addKey({ provider: "custom", label: "The key of the office's own model server", maskedPreview: "••••5678", baseUrl: "https://models.example.com/v1" });
   await t.run(async (ctx) => {
