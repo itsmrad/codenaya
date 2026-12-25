@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from "react";
 
+import { cn } from "@/lib/utils";
 import { foregroundFor } from "@/features/projects/theme";
 import { type Sketch, sketchSchema } from "../sketch";
 
@@ -13,10 +14,13 @@ const FONTS: Record<Sketch["font"], string> = {
   mono: "ui-monospace, Menlo, monospace",
 };
 
+/** By number of items, so that no row ends in a hole. */
+const WIDE_COLUMNS = ["", "", "", "@2xl:grid-cols-3", "@3xl:grid-cols-4"];
+
 type Section = Sketch["sections"][number];
 
 const BOX = "min-w-0 rounded-xl bg-(--sketch-surface) p-4";
-const TITLE = "truncate text-sm font-semibold";
+const TITLE = "text-[15px] leading-5 font-semibold [overflow-wrap:anywhere]";
 const TEXT = "mt-1 text-[13px] leading-5 [overflow-wrap:anywhere]";
 
 const Heading = ({ children }: { children: string }) => <p className="mb-3 text-lg font-semibold">{children}</p>;
@@ -41,10 +45,10 @@ const Rows = ({ section }: { section: Section }) => (
 const Boxes = ({ section, picture = false }: { section: Section; picture?: boolean }) => (
   <div>
     <Heading>{section.title}</Heading>
-    <div className="grid grid-cols-1 gap-3 @md:grid-cols-2 @3xl:grid-cols-4">
+    <div className={cn("grid grid-cols-1 gap-3 @sm:grid-cols-2", WIDE_COLUMNS[section.items.length])}>
       {section.items.map((item, index) => (
         <div key={index} className={BOX}>
-          {picture && <div className="mb-3 aspect-[4/3] rounded-lg bg-(--sketch-line)" />}
+          {picture && <div className="mb-3 aspect-[4/3] rounded-lg bg-(--sketch-tint)" />}
           <p className={TITLE}>{item.title}</p>
           <p className={TEXT}>{item.text}</p>
         </div>
@@ -73,6 +77,7 @@ const SketchPage = ({ sketch }: { sketch: Sketch }) => {
         "--sketch-accent": sketch.accent,
         "--sketch-on-accent": foregroundFor(sketch.accent),
         "--sketch-line": `color-mix(in srgb, ${sketch.text} 16%, transparent)`,
+        "--sketch-tint": `color-mix(in srgb, ${sketch.accent} 22%, ${sketch.background})`,
         background: sketch.background,
         color: sketch.text,
         fontFamily: FONTS[sketch.font],
