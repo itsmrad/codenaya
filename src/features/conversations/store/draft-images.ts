@@ -124,6 +124,13 @@ const setDraftImages = (draftKey: string, update: (previous: PromptInputFile[]) 
 export const leavingDraftImages = (draftKey: string, sent: { id?: string }[]) =>
   readChatDraft(draftKey).imageIds.filter((id) => isLost(id) || sent.some((file) => file.id === id));
 
+/** Takes a sent message's pictures out of its draft, and deletes them. */
+export const dropDraftImages = (draftKey: string, sent: { id?: string }[]) => {
+  const leaving = leavingDraftImages(draftKey, sent);
+  updateChatDraft(draftKey, { imageIds: readChatDraft(draftKey).imageIds.filter((id) => !leaving.includes(id)) });
+  forgetDraftImages(leaving);
+};
+
 let swept = false;
 /** Once per page: deletes pictures that are too old or that no saved draft has, such as after a closed tab. */
 const sweep = () => {
@@ -156,6 +163,13 @@ const load = async (imageIds: string[]) => {
   }
   setState({ images });
   giveUp();
+};
+
+/** A draft's pictures outside a component, read back first if this page hasn't yet. */
+export const loadDraftImages = async (draftKey: string) => {
+  const { imageIds } = readChatDraft(draftKey);
+  await load(imageIds);
+  return { files: imageIds.flatMap((id) => state.images.get(id) ?? []), lost: imageIds.some(isLost) };
 };
 
 onClearChatDrafts(() => {

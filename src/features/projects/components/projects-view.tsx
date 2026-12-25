@@ -18,6 +18,7 @@ import { takePendingTemplate } from "@/features/templates/utils/pending-template
 import { useArchivedProjects, useProjects } from "../hooks/use-projects";
 import { useDashboardTab } from "../hooks/use-dashboard-tab";
 import { useLinkedPrompt } from "../hooks/use-linked-prompt";
+import { useStartPictures } from "../hooks/use-start-pictures";
 import { useCreateProjectFromPrompt } from "../hooks/use-create-project-from-prompt";
 import { clearPendingPrompt, peekPendingPrompt, peekPendingPromptDraft, resumePendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
 import {
@@ -54,6 +55,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
 
   const allProjects = useProjects();
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
+  const pictures = useStartPictures();
   const [tab, setTab] = useDashboardTab();
   const [linkedPrompt, dropLinkedPrompt] = useLinkedPrompt(true);
   // The archived list is only needed on that tab, or to tell a first visit from "everything is archived".
@@ -162,6 +164,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const composer = (
     <PromptComposer
       key={`${generation}:${linkedPrompt ?? ""}`}
+      pictures={pictures}
       initialPrompt={handoff.draft?.prompt ?? linkedPrompt}
       initialMode={handoff.draft?.mode}
       initialFramework={handoff.draft?.framework}

@@ -1,15 +1,13 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { validateInternalKey } from "./internalKey";
+import { readRun } from "./messageSteps";
 import { getUnclaimedStorage, releaseBlobs } from "./projectCascade";
 import { proofPointValidator } from "./schema";
 import { MAX_CHAT_IMAGE_BYTES, isChatImageType } from "../src/features/conversations/chat-images";
-import { MAX_PROOF_POINTS, clampProofResult, clampProofTexts } from "../src/features/conversations/proof-points";
-
-/** Runs of a project whose pictures are kept. Older receipts keep their words. */
-export const MAX_PICTURED_RUNS = 10;
+import { MAX_PICTURED_RUNS, MAX_PROOF_POINTS, clampProofResult, clampProofTexts, currentProof } from "../src/features/conversations/proof-points";
 
 const runningReply = async (ctx: MutationCtx, messageId: Id<"messages">) => {
   const message = await ctx.db.get("messages", messageId);
@@ -82,11 +80,25 @@ export const finish = mutation({
     for (const id of old) {
       const reply = await ctx.db.get("messages", id);
       if (reply?.proofPoints) {
-        await ctx.db.patch("messages", id, { proofPoints: reply.proofPoints.map((point) => ({ ...point, pictureId: undefined })) });
+        await ctx.db.patch("messages", id, { proofPoints: reply.proofPoints.map(({ pictureId, ...point }) => pictureId ? { ...point, pictureGone: true as const } : point),
+        });
       }
     }
     await dropImages(ctx, kept.filter(({ proofOf }) => proofOf && old.has(proofOf)));
     return true;
+  },
+});
+
+/** The points as they stand at the end of the run, for its reply. */
+export const standing = query({
+  args: { internalKey: v.string(), messageId: v.id("messages") },
+  returns: v.array(proofPointValidator.pick("text", "status")),
+  handler: async (ctx, { internalKey, messageId }) => {
+    validateInternalKey(internalKey);
+    const message = await ctx.db.get("messages", messageId);
+    if (!message?.proofPoints) return [];
+    const { steps } = await readRun(ctx, message);
+    return currentProof(message.proofPoints, message.proofCheckedAt, steps).map(({ text, status }) => ({ text, status }));
   },
 });
 

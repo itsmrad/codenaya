@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 
 import { Glyph } from "@/components/glyph/glyph";
@@ -25,6 +25,7 @@ import {
   type NodeKind,
 } from "../graph";
 import { useSources } from "../use-sources";
+import { FileOrigin } from "./file-origin";
 
 const KIND_LABELS: Record<NodeKind, string> = { page: "Pages", component: "Components", data: "Data and logic" };
 const ACTIVITY = {
@@ -34,10 +35,10 @@ const ACTIVITY = {
   read: { glyph: "reading", label: "Read" },
 } as const satisfies Record<Activity, object>;
 
-const NODE_WIDTH = 208;
+const NODE_WIDTH = 240;
 const NODE_HEIGHT = 44;
 const ROW = 54;
-const COLUMN = NODE_WIDTH + 88;
+const COLUMN = NODE_WIDTH + 72;
 const HEADING = 36;
 const INDENT = 14;
 
@@ -66,6 +67,8 @@ interface ViewProps {
   edges: Edge[];
   activity: ReadonlyMap<string, Activity>;
   onPick: (node: MapNode) => void;
+  /** The control that tells where a file came from; nothing for a folder. */
+  originOf: (node: MapNode) => ReactNode;
 }
 
 const ActivityMark = ({ state }: { state: Activity | undefined }) => {
@@ -78,7 +81,7 @@ const FolderArrow = ({ open }: { open: boolean }) => (
   <ChevronRightIcon aria-hidden="true" className={cn("size-3.5 shrink-0 text-muted-foreground", open && "rotate-90")} />
 );
 
-const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
+const MapDrawing = ({ columns, edges, activity, onPick, originOf }: ViewProps) => {
   const [focused, setFocused] = useState<string | null>(null);
   const placed = new Map<string, Placed>();
   columns.forEach(({ nodes }, column) =>
@@ -89,11 +92,21 @@ const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
   const uses = new Map<string, number>();
   const usedBy = new Map<string, number>();
   const near = new Set<string>();
+  const isStrong = ({ from, to }: Edge) => from === focused || to === focused;
   for (const { from, to } of edges) {
     uses.set(from, (uses.get(from) ?? 0) + 1);
     usedBy.set(to, (usedBy.get(to) ?? 0) + 1);
-    if (from === focused || to === focused) near.add(from).add(to);
+    if (isStrong({ from, to })) near.add(from).add(to);
   }
+  const draw = ({ from, to }: Edge) => {
+    const line = lineOf(placed.get(from)!, placed.get(to)!);
+    return (
+      <g key={`${from}\n${to}`}>
+        <path d={line.d} fill="none" stroke="currentColor" />
+        <circle cx={line.x} cy={line.y} r={2.5} fill="currentColor" />
+      </g>
+    );
+  };
   const width = columns.length * COLUMN;
   const height = HEADING + Math.max(...columns.map(({ nodes }) => nodes.length)) * ROW;
 
@@ -101,17 +114,10 @@ const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
     // Reached with Tab through its nodes, which scroll into view by themselves.
     <div className="min-h-0 flex-1 overflow-auto">
       <div className="relative m-4 md:m-6" style={{ width, height }}>
-        <svg aria-hidden="true" width={width} height={height} className="absolute inset-0 overflow-visible">
-          {edges.map(({ from, to }) => {
-            const line = lineOf(placed.get(from)!, placed.get(to)!);
-            const strong = from === focused || to === focused;
-            return (
-              <g key={`${from}\n${to}`} className={strong ? "text-foreground" : focused && near.size > 0 ? "text-foreground/10" : "text-foreground/25"}>
-                <path d={line.d} fill="none" stroke="currentColor" />
-                <circle cx={line.x} cy={line.y} r={2.5} fill="currentColor" />
-              </g>
-            );
-          })}
+        <svg aria-hidden="true" width={width} height={height} className="absolute inset-0 overflow-visible text-foreground">
+          {/* Faint as one group: many lines into one file would add up to a solid band. */}
+          <g className={near.size > 0 ? "opacity-10" : "opacity-25"}>{edges.filter((edge) => !isStrong(edge)).map(draw)}</g>
+          {edges.filter(isStrong).map(draw)}
         </svg>
         {columns.map(({ kind, nodes }, column) => (
           <section key={kind} aria-label={KIND_LABELS[kind]}>
@@ -124,21 +130,24 @@ const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
                 const state = activity.get(node.path);
                 const folder = folderOf(node.path);
                 return (
-                  <li key={node.path} className="absolute" style={{ left: x, top: y, width: NODE_WIDTH - node.depth * INDENT }}>
+                  <li
+                    key={node.path}
+                    onPointerEnter={() => setFocused(node.path)}
+                    onPointerLeave={() => setFocused(null)}
+                    className={cn(
+                      "absolute flex rounded-md border bg-card hover:border-foreground/40 motion-safe:transition-colors",
+                      (near.has(node.path) || state) && "border-foreground/40",
+                    )}
+                    style={{ left: x, top: y, width: NODE_WIDTH - node.depth * INDENT, height: NODE_HEIGHT }}
+                  >
                     <button
                       type="button"
                       title={node.path}
                       aria-expanded={node.folder?.open}
                       onClick={() => onPick(node)}
-                      onPointerEnter={() => setFocused(node.path)}
-                      onPointerLeave={() => setFocused(null)}
                       onFocus={() => setFocused(node.path)}
                       onBlur={() => setFocused(null)}
-                      style={{ height: NODE_HEIGHT }}
-                      className={cn(
-                        "flex w-full items-center gap-2 rounded-md border bg-card px-2.5 text-left outline-none hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-colors",
-                        (near.has(node.path) || state) && "border-foreground/40",
-                      )}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {node.folder && <FolderArrow open={node.folder.open} />}
                       <span className="min-w-0 flex-1">
@@ -152,6 +161,7 @@ const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
                       </span>
                       <ActivityMark state={state} />
                     </button>
+                    {originOf(node)}
                   </li>
                 );
               })}
@@ -163,7 +173,7 @@ const MapDrawing = ({ columns, edges, activity, onPick }: ViewProps) => {
   );
 };
 
-const MapList = ({ columns, edges, activity, onPick }: ViewProps) => (
+const MapList = ({ columns, edges, activity, onPick, originOf }: ViewProps) => (
   <div className="min-h-0 flex-1 overflow-y-auto">
     <div className="mx-auto max-w-3xl space-y-8 p-4 md:p-6">
       {columns.map(({ kind, nodes }) => (
@@ -175,17 +185,20 @@ const MapList = ({ columns, edges, activity, onPick }: ViewProps) => (
               const users = edges.filter(({ to }) => to === node.path).map(({ from }) => nameOf(from));
               return (
                 <li key={node.path} className="py-2 text-[13px]" style={{ paddingLeft: node.depth * INDENT }}>
-                  <button
-                    type="button"
-                    aria-expanded={node.folder?.open}
-                    onClick={() => onPick(node)}
-                    className="flex min-h-7 w-full items-center gap-2 rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
-                  >
-                    {node.folder && <FolderArrow open={node.folder.open} />}
-                    <span className="min-w-0 font-medium break-words [overflow-wrap:anywhere]">{node.path}</span>
-                    {node.folder && <span className="shrink-0 text-muted-foreground">{filesText(node.folder.files)}</span>}
-                    <ActivityMark state={activity.get(node.path)} />
-                  </button>
+                  <div className="flex items-start">
+                    <button
+                      type="button"
+                      aria-expanded={node.folder?.open}
+                      onClick={() => onPick(node)}
+                      className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                    >
+                      {node.folder && <FolderArrow open={node.folder.open} />}
+                      <span className="min-w-0 font-medium break-words [overflow-wrap:anywhere]">{node.path}</span>
+                      {node.folder && <span className="shrink-0 text-muted-foreground">{filesText(node.folder.files)}</span>}
+                      <ActivityMark state={activity.get(node.path)} />
+                    </button>
+                    {originOf(node)}
+                  </div>
                   {imports.length > 0 && <p className="break-words text-muted-foreground">Imports {imports.join(", ")}</p>}
                   {users.length > 0 && <p className="break-words text-muted-foreground">Used by {users.join(", ")}</p>}
                 </li>
@@ -207,11 +220,13 @@ export const AppMap = ({
   projectId,
   visible,
   onOpenFile,
+  onShowChat,
 }: {
   projectId: Id<"projects">;
   /** Reads and draws nothing while another view is in front; the opened folders stay. */
   visible: boolean;
   onOpenFile: (fileId: Id<"files">) => void;
+  onShowChat: () => void;
 }) => {
   const [view, setView] = useState<"map" | "list">("map");
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -260,6 +275,10 @@ export const AppMap = ({
     columns: graph.columns,
     edges: graph.edges,
     activity: runActivity(steps, graph.nodeFor),
+    originOf: ({ path, folder }) => {
+      const fileId = folder ? undefined : project.ids.get(path);
+      return fileId && <FileOrigin projectId={projectId} fileId={fileId} name={nameOf(path)} onShowChat={onShowChat} />;
+    },
     onPick: ({ path, folder }) => {
       const fileId = project.ids.get(path);
       if (!folder) {
@@ -283,23 +302,25 @@ export const AppMap = ({
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-3 border-b px-4 py-1.5 md:px-6">
-        <div className="min-w-0 flex-1 text-xs text-muted-foreground">
-          <p>{note}</p>
-          {run && sources?.lines && <p>New files get their lines when the run ends.</p>}
-          {steps.some(({ tool, targets = [] }) => tool === "delegateTasks" && targets.length > 1) && <p>Only the main agent&apos;s steps are marked, not those of its workers.</p>}
+      {graph.columns.length > 0 && (
+        <div className="flex shrink-0 items-center gap-3 border-b px-4 py-1.5 md:px-6">
+          <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+            <p>{note}</p>
+            {run && sources?.lines && <p>New files get their lines when the run ends.</p>}
+            {steps.some(({ tool, targets = [] }) => tool === "delegateTasks" && targets.length > 1) && <p>Only the main agent&apos;s steps are marked, not those of its workers.</p>}
+          </div>
+          <ToggleGroup
+            type="single"
+            value={view}
+            // Radix clears the value when the pressed item is clicked again; keep it.
+            onValueChange={(next) => next && setView(next as typeof view)}
+            aria-label="Show as"
+          >
+            <ToggleGroupItem value="map" className="h-8 px-3 text-[13px] max-md:h-11">Map</ToggleGroupItem>
+            <ToggleGroupItem value="list" className="h-8 px-3 text-[13px] max-md:h-11">List</ToggleGroupItem>
+          </ToggleGroup>
         </div>
-        <ToggleGroup
-          type="single"
-          value={view}
-          // Radix clears the value when the pressed item is clicked again; keep it.
-          onValueChange={(next) => next && setView(next as typeof view)}
-          aria-label="Show as"
-        >
-          <ToggleGroupItem value="map" className="h-8 px-3 text-[13px] max-md:h-11">Map</ToggleGroupItem>
-          <ToggleGroupItem value="list" className="h-8 px-3 text-[13px] max-md:h-11">List</ToggleGroupItem>
-        </ToggleGroup>
-      </div>
+      )}
       {!rows ? (
         <Notice>Loading the files…</Notice>
       ) : graph.columns.length === 0 ? (

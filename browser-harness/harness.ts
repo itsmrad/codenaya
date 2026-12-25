@@ -56,7 +56,11 @@ export class App {
       // Links to pages that are not in the harness are looked up ahead.
       if (response.status() >= 400 && !response.url().includes("_rsc=") && !response.headers()[CHOSEN]) this.errors.push(`${response.status()} ${response.url()}`);
     });
-    page.on("pageerror", (error) => this.errors.push(`uncaught: ${error.message}`));
+    // WebKit reports a link looked up ahead as an error when the test leaves the page before the answer.
+    const leftBehind = /^\/localhost:3123\/\S*[?&]_rsc=\S+ due to access control checks\.$/;
+    page.on("pageerror", ({ message }) => {
+      if (!(this.name.startsWith("webkit-") && leftBehind.test(message))) this.errors.push(`uncaught: ${message}`);
+    });
     await page.exposeFunction("__convex", async (kind: "query" | "mutation" | "action", name: string, args: Record<string, Value>) => {
       try {
         const run = alice[kind] as (ref: unknown, args: unknown) => Promise<unknown>;

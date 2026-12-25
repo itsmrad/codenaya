@@ -393,3 +393,47 @@ test("a bot pipeline that waits", async ({ app }) => {
   await page.keyboard.press("Escape");
   await expect(edit).toBeFocused();
 });
+
+test("what a run proved, and one that was stopped halfway", async ({ app }) => {
+  const { page } = app;
+  const startedAt = Date.now() - 60_000;
+  const step = (id: string, tool: string, more: object = {}) =>
+    ({ id, kind: "tool" as const, tool, status: "done" as const, startedAt, endedAt: startedAt + 5_000, ...more });
+  const write = step("write", "editFile", { targets: ["App.tsx"] });
+  const points = ["The form asks for a name and an email", "Sending the form shows a thank you message", "A wrong email address is refused with a message beside the field"];
+  await app.message("user", "Add a contact form");
+  await app.message("assistant", "I stopped halfway.", {
+    status: "cancelled", steps: [write], proofPoints: points.map((text) => ({ text, status: "unchecked" as const })),
+  });
+  await app.message("user", "Go on");
+  const pictureId = await app.t.run((ctx) => ctx.storage.store(new Blob(["x"], { type: "image/jpeg" })));
+  await app.message("assistant", "The form is there.\n\n**Points:** 1 of 3 points failed.", {
+    steps: [write, step("check", "checkBuild", { text: "Build verified" })],
+    proofCheckedAt: startedAt + 5_000,
+    proofPoints: [
+      { text: points[0], status: "verified", steps: ['Look for "Your email"'], pictureId },
+      { text: points[1], status: "failed", note: "The text the last step looks for did not come up.", steps: ['Type "Ada" in "Name"', 'Click "Send"', 'Look for "Thank you"'], changed: true, pictureId },
+      { text: points[2], status: "unchecked", note: "Step 2 could not be done: not found on the page.", steps: ['Type "x" in "Email"', 'Click "Send"', 'Look for "not an email"'], pictureGone: true },
+    ],
+  });
+  await app.open();
+  const [stopped, proved] = [page.getByRole("list", { name: "What this run proved" }).first(), page.getByRole("list", { name: "What this run proved" }).last()];
+  await expect(proved).toBeVisible();
+  await expect(page.getByText("This run ended before its points were tried in the app.")).toHaveCount(1);
+  await expect(page.getByRole("status", { name: "Run outcome: 1 of 3 points failed" })).toBeVisible();
+  await app.look("proof");
+  for (const index of [1, 2]) await proved.locator("summary").nth(index).click();
+  await expect(proved.getByText('Click "Send"').first()).toBeVisible();
+  await expect(proved.getByText("The picture is gone.")).toBeVisible();
+  await proved.getByText("The picture is gone.").scrollIntoViewIfNeeded();
+  await app.look("proof-steps");
+  await stopped.scrollIntoViewIfNeeded();
+  await app.look("proof-stopped");
+  const fix = page.getByRole("button", { name: /^Fix this one/ });
+  await expect(fix).toHaveCount(1);
+  await fix.click();
+  await expect.poll(() => app.posts.filter(({ path }) => path === "/api/messages").length).toBe(1);
+  const { message } = app.posts.find(({ path }) => path === "/api/messages")!.body as { message: string };
+  expect(message).toContain(points[1]);
+  expect(message).not.toContain(points[0]);
+});

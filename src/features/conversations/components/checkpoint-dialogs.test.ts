@@ -1,12 +1,23 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import type { Checkpoint } from "../hooks/use-checkpoints";
-import { CheckpointHistoryDialog } from "./checkpoint-dialogs";
+import { CheckpointHistoryDialog, RestoreCheckpointDialog } from "./checkpoint-dialogs";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("../hooks/use-checkpoints", () => ({ useForkFromCheckpoint: () => vi.fn() }));
+const useRestoreInfo = vi.hoisted(() => vi.fn());
+vi.mock("../hooks/use-checkpoints", () => ({
+  useForkFromCheckpoint: () => vi.fn(), useRestoreCheckpoint: () => vi.fn(), useRunChanges: () => [], useRestoreInfo,
+}));
+vi.mock("@/components/ui/alert-dialog", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => createElement("div", null, children);
+  return {
+    AlertDialog: wrapper, AlertDialogContent: wrapper, AlertDialogHeader: wrapper, AlertDialogTitle: wrapper,
+    AlertDialogDescription: wrapper, AlertDialogFooter: wrapper, AlertDialogCancel: wrapper,
+    AlertDialogAction: ({ children, disabled }: { children: ReactNode; disabled?: boolean }) => createElement("button", { disabled }, children),
+  };
+});
 
 // Render the body in Node without Radix's browser portal.
 vi.mock("@/components/ui/dialog", () => {
@@ -47,4 +58,35 @@ it("shows resolved checkpoints without the loading or empty state", () => {
 it("gives a checkpoint's name its own line on a phone", () => {
   const html = render([{ _id: "checkpoint" as Checkpoint["_id"], _creationTime: 0, label: "Before edit", fileCount: 1 } as Checkpoint]);
   expect(html).toMatch(/<li class="flex flex-wrap[^>]*><div class="[^"]*max-sm:basis-full/);
+});
+
+const renderRestore = () => renderToStaticMarkup(createElement(RestoreCheckpointDialog, {
+  checkpoint: { _id: "checkpoint" as Checkpoint["_id"], _creationTime: 0, label: "Before edit", fileCount: 1 } as Checkpoint,
+  onOpenChange: () => {},
+}));
+const API = { repo: "octocat/api", path: "api", sendsTo: "octocat/site" };
+
+beforeEach(() => { useRestoreInfo.mockReset(); });
+
+it("shows how the app looked before a restore", () => {
+  useRestoreInfo.mockReturnValue({ picture: { url: "https://files.test/1", takenAt: 0 }, oldRepository: null });
+  const html = renderRestore();
+  expect(html).toMatch(/<img[^>]*src="https:\/\/files\.test\/1"[^>]*alt="[^"]+"|<img[^>]*alt="[^"]+"[^>]*src="https:\/\/files\.test\/1"/);
+  expect(html).not.toContain("no longer connected");
+});
+
+it("warns where the files of a removed second repository go", () => {
+  useRestoreInfo.mockReturnValue({ picture: null, oldRepository: API });
+  expect(renderRestore()).toContain("Your next push sends them to octocat/site.");
+  useRestoreInfo.mockReturnValue({ picture: null, oldRepository: { ...API, sendsTo: null } });
+  const html = renderRestore();
+  expect(html).toContain("no longer connected");
+  expect(html).not.toContain("Your next push");
+});
+
+it("can't be confirmed before the warning had its chance, but can when it failed to load", () => {
+  useRestoreInfo.mockReturnValue(undefined);
+  expect(renderRestore()).toMatch(/<button disabled="">Restore</);
+  useRestoreInfo.mockReturnValue(new Error("offline"));
+  expect(renderRestore()).toContain("<button>Restore<");
 });
