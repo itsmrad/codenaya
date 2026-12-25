@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MAX_CHAT_IMAGE_BYTES } from "@/features/conversations/chat-images";
 
 import type { Framework } from "../utils/framework";
-import { BROWSER_SOURCE, OPEN_APP_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
+import { BROWSER_SOURCE, OPEN_APP_SOURCE, PROVE_POINT_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
 import { quote } from "./provider/helpers";
 import type { Sandbox } from "./provider/types";
 
@@ -21,6 +21,9 @@ import type { Sandbox } from "./provider/types";
 const OPEN_BUDGET_MS = 30_000;
 /** On top of that for the steps to try. */
 const TRY_BUDGET_MS = 20_000;
+/** On top of that for the points to prove: each, and all together. */
+const POINT_BUDGET_MS = 10_000;
+const POINTS_BUDGET_MS = 40_000;
 /** For the script to start, kill what it started and answer. */
 const OPEN_SLACK_MS = 5_000;
 /** With less time than this the app would hardly have started. */
@@ -60,6 +63,23 @@ const STEP_PROBLEMS = {
   unanswered: "the page did not answer",
 };
 
+const triedSchema = z.array(z.object({
+  problem: z.enum(["missing", "disabled", "covered", "refused", "option", "left", "unanswered"]).optional(),
+  /** The page's text, or the names of its controls. */
+  saw: z.string().optional(),
+}));
+
+const pointProbeSchema = z.object({
+  /** False when it ran out of time, or was never started. */
+  done: z.boolean(),
+  tried: triedSchema,
+  /** The text the last step looks for was there before the first one. */
+  before: z.boolean().optional(),
+  thrown: exceptionsSchema.optional(),
+  pictured: z.boolean().optional(),
+});
+type PointProbe = z.infer<typeof pointProbeSchema>;
+
 const probeSchema = z.object({
   /** Absent when nothing answered. */
   status: z.number().int().optional(),
@@ -73,17 +93,15 @@ const probeSchema = z.object({
     visible: z.boolean().nullable(),
   }).optional(),
   /** The steps that were tried, in order. Absent when none was. */
-  tried: z.array(z.object({
-    problem: z.enum(["missing", "disabled", "covered", "refused", "option", "left", "unanswered"]).optional(),
-    /** The page's text, or the names of its controls. */
-    saw: z.string().optional(),
-  })).optional(),
+  tried: triedSchema.optional(),
   /** What the page threw during the steps. */
   thrown: exceptionsSchema.optional(),
   /** A picture of the page after the steps was saved. */
   pictured: z.boolean().optional(),
   /** So was one of the first page, before them. */
   covered: z.boolean().optional(),
+  /** What came of each point, in order. Absent when none was tried. */
+  points: z.array(pointProbeSchema).optional(),
 });
 type Probe = z.infer<typeof probeSchema>;
 
@@ -102,6 +120,16 @@ export interface OpenedApp {
   tried?: TriedSteps;
   /** The first page as it opened, as a JPEG; only when asked for, and of an app that works. */
   cover?: Uint8Array;
+  /** One for each point given, in order. Absent when the page was not seen in a browser. */
+  points?: PointOutcome[];
+}
+
+export interface PointOutcome {
+  status: "verified" | "failed" | "unchecked";
+  /** Why it is not verified, in our own words: nothing the page said. */
+  note?: string;
+  /** The page after its last step, as a JPEG. */
+  picture?: Uint8Array;
 }
 
 interface TriedSteps {
@@ -177,6 +205,32 @@ export const reportTriedSteps = (steps: TryStep[], { tried, thrown = [] }: Probe
   };
 };
 
+/**
+ * Whether a point is true in the app, from what its steps came to. Failed only
+ * when they all worked and the text they should bring about never came, or the
+ * page broke. Whatever leaves room for doubt is not checked.
+ */
+export const judgePoint = (steps: TryStep[], probe: PointProbe | undefined, hasEnvVars: boolean): Omit<PointOutcome, "picture"> => {
+  const unchecked = (note: string) => ({ status: "unchecked" as const, note });
+  if (steps.length === 0) return unchecked("The agent gave no steps for it.");
+  if (steps.at(-1)!.action !== "look") return unchecked("The agent's last step did not look for a result.");
+  if (!probe?.done) return unchecked("It took too long.");
+  const failed = (note: string) =>
+    hasEnvVars ? unchecked(`${note} The check runs without the project's environment variables, so that may be why.`) : { status: "failed" as const, note };
+
+  const own = (probe.thrown ?? []).filter(({ text, url }) => !isFromOutside(url) && !RECOVERED.test(text));
+  if (own.some(({ text }) => NOT_THE_CODE.some((pattern) => pattern.test(text)))) return unchecked("An outside service or a setting it needs was missing.");
+  if (own.length > 0) return failed("The page threw an error during the steps.");
+
+  const at = probe.tried.findIndex(({ problem }) => problem);
+  const problem = probe.tried[at]?.problem;
+  if (problem === "missing" && at === steps.length - 1) return failed("The text the last step looks for did not come up.");
+  if (problem) return unchecked(`Step ${at + 1} could not be done: ${STEP_PROBLEMS[problem]}.`);
+  if (probe.tried.length < steps.length) return unchecked("Not every step was tried.");
+  if (probe.before) return unchecked("The text the last step looks for was on the page before the steps, so it proves nothing.");
+  return { status: "verified" };
+};
+
 /** The script's one JSON line, or null. The app can't write to that output, but its text is inside. */
 export const parseProbe = (stdout: string): Probe | null => {
   const line = stdout.trim().split("\n").at(-1) ?? "";
@@ -202,22 +256,29 @@ const readPicture = async (sandbox: Sandbox, path: string) => {
 export const openApp = async (
   sandbox: Sandbox,
   dir: string,
-  { framework, hasEnvVars, timeLeftMs, steps = [], withCover = false }: {
-    framework: Framework; hasEnvVars: boolean; timeLeftMs: number; steps?: TryStep[]; withCover?: boolean;
+  { framework, hasEnvVars, timeLeftMs, steps = [], points = [], withCover = false }: {
+    framework: Framework; hasEnvVars: boolean; timeLeftMs: number; steps?: TryStep[];
+    /** The steps of each point to prove, tried one point after the other. */
+    points?: TryStep[][];
+    withCover?: boolean;
   },
 ): Promise<OpenedApp> => {
   if (timeLeftMs < MIN_OPEN_MS) return { opened: null, failed: false, reason: "The check had no time left to open the app." };
-  const budgetMs = Math.min(OPEN_BUDGET_MS + (steps.length > 0 ? TRY_BUDGET_MS : 0), timeLeftMs - OPEN_SLACK_MS);
+  const budgetMs = Math.min(
+    OPEN_BUDGET_MS + (steps.length > 0 ? TRY_BUDGET_MS : 0) + (points.length > 0 ? POINTS_BUDGET_MS : 0),
+    timeLeftMs - OPEN_SLACK_MS,
+  );
   const picturePath = `${dir}/.codenaya-picture.jpg`;
   const coverPath = `${dir}/.codenaya-cover.jpg`;
   const options = {
     serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, picture: picturePath, steps,
     ...(withCover && { cover: coverPath }),
+    ...(points.length > 0 ? { points, pointMs: POINT_BUDGET_MS, pointsMs: POINTS_BUDGET_MS } : {}),
   };
   const timeoutMs = budgetMs + OPEN_SLACK_MS;
   let probe: Probe | null = null;
   try {
-    const script = `${BROWSER_SOURCE}${TRY_STEPS_SOURCE}${OPEN_APP_SOURCE}openApp(${JSON.stringify(options)});`;
+    const script = `${BROWSER_SOURCE}${TRY_STEPS_SOURCE}${points.length > 0 ? PROVE_POINT_SOURCE : ""}${OPEN_APP_SOURCE}openApp(${JSON.stringify(options)});`;
     const { stdout } = await sandbox.run(`node -e ${quote(script)}`, { cwd: dir, timeoutMs, requestTimeoutMs: timeoutMs });
     probe = parseProbe(stdout);
   } catch (error) {
@@ -230,9 +291,15 @@ export const openApp = async (
   const tried = reportTriedSteps(steps, probe);
   const picture = tried && probe.pictured ? await readPicture(sandbox, picturePath) : undefined;
   const cover = withCover && probe.covered && !result.failed ? await readPicture(sandbox, coverPath) : undefined;
+  const provedPoints = probe.points && await Promise.all(points.map(async (pointSteps, index): Promise<PointOutcome> => {
+    const outcome = judgePoint(pointSteps, probe.points?.[index], hasEnvVars);
+    const shot = probe.points?.[index]?.pictured ? await readPicture(sandbox, `${picturePath}.${index}`) : undefined;
+    return { ...outcome, ...(shot ? { picture: shot } : {}) };
+  }));
   return {
     ...result,
     ...(cover && { cover }),
+    ...(provedPoints ? { points: provedPoints } : {}),
     details: (result.details && withoutPort(result.details)) || undefined,
     ...(tried ? { tried: { ...tried, report: withoutPort(tried.report), ...(picture ? { picture } : {}) } } : {}),
   };
