@@ -418,4 +418,11 @@ test("two accounts of one service", async ({ app }) => {
   await app.look("approval");
   await page.getByRole("button", { name: "Deny apply_migration" }).click();
   await expect(page.getByText(/Supabase 2 wants to run/)).toHaveCount(0);
+
+  await t.run((ctx) => ctx.db.patch(first._id, { status: "needs_reauth", lastUsedAt: Date.now() - 86_400_000 }));
+  await page.goto("/settings/integrations");
+  await page.getByRole("button", { name: "Your connections (2)" }).click({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Reconnect Supabase connection" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Bakery shop" })).toHaveCount(2);
+  await app.look("connections-linked");
 });

@@ -24,7 +24,7 @@ export const ShowcaseDetailDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto p-0">
+      <DialogContent className="block sm:max-w-2xl max-h-[85vh] overflow-y-auto p-0">
         <ShowcaseDetail project={project} TitleAs={DialogTitle} />
       </DialogContent>
     </Dialog>
