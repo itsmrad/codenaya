@@ -19,10 +19,13 @@ const write = async ({ page }: App, text: string) => {
   await page.getByLabel("Describe what you want to build").fill(text, { timeout: 30_000 });
 };
 
-/** A picture of the window, with nothing in it past its sides. */
+/** A picture of the window, with nothing in it past its sides, and on a phone 44 px to touch at its end. */
 const lookInside = async (app: App, name: string) => {
   const over = await app.page.getByRole("dialog").evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth);
   expect(over, `${name}: wider than the window`).toBeLessThanOrEqual(0);
+  const buttons = app.page.getByRole("dialog").locator("[data-slot=dialog-footer] [data-slot=button]");
+  const heights = await buttons.evaluateAll((all) => all.map((button) => (button as HTMLElement).offsetHeight));
+  if (app.page.viewportSize()!.width < 640) for (const height of heights) expect(height, `${name}: a footer button`).toBeGreaterThanOrEqual(44);
   await app.look(name);
 };
 

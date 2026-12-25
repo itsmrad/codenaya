@@ -2,9 +2,9 @@ import type { StyleTheme } from "../design-style";
 
 /** `dark` may be missing where the kit keeps one look. */
 export type KitTheme = Pick<StyleTheme, "light" | "fields"> & Partial<Pick<StyleTheme, "dark">> & {
-  /** Set by `paletteFrom` alone. The fields on a dim page, where pale ones would glare. */
+  /** The fields on a dim page, where pale ones would glare. */
   dimFields?: readonly string[];
-  /** Nothing deep or glaring anywhere, the sidebar included. */
+  /** Set by `paletteFrom` alone, as is `first`. Nothing deep or glaring anywhere, the sidebar included. */
   soft?: true;
   /** The mode it opens in, whatever the kit or the device says. */
   first?: "light" | "dark";
@@ -18,8 +18,8 @@ export type DesignKit = {
   asked?: RegExp;
   /** Words of the apps it suits; the kit with the most hits is taken. */
   subject: RegExp;
-  /** Fits a public website. Only these are picked for a website or landing page. */
-  site?: true;
+  /** Fits a public website. Only these are picked for a website or landing page; "only" is never picked for an app. */
+  site?: true | "only";
   /** Finished drawings, each a whole file, for a subject small models draw badly. The first whose `feast` the user asks for goes with the code; the last has none and fits any. */
   drawings?: { feast?: RegExp; code: string }[];
   /** Two or three, with the same number of fields; the project's id picks one. */
@@ -48,12 +48,12 @@ export function ThemeSwitch({ first }: { first: "light" | "dark" | "system" }) {
   return <button aria-label={dark ? "Switch to light" : "Switch to dark"} onClick={() => setDark(!dark)} className="grid size-11 place-items-center rounded-full hover:bg-secondary"><Icon className="size-5" /></button>;
 }`;
 
-/** For the sites: on a phone the name and one button stay, and nothing wraps. */
-export const SITE_HEADER = `// src/components/site-header.tsx: on phones the links stand in the footer only
+/** For the sites: on a phone the name and one button stay; a long name takes two lines. */
+export const SITE_HEADER = `// src/components/site-header.tsx: on phones the links stand in the footer only, and a long name takes two lines
 export function SiteHeader({ name, links, action }: { name: string; links: { href: string; label: string }[]; action?: { href: string; label: string } }) {
   return (
     <header className="mx-auto flex w-full max-w-[1360px] items-center gap-7 px-5 py-5 whitespace-nowrap md:px-11">
-      <a href="#" className="mr-auto min-w-0 text-2xl font-bold tracking-tight">{name}</a>
+      <a href="#" className="mr-auto min-w-0 text-xl leading-tight font-bold tracking-tight text-balance whitespace-normal md:text-2xl">{name}</a>
       <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">{links.map(({ href, label }) => <a key={href} href={href} className="underline-offset-4 hover:underline">{label}</a>)}</nav>
       {action && <a href={action.href} className="inline-flex h-11 items-center gap-2 rounded-[calc(var(--radius)*2)] bg-primary px-5 font-semibold text-primary-foreground">{action.label}</a>}
     </header>

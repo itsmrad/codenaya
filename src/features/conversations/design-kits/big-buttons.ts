@@ -2,7 +2,7 @@ import type { DesignKit } from "./kit";
 
 export const bigButtons: DesignKit = {
   look: "big buttons: one flat bright scene, one friendly drawn creature, one question at a time, huge coloured answer buttons with a solid lower edge, a path of steps at the bottom",
-  asked: /\b(?:for (?:kids|children|toddlers)|child-?friendly|playful|gamified learning|fun and friendly)\b/gi,
+  asked: /\b(?:for (?:my )?(?:small |little |young )?(?:kids|children|toddlers|little one)|(?:[2-9]|two|three|four|five|six|seven|eight|nine)[- ]years?[- ]olds?|child-?friendly|playful|gamified learning|fun and friendly)\b/gi,
   subject: /\b(?:kids?|child(?:ren)?|toddlers?|preschool|lessons?|spelling|maths?|multiplication|reading practice|quiz(?:zes)?|flashcards?|language learning|vocabulary)\b/gi,
   themes: [
     { light: ["#BFE8F5", "#FFFDF3", "#20310F", "#3F5430", "#20310F", "#FFFDF3"], dark: ["#10202A", "#1B303C", "#FFFDF3", "#B5CBD4", "#FFD21A", "#20310F"], fields: ["#FFD21A", "#FF9F7A", "#9BE08A", "#FFB3D1"] },
@@ -14,6 +14,7 @@ export const bigButtons: DesignKit = {
     "One screen without scrolling: header with the name and the score, the question left and the creature right, four answers in a row (two by two on a phone), the path at the bottom.",
     "Question clamp(48px,6.4vw,88px) font-extrabold leading-[0.92]; all other text 20px or more, few words. Targets at least 58px high.",
     "Every button has a solid darker lower edge and sinks when pressed. A right answer makes the creature hop and fills a step; a wrong one is said kindly and can be tried again.",
+    "For a game the four buttons are its moves, the scene moves with them, and nobody can lose: a miss is a friendly wobble. The path counts what was found.",
     "Vary: the creature, the place (garden, sea, space), the path's shape and what is counted.",
   ],
   sample: { about: "questions with four answers", topic: /\b(?:quiz|question)/i, names: [] },

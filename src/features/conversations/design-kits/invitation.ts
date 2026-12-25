@@ -45,7 +45,7 @@ export const HOUSE: Drawing = {
 
 export const invitation: DesignKit = {
   look: "invitation: two names in a huge display serif on one warm flat colour, beside them one big drawing on which every answer adds a small thing with the guest's initials",
-  asked: /\b(?:invitation-?like|festive|celebratory)\b/gi,
+  asked: /\b(?:invitation-?like|festive|celebratory|(?:royal|regal|majestic)(?! blue))\b/gi,
   subject: /\b(?:weddings?|birthday(?! reminder)|invitations?(?! codes?)|rsvps?|anniversary|baby shower|(?<!third[- ])party|parties|events?(?![- ](?:logs?|logging|track|stream|driven|handl|sourc|manag|calendar|loop))|guest ?list|fundrais(?:er|ing)|charity|donations?|reunion)\b/gi,
   site: true,
   // A wedding anniversary is a couple's. The last one suits any feast.

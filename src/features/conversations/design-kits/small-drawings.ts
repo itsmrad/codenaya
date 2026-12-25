@@ -3,8 +3,8 @@ import type { DesignKit } from "./kit";
 
 export const smallDrawings: DesignKit = {
   look: "small drawings: pale ground, one deep coloured panel with the thing of the moment drawn large, the rest of the week as small tiles with their own drawings, a check list beside it",
-  asked: /\b(?:cute|friendly|cosy|cozy|warm|soft|hand-?drawn icons?)\b/gi,
-  subject: /\b(?:recipes?|meals?|cook(?:ing|book)?|food|dinner|groceries|grocery|plants?|pets?|dogs?|cats?|family|kids?|babies|baby|chores?|household|wardrobe|outfits?|habits?|journal|mood|skincare|beauty)\b/gi,
+  asked: /\b(?:friendly|warm|hand-?drawn icons?)\b/gi,
+  subject: /\b(?:recipes?|meals?|cook(?:ing|book)?|food|dinner|groceries|grocery|plants?|pets?|dogs?|cats?|family|kids?|babies|baby|chores?|household|wardrobe|outfits?|habits?|journal|diary|mood|skincare|beauty)\b/gi,
   themes: [
     STYLE_THEMES.raspberry,
     { light: ["#FFF7E8", "#FFFFFF", "#2A1606", "#71583F", "#B23A00", "#FFFFFF"], dark: ["#221204", "#35200E", "#FFF0DB", "#D8B896", "#FFA45C", "#2A1302"], fields: ["#FFC93C", "#FF8F70", "#BFDDA0"] },
