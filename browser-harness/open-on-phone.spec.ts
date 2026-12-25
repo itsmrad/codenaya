@@ -20,7 +20,7 @@ const openOnPhone = async (app: App, dependencies: object) => {
   await expect(button).toBeEnabled({ timeout: 30_000 });
   await button.click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByLabel("Preview URL")).toHaveValue(`${ORIGIN}/p/${projectId}/preview`);
+  await expect(dialog.getByRole("textbox")).toHaveValue(`${ORIGIN}/p/${projectId}/preview`);
   return dialog;
 };
 
@@ -30,7 +30,7 @@ test("an Expo preview opens on a phone as a page or in Expo Go", async ({ app })
   await app.look("open-on-phone-web", "[role=dialog]");
 
   await dialog.getByRole("tab", { name: "Android app" }).click();
-  await expect(dialog.getByLabel("Preview URL")).toHaveValue("exps://localhost:3123");
+  await expect(dialog.getByRole("textbox")).toHaveValue("exps://localhost:3123");
   await expect(dialog.getByText("Anyone with this address can open the app")).toBeVisible();
   await app.look("open-on-phone-android", "[role=dialog]");
 });
