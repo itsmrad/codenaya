@@ -147,5 +147,6 @@ it("brokenImagesWarning is a labelled warning, never an error", () => {
   expect(warning).toMatch(/^\nWarning: broken remote images/);
   expect(warning).not.toMatch(/\bError\b/);
   expect(warning).toContain(`- src/App.tsx: ${DEAD} (HTTP 404)`);
-  expect(warning).toContain("picsum.photos/seed/");
+  // A random photo under the name of a dish is worse than none.
+  expect(warning).not.toContain("picsum");
 });

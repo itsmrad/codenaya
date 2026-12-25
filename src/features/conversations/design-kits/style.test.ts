@@ -67,6 +67,24 @@ describe("worldsFor", () => {
     expect(worldsFor("a cafe", "a", STYLE_WORLDS.map(({ name }) => name))).toEqual([]);
   });
 
+  it("gives a skeleton built around photos only to those who speak of photos", () => {
+    const photoKits = ["photo-names", "photo-market", "photo-feed", "quiet-luxury"];
+    const kitsOf = (words: string) => new Set(IDS.flatMap((id) => [...worldsFor(words, id), worldNamed("Tea house at dusk", words, id)!].map(({ kit }) => kit)));
+    for (const words of [...BARE, "a website for our small hotel", "a wedding website", "my recipes in one place"]) {
+      expect([...kitsOf(words)].filter((kit) => photoKits.includes(kit)), words).toEqual([]);
+    }
+    for (const words of ["a website for my cafe with my own photos", "a portfolio for my pictures"]) expect([...kitsOf(words)].some((kit) => photoKits.includes(kit)), words).toBe(true);
+    // Nothing else shows a feed.
+    expect(kitsOf("a social feed for our club")).toEqual(new Set(["photo-feed", "photo-market"]));
+  });
+
+  it.each(["make me a website for my cafe", "a habit tracker", "something for our choir"])("leaves no more than two thirds of the pages nearly white: %s", (words) => {
+    const pages = Array.from({ length: 100 }, (_, index) => worldsFor(words, `person-${index}`)[0].colours).map(({ main, strength, second }) => paletteFrom(main, strength, second).light[0]);
+    const white = pages.filter((hex) => hex.slice(1).match(/../g)!.every((part) => parseInt(part, 16) >= 0xf0)).length;
+    expect(white).toBeLessThan(67);
+    expect(white).toBeGreaterThan(20);
+  });
+
   it("puts what somebody says before chance", () => {
     for (const id of IDS) {
       for (const { colours } of worldsFor("a florist website in mint green", id)) expect(colours.main).toBe("#A9E2C6");

@@ -331,6 +331,12 @@ describe("the kit a new app gets", () => {
     }
   });
 
+  it("draws the ring to press in the border that is seen on every ground, not in a pale field", () => {
+    const section = designKitSection("ribbon-rows", "a");
+    expect(section).toContain("border-3 border-input");
+    expect(section).not.toContain("borderColor");
+  });
+
   it("asks for an outline first, and for a photo or type where a drawing would be bad", () => {
     for (const [name, { drawings }] of KITS) {
       if (drawings) continue;
