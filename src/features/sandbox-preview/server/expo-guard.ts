@@ -16,7 +16,7 @@ export function expoRequestUrl(method: string | undefined, url: string | undefin
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || path.split("/").includes("..")) return null;
   if (/^\/(?:_expo|debugger-frontend|json|inspector|expo-dev-plugins)(?:\/|$)|\.(?:map|assets)$/i.test(path)) return null;
   // Metro's address for a source file as it is on disk; it also names bundles that way.
-  if (/^\/\[metro-(?!.*\.bundle$)/is.test(path)) return null;
+  if (/^\/\[metro-(?![^]*\.bundle$)/i.test(path)) return null;
   // The bundles, the assets, the manifest a phone asks for, whether the server is up, and files of public/.
   if (/\.bundle(?:\/|$)|^\/$|^\/(?:assets|manifest|status)(?:\/|$)|\.[a-z\d]+$/i.test(path)) return url || "/";
   // Everything else is a screen of the app, which its one page serves; never an endpoint we don't know.
