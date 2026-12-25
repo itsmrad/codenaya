@@ -14,7 +14,7 @@ vi.mock("convex/react", async (original) => ({
     args === "skip" ? undefined : results[getFunctionName(query)],
   useMutation: () => () => undefined,
 }));
-vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
+vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined, useRestoreInfo: () => undefined }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.now() }));
 vi.mock("@/components/ui/collapsible", async (original) => ({
   ...(await original<object>()),
