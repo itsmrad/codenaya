@@ -1993,6 +1993,23 @@ export default defineSchema({
     .index("by_state", ["state"])
     .index("by_state_and_triedAt", ["state", "triedAt"]),
 
+  /** Previews kept paused for their owner's next visit (convex/pausedPreviews.ts). */
+  pausedPreviews: defineTable({
+    ownerId: v.string(),
+    projectId: v.id("projects"),
+    // Public sandbox id (`provider:id`).
+    sandboxId: v.string(),
+    // The boot that last had it; only that one's leave may pause it.
+    bootId: v.string(),
+    state: v.union(v.literal("pausing"), v.literal("paused"), v.literal("awake")),
+    // From here on it is out of use and to be killed.
+    killAt: v.number(),
+  })
+    .index("by_sandboxId", ["sandboxId"])
+    .index("by_ownerId_and_killAt", ["ownerId", "killAt"])
+    .index("by_projectId_and_killAt", ["projectId", "killAt"])
+    .index("by_state_and_killAt", ["state", "killAt"]),
+
   /**
    * Values redacted from MCP tool results, held so the agent can store one as an
    * env var by ref (`setEnvVarFromRef`) without seeing it. Bound to the project,

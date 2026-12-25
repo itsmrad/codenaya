@@ -26,4 +26,9 @@ describe("afterBootStream (#492)", () => {
   it("leaves a stream that just ends before ready as it was", () => {
     expect(afterBootStream({ ready: false, resumes: 0 })).toBe("done");
   });
+
+  it("boots again when a paused preview could not be woken, but not for ever (#361)", () => {
+    expect(afterBootStream({ ready: false, shouldRetry: true, resumes: 0 })).toBe("resume");
+    expect(afterBootStream({ ready: false, shouldRetry: true, resumes: MAX_BOOT_RESUMES })).toBe("failed");
+  });
 });
