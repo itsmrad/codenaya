@@ -10,6 +10,7 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation) } };
 });
 
+import { worldNamed, worldsFor } from "../design-kits/style";
 import { PROOF_SYSTEM_PROMPT } from "./lib/proof-points";
 import { drive, text, toolCall } from "./process-message.driver";
 import { VITE_REACT_STARTER } from "./vite-starter";
@@ -22,17 +23,19 @@ const MODEL = { modelId: "x-ai/grok-4.7" };
 const REQUEST = "something for my bees, honey yellow but gentle";
 const READING = {
   language: "English", feel: "For a beekeeper at the hive: calm and quick", wants: ["a page per hive", "write down the honey"],
-  kit: "big-buttons", colours: { main: "#F2C14E", strength: "soft" }, touches: ["a bee that sleeps in winter"], avoid: ["tiny text"],
+  style: { kit: "big-buttons", colours: { main: "#F2C14E", strength: "soft" }, signature: "hives in a row" }, touches: ["a bee that sleeps in winter"], avoid: ["tiny text"],
 };
 const answer = (more: object = {}) => ({ data: { ...text(JSON.stringify({ ...READING, ...more })), usage: { prompt_tokens: 1_000, completion_tokens: 1_000 } } });
 const BUILT = [{ data: text("Built it.") }];
 
 let project: Record<string, unknown>;
 let files: unknown[];
+let recent: { world: string; kit: string; fonts: string }[];
 const QUERIES: Record<string, () => unknown> = {
   "system:getConversationById": () => ({ title: "Bees" }),
   "system:getRecentMessages": () => [],
   "system:getProjectById": () => project,
+  "system:getRecentStyles": () => recent,
   "system:getProjectMcpConnections": () => [],
   "system:getProjectFiles": () => files,
   "files:getBuildFiles": () => files,
@@ -52,6 +55,7 @@ beforeEach(() => {
   vi.stubEnv("E2B_API_KEY", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
   project = { ownerId: "user_1" };
+  recent = [];
   files = VITE_REACT_STARTER.map(({ path }) => ({ _id: `id:${path}`, name: path, type: "file" }));
   mocks.catalog.mockReturnValue({ models: [model("x-ai/grok-4.7", 10), model("mini", 1)], defaultModelId: "x-ai/grok-4.7", utilityModelId: "mini" });
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
@@ -77,26 +81,47 @@ describe("processMessage reads the person", () => {
   it.each([
     ["the call fails", { error: { name: "Error", message: "AI request failed with status 500" } }],
     ["the answer is no reading", { data: text("What a lovely idea!") }],
-  ])("builds as before, with the kit the words pick, when %s", async (_, reading) => {
+  ])("still composes a look of its own when %s", async (_, reading) => {
     const { inferenceBodies, finalType } = await drive(MODEL, BUILT, "professional clinic app", {}, { reading });
     expect(finalType).toBe("function-resolved");
     const sent = coder(inferenceBodies);
-    expect(kitOf(sent)).toBe("warm-dashboard");
+    expect(kitOf(sent)).toBe(worldsFor("professional clinic app", PROJECT)[0].kit);
     expect(sent).not.toContain("<the_user>");
   });
 
-  it("keeps the kit the user picked, and takes none when none fits", async () => {
-    const kit = async (reading: ReturnType<typeof answer>) => kitOf(coder((await drive(MODEL, BUILT, "professional clinic app", {}, { reading })).inferenceBodies));
-    expect(await kit(answer({ kit: null }))).toBeUndefined();
+  it("keeps the kit the user picked", async () => {
     project = { ownerId: "user_1", designKit: "arcade" };
-    expect(await kit(answer())).toBe("arcade");
+    expect(kitOf(coder((await drive(MODEL, BUILT, REQUEST, {}, { reading: answer() })).inferenceBodies))).toBe("arcade");
+    expect(calls("system:saveStyleUsed")).toEqual([]);
   });
 
-  it("takes a colour of the reading over the words, also when it says that none is wished for, and names it itself without a kit", async () => {
+  it("starts from other looks than the owner's last projects, and keeps by name what it used", async () => {
+    const [last] = worldsFor(REQUEST, PROJECT);
+    recent = [{ world: last.name, kit: last.kit, fonts: last.fonts }];
+    const { readings } = await drive(MODEL, BUILT, REQUEST, {}, { reading: answer({ style: { name: "Anna's bees" } }) });
+    expect(JSON.stringify(readings[0])).not.toContain(`- ${last.name}:`);
+    const [{ style }] = calls("system:saveStyleUsed");
+    const [first] = worldsFor(REQUEST, PROJECT, Object.values(recent[0]));
+    expect(style).toEqual({ kit: first.kit, fonts: first.fonts });
+  });
+
+  it("builds in the look picked on a card, in their colour where they named one", async () => {
+    const styleWorld = { name: "Tea house at dusk", seed: "card-1" };
+    project = { ownerId: "user_1", styleWorld };
+    const words = `${REQUEST}\n\nDecisions from setup:\n- Style: ${styleWorld.name}`;
+    const world = worldNamed(styleWorld.name, REQUEST, styleWorld.seed)!;
+    const { readings, inferenceBodies } = await drive(MODEL, BUILT, words, {}, { reading: answer({ style: { start: world.name, kit: "arcade", colours: READING.style.colours } }) });
+    expect(JSON.stringify(readings[0])).not.toContain("- Style:");
+    expect(JSON.stringify(readings[0]).match(/ corners, /g)).toHaveLength(1);
+    expect(kitOf(coder(inferenceBodies))).toBe(world.kit);
+    expect(coder(inferenceBodies)).toContain("These are the colours I asked for");
+    expect(calls("system:saveStyleUsed")[0].style).toEqual({ world: world.name, kit: world.kit, fonts: world.fonts });
+  });
+
+  it("says that a colour was asked for only when it was", async () => {
     const sent = async (reading?: ReturnType<typeof answer>) => coder((await drive(MODEL, BUILT, "a pink page for my clinic", {}, reading && { reading })).inferenceBodies);
     expect(await sent()).toContain("These are the colours I asked for");
-    expect(await sent(answer({ colours: null }))).not.toContain("These are the colours I asked for");
-    expect(await sent(answer({ kit: null }))).toContain("Their colour: #F2C14E, soft");
+    expect(await sent(answer({ style: {} }))).not.toContain("These are the colours I asked for");
   });
 
   it("leaves the look to a saved theme, but passes the wishes on", async () => {

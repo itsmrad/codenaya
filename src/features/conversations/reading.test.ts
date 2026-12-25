@@ -1,44 +1,60 @@
 import { describe, expect, it } from "vitest";
 
 import { DESIGN_KITS } from "./design-kits";
-import { READING_SYSTEM_PROMPT, parseReading, readingSection } from "./reading";
+import { STYLE_WORLDS, type StyleWorld } from "./design-kits/style";
+import { PICKED_WORLD_LINE, READING_SYSTEM_PROMPT, parseReading, readingPrompt, readingSection } from "./reading";
 
 const ANSWER = {
   language: "German",
   feel: "For a beekeeper who writes at the hive: calm and quick",
   wants: ["a page per hive", "write down the honey"],
-  kit: "big-buttons",
-  colours: { main: "#f2c14e", strength: "soft" },
+  style: { start: STYLE_WORLDS[1].name, signature: "a row of hives", colours: { main: "#f2c14e", strength: "soft" } },
   touches: ["a small bee that sleeps in winter"],
   avoid: ["tiny text"],
 };
-const read = (more: object = {}) => parseReading(JSON.stringify({ ...ANSWER, ...more }));
+const WORLDS = STYLE_WORLDS.slice(0, 3);
+const read = (more: object = {}, worlds: readonly StyleWorld[] = WORLDS) => parseReading(JSON.stringify({ ...ANSWER, ...more }), worlds);
 
 describe("parseReading", () => {
   it("reads the answer, also with words or a code fence around it", () => {
-    const reading = { ...ANSWER, colours: { main: "#F2C14E", strength: "soft" } };
+    const { suits: _suits, tone: _tone, ...start } = STYLE_WORLDS[1];
+    const reading = { ...ANSWER, style: { ...start, signature: "a row of hives", colours: { main: "#F2C14E", strength: "soft" } }, coloursAsked: true };
     expect(read()).toEqual(reading);
-    expect(parseReading(`Here it is:\n\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``)).toEqual(reading);
+    expect(parseReading(`Here it is:\n\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``, WORLDS)).toEqual(reading);
   });
 
   it.each(["", "NONE", "a lovely app", "{", "}{", "[]", "null", '{"wants": []}', '{"wants": "all"}', '{"wants": [3, " "]}'])("is no reading: %s", (answer) => {
-    expect(parseReading(answer)).toBeNull();
+    expect(parseReading(answer, WORLDS)).toBeNull();
   });
 
   it.each([
-    [{ kit: "no-such-kit" }, "kit", null],
-    [{ kit: "toString" }, "kit", null],
-    [{ colours: { main: "pink", strength: "soft" } }, "colours", null],
-    [{ colours: { main: "#F2C14E; } body { display: none" } }, "colours", null],
-    [{ colours: "#F2C14E" }, "colours", null],
-    [{ colours: null }, "colours", null],
-    [{ colours: { main: "#F2C14E", strength: "neon" } }, "colours", { main: "#F2C14E", strength: "normal" }],
-    [{ colours: { main: "#7a1f2b", second: "#c9a227", strength: "strong" } }, "colours", { main: "#7A1F2B", second: "#C9A227", strength: "strong" }],
-    [{ colours: { main: "#7a1f2b", second: "gold", strength: "strong" } }, "colours", { main: "#7A1F2B", strength: "strong" }],
     [{ touches: "a bee" }, "touches", []],
     [{ language: 7 }, "language", ""],
   ] as const)("keeps only what is valid of %j", (more, key, expected) => {
     expect(read(more)![key]).toEqual(expected);
+  });
+
+  it("takes what the words change over the starting point, and the first one when none is named", () => {
+    expect(read({ style: { start: STYLE_WORLDS[1].name, fonts: "special-elite", corners: "sharp", kit: "front-page" } })!.style).toMatchObject({
+      name: STYLE_WORLDS[1].name, colours: STYLE_WORLDS[1].colours, fonts: "special-elite", corners: "sharp", kit: "front-page",
+    });
+    for (const style of [undefined, null, "sorry", { start: "no such look", kit: "toString" }]) {
+      expect(read({ style })).toMatchObject({ style: { name: WORLDS[0].name, kit: WORLDS[0].kit }, coloursAsked: false });
+    }
+  });
+
+  it.each([
+    ["a colour of theirs", { main: "#7a1f2b" }, true],
+    ["none", null, false],
+    ["no colour", { main: "#F2C14E; } body { display: none" }, false],
+    ["the starting point's own, repeated", STYLE_WORLDS[1].colours, false],
+  ])("tells whether the colours are theirs: %s", (_, colours, asked) => {
+    expect(read({ style: { start: STYLE_WORLDS[1].name, colours } })!.coloursAsked).toBe(asked);
+  });
+
+  it("counts a colour that every starting point took from their words", () => {
+    const mint = WORLDS.map((world) => ({ ...world, colours: { main: "#A9E2C6", strength: "normal" as const } }));
+    expect(read({ style: { start: STYLE_WORLDS[1].name, colours: { main: "#a9e2c6" } } }, mint)!.coloursAsked).toBe(true);
   });
 
   it("caps counts and lengths, on one line each and none twice", () => {
@@ -51,16 +67,18 @@ describe("parseReading", () => {
   });
 });
 
-it("offers every kit by name", () => {
+it("offers every page frame, and the looks to start from", () => {
   for (const name of Object.keys(DESIGN_KITS)) expect(READING_SYSTEM_PROMPT).toContain(`\n- ${name}: `);
+  const prompt = readingPrompt(WORLDS);
+  for (const { name, signature } of WORLDS) expect(prompt).toMatch(new RegExp(`\\n- ${name}: .*${signature.slice(0, 20)}`));
 });
 
 it("keeps the rules a real try-out showed to be missing", () => {
-  for (const rule of ["Hindi in Latin letters with English", "Guess nobody's age, gender, role or skill", "Add no fact they did not give", "[] when somebody grieves or is ill", "Name sign-in, accounts, storing or sharing only when they turned them down"]) {
+  for (const rule of ["Hindi in Latin letters with English", "Guess nobody's age, gender, role or skill", "Add no fact they did not give", "take the first that does not go against their words", "[] when somebody grieves or is ill", "Name sign-in, accounts, storing or sharing only when they turned them down"]) {
     expect(READING_SYSTEM_PROMPT).toContain(rule);
   }
   // It goes out before every first build: room for a rule, not for a rule per person.
-  expect(READING_SYSTEM_PROMPT.split("\nDesigns:")[0].length).toBeLessThan(4_600);
+  expect(READING_SYSTEM_PROMPT.length).toBeLessThan(6_500);
 });
 
 describe("readingSection", () => {
@@ -73,7 +91,7 @@ describe("readingSection", () => {
 
   it("says nothing without a reading, and nothing of what was not named", () => {
     expect(readingSection(null, false)).toBe("");
-    const bare = read({ colours: null, touches: [], avoid: [] });
+    const bare = read({ style: null, touches: [], avoid: [] });
     expect(readingSection(bare, false)).not.toMatch(/colour:|Not for them|Small touches/);
   });
 
@@ -87,4 +105,9 @@ describe("readingSection", () => {
     expect(section).toContain("describe the app");
     expect(section).toContain("never the person, so no age, illness, exam, family or name");
   });
+});
+
+it("drops only the line that names a picked look", () => {
+  expect("A page for my bees\n\nDecisions from setup:\n- Style: Red barn\n- How it should feel: calm".replace(PICKED_WORLD_LINE, "")).toBe(
+    "A page for my bees\n\nDecisions from setup:\n\n- How it should feel: calm");
 });

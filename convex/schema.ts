@@ -401,6 +401,9 @@ export const projectThemeValidator = v.object({
   defaultMode: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
 });
 
+/** The style of a first build, by the names in `design-kits/style.ts`. */
+export const styleUsedValidator = v.object({ world: v.optional(v.string()), kit: v.string(), fonts: v.string() });
+
 /** What a pull request holds (ADR 0018). */
 const sentCommitFields = {
   branch: v.string(),
@@ -703,6 +706,9 @@ export default defineSchema({
     theme: v.optional(projectThemeValidator),
     // The design kit picked for the first build. The run checks the name: kits come and go.
     designKit: v.optional(v.string()),
+    // The style the first build got, so that the owner's next apps look different. Names from our
+    // own lists only, nothing the owner wrote; `world` is absent when it matches none of them.
+    styleUsed: v.optional(styleUsedValidator),
     // What the agent asks the owner about before doing it. Absent: nothing.
     askBefore: v.optional(askBeforeValidator),
     // The most credits one run may use, set by the owner. Absent: all they have left.

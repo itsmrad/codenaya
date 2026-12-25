@@ -14,6 +14,7 @@ import {
   messageStepValidator,
   projectSourceValidator,
   selectedElementValidator,
+  styleUsedValidator,
   stuckRunValidator,
   runModelValidator,
   todoValidator,
@@ -2128,6 +2129,37 @@ export const getProjectById = query({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     return await ctx.db.get("projects", args.projectId);
+  },
+});
+
+/** How many of the owner's projects a new style looks back on. */
+const STYLES_BACK = 5;
+
+/** The styles of the owner's last other projects, newest first. */
+export const getRecentStyles = query({
+  args: { internalKey: v.string(), projectId: v.id("projects") },
+  returns: v.array(styleUsedValidator),
+  handler: async (ctx, { internalKey, projectId }) => {
+    validateInternalKey(internalKey);
+    const project = await ctx.db.get("projects", projectId);
+    if (!project) return [];
+    const latest = await ctx.db
+      .query("projects")
+      .withIndex("by_ownerId_and_updatedAt", (q) => q.eq("ownerId", project.ownerId))
+      .order("desc")
+      .take(STYLES_BACK + 1);
+    return latest.flatMap(({ _id, styleUsed }) => (_id !== projectId && styleUsed ? [styleUsed] : [])).slice(0, STYLES_BACK);
+  },
+});
+
+/** Kept without a new `updatedAt`: the owner changed nothing. */
+export const saveStyleUsed = mutation({
+  args: { internalKey: v.string(), projectId: v.id("projects"), style: styleUsedValidator },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, projectId, style }) => {
+    validateInternalKey(internalKey);
+    if (await ctx.db.get("projects", projectId)) await ctx.db.patch("projects", projectId, { styleUsed: style });
+    return null;
   },
 });
 
