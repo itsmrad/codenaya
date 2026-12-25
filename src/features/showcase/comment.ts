@@ -11,4 +11,4 @@ export const commentAsPrompt = (body: string) =>
 
 /** The line to fill in comes first, so a long comment never hides it. */
 export const commentAsReport = ({ id, author, title, body }: { id: string; author: string; title: string; body: string }) =>
-  `What is wrong with it: \n\nShowcase comment by ${author} on "${title}" (${id}):\n${body}`;
+  `What is wrong with it: \n\nShowcase comment by ${author} on "${title}":\n${body}\n\nComment ID: ${id}`;

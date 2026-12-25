@@ -16,8 +16,8 @@ test("export to GitHub: a wrong name, not connected, then done", async ({ app })
 
   await app.open();
   await app.press("Export");
-  const name = page.getByLabel("Repository Name");
-  const create = page.getByRole("button", { name: "Create Repository" });
+  const name = page.getByLabel("Repository name");
+  const create = page.getByRole("button", { name: "Create repository" });
   await expect(name).toHaveValue("Bakery-shop");
   await name.fill("my shop!");
   await create.click();
@@ -49,7 +49,7 @@ test("export to GitHub stops at a key in the code", async ({ app }) => {
   app.routes["/api/projects/security-scan"] = () => ({ findings: [{ file: "src/pay.ts", line: 3, rule: "stripe", severity: "high" }] });
   await app.open();
   await app.press("Export");
-  await page.getByRole("button", { name: "Create Repository" }).click();
+  await page.getByRole("button", { name: "Create repository" }).click();
   const warning = page.getByRole("dialog", { name: "Possible security issues found" });
   await expect(warning.getByText("src/pay.ts:3")).toBeVisible();
   const goOn = warning.getByRole("button", { name: "Continue anyway" });

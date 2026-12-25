@@ -634,7 +634,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                 className="pointer-coarse:h-11 w-full"
                 disabled={!canSubmit || isSubmitting}
               >
-                {isSubmitting ? "Saving..." : "Save Variable"}
+                {isSubmitting ? "Saving..." : "Save variable"}
               </Button>
             )}
           </form.Subscribe>

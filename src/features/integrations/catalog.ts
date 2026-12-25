@@ -375,10 +375,8 @@ const CATALOG = {
       hint: "Context7 API key",
     },
     notes:
-      "Documentation lookup only; there is nothing here to mutate. Note that " +
-      "this server also answers unauthenticated requests (rate-limited), so a " +
-      "successful connection probe does not prove the API key is valid — it " +
-      "only proves the server is reachable. Verified against the live endpoint.",
+      "Only looks up documentation, so it can't change anything. It also answers without a key, " +
+      "with lower limits, so \"connected\" does not prove that your key works.",
   },
 
   prisma: {
@@ -1148,10 +1146,9 @@ const CATALOG = {
       hint: "Exa API key",
     },
     notes:
-      "Search and fetch only read the public web; agent_run is usage-billed and always needs approval. Note that " +
-      "this server also answers unauthenticated and invalid-credential requests on its keyless tier (rate-limited, " +
-      "no agent_run), so a successful connection probe does not prove the key or token is valid — it only proves " +
-      "the server is reachable. No URL-level read-only mode.",
+      "Search and fetch only read the public web; agent_run is usage-billed and always needs approval. It also answers " +
+      "without a valid key, with lower limits and without agent_run, so \"connected\" does not prove that your key " +
+      "works. No URL-level read-only mode.",
   },
 
   tavily: {

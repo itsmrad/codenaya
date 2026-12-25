@@ -253,9 +253,8 @@ export const ConnectionScopeForm = ({
         className="size-3.5 shrink-0 mt-0.5 text-muted-foreground"
       />
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Saving re-scopes this connection, so the recorded tool list is cleared:
-        the next agent run discovers the tools again and anything destructive
-        has to be approved again.
+        Saving clears the list of tools: the agent looks them up again on its
+        next run, and anything destructive has to be approved again.
         {toolCount !== undefined && (
           <>
             {" "}
@@ -333,7 +332,6 @@ export const ConnectionScopeForm = ({
 
       {declared.strings.map((field) => {
         const inputId = `${fieldPrefix}-${field}`;
-        const wireName = declared.wireNames[field];
         const invalid = field === "orgSlug" && needsOrgSlug;
 
         return (
@@ -355,15 +353,11 @@ export const ConnectionScopeForm = ({
               }
             />
             <FieldDescription className="text-[11px] leading-relaxed">
-              {field === "projectRef" && wireName
-                ? `Sent as ${wireName}. Naming one project is the narrowest scope this provider offers.`
+              {field === "projectRef"
+                ? `Limits the agent to one project, the narrowest choice ${providerName} offers.`
                 : field === "orgSlug"
-                  ? `Added to the MCP URL path. Required before a project slug can be used.`
-                  : field === "projectSlug"
-                    ? "Added to the MCP URL path, inside the organisation above."
-                    : wireName
-                      ? `Sent as ${wireName}.`
-                      : "Added to the MCP URL path."}
+                  ? "The organisation's name in its web address. Needed if you name a project."
+                  : "The project's name in its web address, inside the organisation above."}
             </FieldDescription>
             {invalid && (
               <FieldError className="text-[11px]">
@@ -379,7 +373,6 @@ export const ConnectionScopeForm = ({
       {declared.lists.map((field) => {
         const options = optionsFor(field);
         const legend = LIST_FIELD_LABELS[field];
-        const wireName = declared.wireNames[field];
 
         if (!options) {
           const inputId = `${fieldPrefix}-${field}-text`;
@@ -401,10 +394,8 @@ export const ConnectionScopeForm = ({
                 }
               />
               <FieldDescription className="text-[11px] leading-relaxed">
-                Comma-separated{wireName ? `, sent as ${wireName}` : ""}. We do
-                not ship a verified list of {legend.toLowerCase()} for{" "}
-                {providerName}, so this is free text — check their docs for the
-                names. Blank means the provider chooses.
+                Separate the names with commas. {providerName}&apos;s own docs
+                list them. Leave it blank and the provider chooses.
               </FieldDescription>
             </Field>
           );
@@ -418,8 +409,7 @@ export const ConnectionScopeForm = ({
               {legend}
             </FieldLegend>
             <FieldDescription className="text-[11px] leading-relaxed">
-              Ticked groups are the ones the agent can use
-              {wireName ? `, sent as ${wireName}` : ""}. These start at{" "}
+              The agent can use the ticked groups. These start at{" "}
               {providerName}&apos;s own defaults, so nothing changes until you
               change it.
             </FieldDescription>

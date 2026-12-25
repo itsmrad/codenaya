@@ -189,7 +189,7 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
             </Button>
           </div>
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="flex items-center gap-2 sm:ml-auto">
             <Button variant="outline" onClick={copyLink} className="gap-2">
               <LinkIcon className="size-4" />
               Copy link
@@ -236,7 +236,7 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
           {displayProject.techStack.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-xs text-muted-foreground">
-                Tech Stack
+                Tech stack
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {displayProject.techStack.map((tag) => (
@@ -250,7 +250,7 @@ export const ShowcaseDetail = ({ project, TitleAs = "h1" }: ShowcaseDetailProps)
           {displayProject.designStyle.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-xs text-muted-foreground">
-                Design Style
+                Design style
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {displayProject.designStyle.map((tag) => (

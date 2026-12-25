@@ -318,7 +318,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRefs, classNam
 
   const submitLabel = (isSubmitting: boolean) => {
     if (gate.checking) return "Checking for secrets...";
-    return isSubmitting ? "Creating..." : "Create Repository";
+    return isSubmitting ? "Creating..." : "Create repository";
   };
 
   const handleCancelExport = async () => {
@@ -558,7 +558,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRefs, classNam
               return (
                 <Field data-invalid={isInvalid}>
                   <FieldLabel htmlFor={field.name}>
-                    Repository Name
+                    Repository name
                   </FieldLabel>
                   <Input
                     id={field.name}

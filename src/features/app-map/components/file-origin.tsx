@@ -61,12 +61,12 @@ const OriginText = ({ projectId, fileId, onShowMessage }: Pick<FileOriginProps, 
     <dl className="space-y-3 [&_dt]:text-xs [&_dt]:text-muted-foreground">
       <div>
         <dt>Created by</dt>
-        <dd>{created ? message(created) : "No message is known. It can come from you, a template, an import or a restored checkpoint."}</dd>
+        <dd>{created ? message(created) : "No chat message was found. It can come from you, a template, an import or a restored checkpoint."}</dd>
       </div>
       <div>
         <dt>Last changed by</dt>
         <dd>
-          {lastChanged ? message(lastChanged) : complete ? "No message is known." : "Not found in the latest replies. Older ones were not searched."}
+          {lastChanged ? message(lastChanged) : complete ? "No chat message was found." : "Not found in the latest replies. Older ones were not searched."}
           {changedSince && <p>Changed since, by hand or by another action.</p>}
           {lastChanged && !changedSince && !editsKnown && <p>Whether it was edited by hand since then is not known.</p>}
         </dd>

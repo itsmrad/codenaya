@@ -215,7 +215,7 @@ export const PublishDialog = ({
 
           <div className="space-y-1.5">
             <Label className="text-xs font-medium text-muted-foreground">
-              Preview Screenshot
+              Preview screenshot
             </Label>
             <div className="flex items-center gap-3">
               {entry?.previewUrl && !previewImageId && (
@@ -259,7 +259,7 @@ export const PublishDialog = ({
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground">Tech Stack</label>
+            <label className="text-xs font-medium text-muted-foreground">Tech stack</label>
             <div className="flex flex-wrap gap-1.5">
               {TECH_STACK_OPTIONS.map((tag) => (
                 <Badge
@@ -278,7 +278,7 @@ export const PublishDialog = ({
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground">Design Style</label>
+            <label className="text-xs font-medium text-muted-foreground">Design style</label>
             <div className="flex flex-wrap gap-1.5">
               {DESIGN_STYLE_OPTIONS.map((tag) => (
                 <Badge

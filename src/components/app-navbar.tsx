@@ -34,7 +34,7 @@ export const AppNavbar = ({ framed = false, plain = false }: { framed?: boolean;
 
   return (
     <>
-      <header className={cn("sticky top-0 z-50 shrink-0 bg-background/80 backdrop-blur-xl backdrop-saturate-150", !plain && "border-b border-border")}>
+      <header className={cn("sticky top-0 z-50 shrink-0 bg-background/95 backdrop-blur-xl backdrop-saturate-150", !plain && "border-b border-border")}>
         <nav
           className={cn(
             "mx-auto flex h-14 w-full items-stretch",

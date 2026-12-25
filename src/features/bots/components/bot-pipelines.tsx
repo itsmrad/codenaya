@@ -67,7 +67,8 @@ export const Pipelines = ({ projectId, bots }: { projectId: Id<"projects">; bots
         </ul>
       )}
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+        {/* Only the stages scroll, so Cancel and Save stay in view. */}
+        <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{editing === "new" ? "New pipeline" : "Edit pipeline"}</DialogTitle>
             <DialogDescription>
@@ -131,58 +132,60 @@ const PipelineForm = ({ projectId, bots, pipeline, onDone }: {
   };
 
   return (
-    <form onSubmit={(event) => void save(event)} className="flex flex-col gap-5">
-      <Field>
-        <FieldLabel htmlFor="pipeline-name">Name</FieldLabel>
-        <Input id="pipeline-name" value={name} maxLength={BOT_NAME_MAX_LENGTH} onChange={(event) => setName(event.target.value)} />
-      </Field>
-      {stages.map(({ botId, instruction }, i) => (
-        <div key={i} role="group" aria-label={`Stage ${i + 1}`} className="flex flex-col gap-3">
-          <div className="flex min-h-8 items-center justify-between gap-3">
-            <p className="text-sm font-medium">Stage {i + 1}</p>
-            {stages.length > MIN_PIPELINE_STAGES && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Remove stage ${i + 1}`}
-                onClick={() => {
-                  setStages(stages.filter((_, at) => at !== i));
-                  // The button goes with its stage.
-                  document.getElementById(`pipeline-stage-${Math.max(i - 1, 0)}`)?.focus();
-                }}
-              >
-                <Trash2Icon aria-hidden="true" />
-              </Button>
-            )}
+    <form onSubmit={(event) => void save(event)} className="flex min-h-0 flex-col gap-4">
+      <div className="-mx-6 flex min-h-0 flex-col gap-5 overflow-y-auto border-b px-6 pt-1 pb-5">
+        <Field>
+          <FieldLabel htmlFor="pipeline-name">Name</FieldLabel>
+          <Input id="pipeline-name" value={name} maxLength={BOT_NAME_MAX_LENGTH} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        {stages.map(({ botId, instruction }, i) => (
+          <div key={i} role="group" aria-label={`Stage ${i + 1}`} className="flex flex-col gap-3">
+            <div className="flex min-h-8 items-center justify-between gap-3">
+              <p className="text-sm font-medium">Stage {i + 1}</p>
+              {stages.length > MIN_PIPELINE_STAGES && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Remove stage ${i + 1}`}
+                  onClick={() => {
+                    setStages(stages.filter((_, at) => at !== i));
+                    // The button goes with its stage.
+                    document.getElementById(`pipeline-stage-${Math.max(i - 1, 0)}`)?.focus();
+                  }}
+                >
+                  <Trash2Icon aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+            <Select value={botId} onValueChange={(picked) => change(i, { botId: picked })}>
+              <SelectTrigger id={`pipeline-stage-${i}`} aria-label={`Bot of stage ${i + 1}`} className="w-full">
+                <SelectValue placeholder="Pick a bot" />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                {bots.map((bot) => (
+                  <SelectItem key={bot._id} value={bot._id}>{bot.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Textarea
+              aria-label={`What stage ${i + 1} should do`}
+              placeholder="What the bot should do in this stage."
+              value={instruction}
+              maxLength={STAGE_INSTRUCTION_MAX_LENGTH}
+              className="max-h-48"
+              onChange={(event) => change(i, { instruction: event.target.value })}
+            />
           </div>
-          <Select value={botId} onValueChange={(picked) => change(i, { botId: picked })}>
-            <SelectTrigger id={`pipeline-stage-${i}`} aria-label={`Bot of stage ${i + 1}`} className="w-full">
-              <SelectValue placeholder="Pick a bot" />
-            </SelectTrigger>
-            <SelectContent position="popper">
-              {bots.map((bot) => (
-                <SelectItem key={bot._id} value={bot._id}>{bot.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Textarea
-            aria-label={`What stage ${i + 1} should do`}
-            placeholder="What the bot should do in this stage."
-            value={instruction}
-            maxLength={STAGE_INSTRUCTION_MAX_LENGTH}
-            className="max-h-48"
-            onChange={(event) => change(i, { instruction: event.target.value })}
-          />
-        </div>
-      ))}
-      {stages.length < MAX_PIPELINE_STAGES && (
-        <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setStages([...stages, NO_STAGE])}>
-          <PlusIcon aria-hidden="true" />
-          Add a stage
-        </Button>
-      )}
-      {!pipeline && <p className="text-sm text-muted-foreground">A new pipeline is off until you switch it on.</p>}
+        ))}
+        {stages.length < MAX_PIPELINE_STAGES && (
+          <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setStages([...stages, NO_STAGE])}>
+            <PlusIcon aria-hidden="true" />
+            Add a stage
+          </Button>
+        )}
+        {!pipeline && <p className="text-sm text-muted-foreground">A new pipeline is off until you switch it on.</p>}
+      </div>
       {error && <FieldError>{error}</FieldError>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone}>Cancel</Button>

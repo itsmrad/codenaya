@@ -211,7 +211,7 @@ const ProjectConnectionItem = ({ row }: ProjectConnectionItemProps) => {
             <span>
               {scopeParts.length > 0
                 ? scopeParts.join(" · ")
-                : "Provider default scope"}
+                : "The provider's own limits"}
             </span>
           </div>
 
@@ -219,14 +219,14 @@ const ProjectConnectionItem = ({ row }: ProjectConnectionItemProps) => {
             {row.toolCount !== undefined
               ? `${row.toolCount} ${
                   row.toolCount === 1 ? "tool" : "tools"
-                } recorded for this scope${
+                } found with these limits${
                   row.toolBaselineAt !== undefined
                     ? ` ${formatDistanceToNow(row.toolBaselineAt, {
                         addSuffix: true,
                       })}`
                     : ""
                 }.`
-              : "Tools have not been recorded for this scope yet — the next agent run discovers them and asks you to approve anything destructive."}
+              : "The agent looks up the tools on its next run. It asks for your approval before anything destructive."}
           </p>
 
           {row.connection.status !== "active" && (
