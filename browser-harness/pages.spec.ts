@@ -72,6 +72,38 @@ test("the dashboard with projects", async ({ app }) => {
   await closeWithEsc(page, "dialog", "Rename");
 });
 
+test("a published project says so on its card", async ({ app }) => {
+  const { page, t, projectId } = app;
+  const draftId = await t.run(async (ctx) => {
+    await ctx.db.insert("showcaseProjects", {
+      projectId, ownerId: ALICE, ownerName: "Alice Example", title: "Bakery shop", description: "What the bakery has today.",
+      techStack: ["React"], designStyle: ["Minimal"], category: "tool",
+      upvotes: 0, downvotes: 0, viewCount: 0, importCount: 0, status: "published", publishedAt: Date.now(), updatedAt: Date.now(),
+    });
+    return ctx.db.insert("projects", { name: "Only a draft", ownerId: ALICE, updatedAt: Date.now() });
+  });
+  await page.goto("/");
+  // Not the recent chats' links, which end in `?chat=`.
+  const card = page.locator(`a[href="/projects/${projectId}"]`);
+  const mark = card.getByText("Published", { exact: true });
+  const draft = page.locator(`a[href="/projects/${draftId}"]`);
+  await expect(mark).toBeVisible({ timeout: 30_000 });
+  await expect(draft).toBeVisible();
+  await expect(draft.getByText("Published", { exact: true })).toHaveCount(0);
+  await mark.scrollIntoViewIfNeeded();
+  await app.look("dashboard-published");
+  const [inner, outer] = [(await mark.boundingBox())!, (await card.boundingBox())!];
+  expect(inner.x + inner.width, "the mark ends inside its card").toBeLessThanOrEqual(outer.x + outer.width);
+
+  // Taken back from the showcase, the mark goes too.
+  await t.run(async (ctx) => {
+    const entry = await ctx.db.query("showcaseProjects").withIndex("by_owner", (q) => q.eq("ownerId", ALICE)).unique();
+    await ctx.db.patch(entry!._id, { status: "removed" });
+  });
+  await app.refresh();
+  await expect(mark).toHaveCount(0);
+});
+
 test("a shared app from the dashboard, and a vote", async ({ app }) => {
   const { page } = app;
   await published(app, "Bread of the day");
