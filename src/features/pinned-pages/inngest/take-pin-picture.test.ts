@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { APP_NOT_OPENING, BUILD_CHECK_UNFINISHED, BUILD_NOT_CHECKED, BUILD_VERIFIED } from "@/features/conversations/agent-steps";
 
 import { PICTURE_FAILED } from "../pinned-pages";
-import { WANTED_POLL_MS, takePinPicture } from "./take-pin-picture";
+import { WANTED_POLL_MS } from "../server/take-pictures";
+import { takePinPicture } from "./take-pin-picture";
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), upload: vi.fn(), create: vi.fn(), kill: vi.fn(), check: vi.fn() }));
 vi.mock("@/inngest/client", () => ({

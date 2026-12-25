@@ -1,10 +1,7 @@
 import { NonRetriableError } from "inngest";
 
-import { APP_NOT_OPENING, BUILD_CHECK_UNFINISHED, BUILD_VERIFIED, toolResultError } from "@/features/conversations/agent-steps";
-import { SANDBOX_TIMEOUT_MS, STEP_BUDGET_MS, checkProjectBuild, readCheckInput } from "@/features/conversations/inngest/tools/check-build";
+import { readCheckInput } from "@/features/conversations/inngest/tools/check-build";
 import type { PageOutcome } from "@/features/sandbox-preview/server/open-app";
-import { getSandboxPool } from "@/features/sandbox-preview/server/provider/registry";
-import type { Sandbox } from "@/features/sandbox-preview/server/provider/types";
 import { inngest } from "@/inngest/client";
 import { convex } from "@/lib/convex-client";
 import { errorLabel } from "@/lib/convex-error";
@@ -13,60 +10,20 @@ import { uploadBlob } from "@/lib/upload-blob";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { PICTURE_FAILED } from "../pinned-pages";
+import { UPLOAD_MS, takePictures } from "../server/take-pictures";
 
-const UPLOAD_MS = 10_000;
-/** How often a running job asks whether its picture is still wanted. */
-export const WANTED_POLL_MS = 5_000;
-const CREATE_MS = 30_000;
-
-/** Why the app never got as far as the page, from the check's result. */
-const noPageNote = (result: string) => {
-  if (result.startsWith(BUILD_CHECK_UNFINISHED)) return "The build did not finish. Try again.";
-  if (result.startsWith(BUILD_VERIFIED) || result.startsWith(APP_NOT_OPENING)) {
-    return "The app builds, but its first page could not be opened in a browser.";
-  }
-  return toolResultError({ data: result })
-    ? "The app doesn't build right now. Fix that, then try again."
-    : "This kind of project can't be opened for a picture.";
-};
-
-/** Ends the sandbox, and with it the build, once nobody waits for the picture. Returns how to stop asking. */
-const endWhenUnwanted = (sandbox: Sandbox, isWanted: () => Promise<boolean>) => {
-  const timer = setInterval(async () => {
-    // Not known is still wanted.
-    if (await isWanted().catch(() => true)) return;
-    clearInterval(timer);
-    await sandbox.kill().catch(() => {}); // The provider ends it at its timeout anyway.
-  }, WANTED_POLL_MS);
-  return () => clearInterval(timer);
-};
-
-/** Builds the project's current files in a sandbox of its own and opens the page there. Null when nobody waits for it any more. */
+/** The page as the project's current files show it. Null when nobody waits for it any more. */
 const picturePage = async (internalKey: string, pinId: Id<"pinnedPages">): Promise<PageOutcome | null> => {
-  const deadline = Date.now() + STEP_BUDGET_MS;
   const readWanted = () => convex.query(api.pinnedPages.wanted, { internalKey, pinId });
   const pin = await readWanted();
   if (!pin) return null;
-  const pool = getSandboxPool();
-  if (!pool) return { note: "No sandbox is set up to take pictures." };
-  const { projectId, path } = pin;
-  const { files, paths, setup, secrets, hasNoVariables } = await readCheckInput(projectId, internalKey);
-  const sandbox = await pool.create({
-    timeoutMs: SANDBOX_TIMEOUT_MS, metadata: { projectId, purpose: "pin-picture" }, requestTimeoutMs: CREATE_MS,
+  const outcome = await takePictures({
+    projectId: pin.projectId,
+    input: await readCheckInput(pin.projectId, internalKey),
+    pages: [pin.path],
+    isWanted: async () => (await readWanted()) !== null,
   });
-  const stopAsking = endWhenUnwanted(sandbox, async () => (await readWanted()) !== null);
-  try {
-    let outcome: PageOutcome | undefined;
-    const result = await checkProjectBuild({
-      files, paths, setup, secrets, sandbox, deadline, hasEnvVars: !hasNoVariables,
-      pages: [path],
-      onPages: ([page]) => { outcome = page; },
-    });
-    return outcome ?? { note: noPageNote(result) };
-  } finally {
-    stopAsking();
-    await sandbox.kill().catch(() => {}); // The same.
-  }
+  return Array.isArray(outcome) ? outcome[0] : outcome;
 };
 
 const savePicture = async (internalKey: string, pinId: Id<"pinnedPages">, picture: Uint8Array) => {

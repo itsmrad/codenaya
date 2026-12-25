@@ -6,6 +6,7 @@ import { internalMutation, mutation, query, type QueryCtx } from "./_generated/s
 import { verifyAuth } from "./auth";
 import { activeGoal } from "./chatGoals";
 import { withImageUrls } from "./chatImages";
+import { withPinPictures } from "./pinnedPages";
 import { withProofPictures } from "./proofPoints";
 import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
@@ -480,7 +481,7 @@ export const getMessages = query({
       .order("desc")
       .paginate({ cursor: null, numItems: MAX_MESSAGES_LISTED, maximumBytesRead: MAX_MESSAGE_BYTES_LISTED });
 
-    return await withProofPictures(ctx, await withImageUrls(ctx, inReadingOrder(page.reverse())));
+    return await withPinPictures(ctx, await withProofPictures(ctx, await withImageUrls(ctx, inReadingOrder(page.reverse()))));
   },
 });
 

@@ -437,3 +437,41 @@ test("what a run proved, and one that was stopped halfway", async ({ app }) => {
   expect(message).toContain(points[1]);
   expect(message).not.toContain(points[0]);
 });
+
+test("what a run did to the pinned pages", async ({ app }) => {
+  const { page, t, projectId } = app;
+  const startedAt = Date.now() - 60_000;
+  const steps = [{ id: "write", kind: "tool" as const, tool: "editFile", status: "done" as const, startedAt, endedAt: startedAt + 5_000, targets: ["App.tsx"] }];
+  const long = `/a-page-with-a-very-long-address-${"without-a-space-".repeat(6)}`;
+  const picture = (color: string) => t.run((ctx) => ctx.storage.store(
+    new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="#f4f4f5"/><rect x="80" y="80" width="600" height="60" fill="#52525b"/><rect x="80" y="220" width="220" height="70" rx="8" fill="${color}"/></svg>`], { type: "image/svg+xml" }),
+  ));
+  const [pinned, changed] = [await picture("#0f766e"), await picture("#a1a1aa")];
+  const [home, pricing, other] = await t.run((ctx) => Promise.all(["/", "/pricing", long].map((path) =>
+    ctx.db.insert("pinnedPages", { projectId, path, state: "ready", pictureId: pinned, takenAt: startedAt }))));
+  const checked = { state: "done" as const, pages: [
+    { pinId: home, path: "/", result: "same" as const },
+    { pinId: pricing, path: "/pricing", result: "changed" as const },
+    { pinId: other, path: long, result: "unknown" as const, note: "The page did not open in time." },
+  ] };
+  await app.message("user", "Add a dark mode");
+  await app.message("assistant", "Dark mode is there.", { steps, pinCheck: checked });
+  await app.message("user", "And a footer");
+  const newest = await app.message("assistant", "The footer is there.", { steps, pinCheck: checked });
+  await t.run(async (ctx) => {
+    await ctx.db.patch("pinnedPages", pricing, { changedIn: newest });
+    await ctx.db.insert("projectPictures", { projectId, ownerId: ALICE, key: `pin:${pricing}`, storageId: changed, takenAt: startedAt });
+  });
+  await app.message("user", "Make it blue");
+  await app.message("assistant", "It is blue.", { steps, pinCheck: { state: "running", pages: [] } });
+  await app.open();
+
+  const lists = page.getByRole("list", { name: "Pinned pages after this run" });
+  await expect(lists).toHaveCount(2);
+  await expect(lists.first().getByText("The pictures are gone.")).toBeVisible();
+  await expect(page.getByText("Comparing your pinned pages with this version...")).toBeVisible();
+  await lists.last().locator("summary").click();
+  await expect(lists.last().getByRole("img", { name: "/pricing, after this run" })).toBeVisible();
+  await lists.last().scrollIntoViewIfNeeded();
+  await app.look("pin-check");
+});

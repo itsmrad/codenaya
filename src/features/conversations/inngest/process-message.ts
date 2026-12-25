@@ -154,6 +154,7 @@ import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/
 import { AI_NOT_CONFIGURED_MESSAGE, AI_UNAVAILABLE_UNCHANGED_MESSAGE, NO_ANSWER_MESSAGE, refusedRunReply } from '../failed-run-reply';
 import { type RunEnding, refusalEnding } from '../run-ending';
 import { startNextQueued } from '../server/start-queued';
+import { startComparison } from '@/features/pinned-pages/server/start-comparison';
 import {
   type MessageMode,
   PLAN_MODE,
@@ -1520,6 +1521,7 @@ export const processMessage = inngest.createFunction(
         ...(ending ? { ending } : {}),
       })
     });
+    if (verified && wroteFiles(result.state.results)) await startComparison({ internalKey, messageId, step });
     if (policy?.handoffBots) await startHandoff({ internalKey, messageId, step });
     // Null in a run that ended before there was a queue.
     if (messagesWait === true) await startNextQueued({ internalKey, projectId, step });
