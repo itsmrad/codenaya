@@ -287,9 +287,10 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   await log.hover();
   await page.mouse.wheel(0, -900);
   await expect.poll(gap, "scrolled up").toBeLessThan(0);
+  const newest = page.getByRole("button", { name: "Go to the newest message" });
+  await expect(newest).toBeVisible();
   expect(await log.evaluate((node) => [...node.querySelectorAll("button")].filter((button) => !button.closest("[data-message-id]")).length), "only the way back over the messages").toBe(1);
   await app.look("chat-middle");
-  const newest = page.getByRole("button", { name: "Go to the newest message" });
   if (app.phone) expect((await newest.boundingBox())!.height, "large enough for a finger").toBeGreaterThanOrEqual(44);
   await newest.click();
   await expect.poll(gap, "back at the newest message").toBeGreaterThanOrEqual(0);
