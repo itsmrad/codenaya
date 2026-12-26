@@ -68,7 +68,7 @@ export const TranscriptTools = ({
             // The button goes away: from the keyboard, on to the message box. Not after a tap, which would open a phone's keyboard.
             if (event.detail === 0) panelRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
           }}
-          className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-popover text-popover-foreground shadow-md dark:bg-popover pointer-coarse:size-11"
+          className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-popover text-popover-foreground shadow-md dark:bg-popover max-md:size-11 pointer-coarse:size-11"
         >
           <ArrowDownIcon className="size-4" />
         </MessageAction>
