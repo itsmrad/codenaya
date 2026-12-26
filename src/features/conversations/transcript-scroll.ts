@@ -32,7 +32,7 @@ const ignoreOwnResize = (state: ReturnType<typeof useStickToBottomContext>["stat
  * inside `<Conversation>`, whose auto-scroll would otherwise take the view back.
  */
 export const useTranscriptScroll = () => {
-  const { state, stopScroll, scrollRef, escapedFromLock } = useStickToBottomContext();
+  const { state, stopScroll, scrollRef, scrollToBottom, escapedFromLock, isAtBottom } = useStickToBottomContext();
   /** Jumped, and not moved by the reader since. */
   const held = useRef(false);
 
@@ -64,5 +64,11 @@ export const useTranscriptScroll = () => {
     [scrollRef, state, stopScroll],
   );
 
-  return { scrollTo };
+  /** To the newest message, and the chat follows a run again. */
+  const scrollToEnd = useCallback(() => {
+    held.current = false;
+    void scrollToBottom();
+  }, [scrollToBottom]);
+
+  return { scrollTo, scrollToEnd, isAtEnd: isAtBottom };
 };
