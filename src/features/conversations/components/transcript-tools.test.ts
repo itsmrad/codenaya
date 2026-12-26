@@ -165,7 +165,7 @@ describe("following a reply that is being written", () => {
     expect(atEnd()).toBe(true);
   });
 
-  it("puts nothing of its own on the page", () => {
+  it("puts nothing of its own on the page at the end", () => {
     expect(host.querySelectorAll("button, [role=status]")).toHaveLength(0);
     expect(host.querySelector("[role=log]")!.children).toHaveLength(1);
   });
@@ -196,6 +196,46 @@ describe("opening a message found in the search", () => {
     await settle();
     expect(info).toHaveBeenCalledOnce();
     expect(atEnd()).toBe(true);
+  });
+});
+
+describe("the button back to the newest message", () => {
+  const button = () => [...host.querySelectorAll("button")].find((node) => node.textContent === "Go to the newest message");
+  /** The way there takes a few frames. */
+  const press = async (detail: number) => {
+    await act(async () => void button()!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail })));
+    await vi.waitFor(async () => {
+      await settle();
+      expect(atEnd()).toBe(true);
+    }, 5_000);
+  };
+
+  it("shows from further up only, goes to the end, and the chat follows again", async () => {
+    expect(button()).toBeUndefined();
+    await wheelTo(300);
+    await press(1);
+    expect(button()).toBeUndefined();
+    await resizeLast(1200);
+    expect(atEnd()).toBe(true);
+  });
+
+  it("lets go of a message found in the search, also when the reply gets shorter first", async () => {
+    await pick("c1", "q2");
+    await resizeLast(600);
+    await press(1);
+    await resizeLast(580);
+    await resizeLast(1200);
+    expect(atEnd()).toBe(true);
+  });
+
+  it("hands the keyboard on to the message box, but not a tap", async () => {
+    const box = host.appendChild(document.createElement("textarea"));
+    await wheelTo(300);
+    await press(1);
+    expect(document.activeElement).not.toBe(box);
+    await wheelTo(300);
+    await press(0);
+    expect(document.activeElement).toBe(box);
   });
 });
 

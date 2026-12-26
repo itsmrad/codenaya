@@ -245,6 +245,14 @@ test("scrolling up while an answer is written, and back to its end", async ({ ap
   await write(15);
   expect(await box.evaluate((node) => node.scrollHeight), "the answer grew").toBeGreaterThan(height + 100);
   await expect.poll(() => fromEnd(box), "follows again").toBeLessThanOrEqual(2);
+
+  // The same with the button, pressed while the answer goes on.
+  await page.mouse.wheel(0, -300);
+  const newest = page.getByRole("button", { name: "Go to the newest message" });
+  await expect(newest).toBeVisible();
+  await Promise.all([write(15), newest.click()]);
+  await expect.poll(() => fromEnd(box), "follows after the button").toBeLessThanOrEqual(2);
+  await expect(newest).toHaveCount(0);
 });
 
 test("find in the chat, typed right after the shortcut", async ({ app, browserName }) => {
@@ -279,8 +287,17 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   await log.hover();
   await page.mouse.wheel(0, -900);
   await expect.poll(gap, "scrolled up").toBeLessThan(0);
-  expect(await log.evaluate((node) => [...node.querySelectorAll("button")].filter((button) => !button.closest("[data-message-id]")).length), "no button over or under the messages").toBe(0);
+  const newest = page.getByRole("button", { name: "Go to the newest message" });
+  await expect(newest).toBeVisible();
+  expect(await log.evaluate((node) => [...node.querySelectorAll("button")].filter((button) => !button.closest("[data-message-id]")).length), "only the way back over the messages").toBe(1);
   await app.look("chat-middle");
+  if (app.phone) expect((await newest.boundingBox())!.height, "large enough for a finger").toBeGreaterThanOrEqual(44);
+  await newest.click();
+  await expect.poll(gap, "back at the newest message").toBeGreaterThanOrEqual(0);
+  await expect(newest).toHaveCount(0);
+  await log.hover();
+  await page.mouse.wheel(0, -900);
+  await expect.poll(gap, "scrolled up again").toBeLessThan(0);
   await app.box.click();
   // Playwright's Safari says it is on a Mac.
   await page.keyboard.press(browserName === "webkit" ? "Meta+f" : "Control+f");

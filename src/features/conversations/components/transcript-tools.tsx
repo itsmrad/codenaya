@@ -1,5 +1,7 @@
+import { ArrowDownIcon } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useState } from "react";
 
+import { MessageAction } from "@/components/ai-elements/message";
 import { isMacPlatform } from "@/lib/hooks/use-is-mac";
 import { isFindKey } from "@/lib/shortcuts";
 
@@ -11,8 +13,8 @@ import { JumpToMessage } from "./jump-to-message";
 import { TranscriptFind } from "./transcript-find";
 
 /**
- * Finds text in a chat and goes to a message picked in the search. Takes no room of
- * its own. Inside `<Conversation>`, and keyed by the chat, so a jump in one chat holds
+ * Finds text in a chat, goes to a message picked in the search, and back to the newest
+ * one from further up. Takes no room of its own. Inside `<Conversation>`, and keyed by the chat, so a jump in one chat holds
  * nothing in the next.
  */
 export const TranscriptTools = ({
@@ -25,7 +27,7 @@ export const TranscriptTools = ({
   /** The whole chat panel: the shortcut for Find works in all of it. */
   panelRef: RefObject<HTMLElement | null>;
 }) => {
-  const { scrollTo } = useTranscriptScroll();
+  const { scrollTo, scrollToEnd, isAtEnd } = useTranscriptScroll();
   const [finding, setFinding] = useState(false);
   const closeFind = useCallback(() => setFinding(false), []);
 
@@ -56,6 +58,21 @@ export const TranscriptTools = ({
   return (
     <>
       <JumpToMessage conversationId={conversationId} loaded={messages !== undefined} scrollTo={scrollTo} />
+      {hasMessages && !isAtEnd && (
+        <MessageAction
+          label="Go to the newest message"
+          tooltip="Newest message"
+          variant="outline"
+          onClick={(event) => {
+            scrollToEnd();
+            // The button goes away: from the keyboard, on to the message box. Not after a tap, which would open a phone's keyboard.
+            if (event.detail === 0) panelRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
+          }}
+          className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-popover text-popover-foreground shadow-md dark:bg-popover max-md:size-11 pointer-coarse:size-11"
+        >
+          <ArrowDownIcon className="size-4" />
+        </MessageAction>
+      )}
       {finding && <TranscriptFind scrollTo={scrollTo} onClose={closeFind} />}
     </>
   );
