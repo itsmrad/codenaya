@@ -31,6 +31,7 @@ vi.mock("@/lib/convex-client", async () => {
 
 import { createAgent } from "@inngest/agent-kit";
 
+import { inngest } from "@/inngest/client";
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { selfCheckStep } from "../swarm-sandbox";
 import { TURN_HEARTBEAT_ID } from "../agent-steps";
@@ -285,7 +286,35 @@ describe("swarmWorker", () => {
     expect(mutationArgs("system:upsertMessageSteps")).toEqual([expect.objectContaining({
       messageId: "m1", steps: [expect.objectContaining({ id: TURN_HEARTBEAT_ID })],
     })]);
-    expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ agentTaskId: "t1", status: "done" })]);
+    expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ agentTaskId: "t1", status: "done", writtenPaths: ["src/pages/home.tsx"] })]);
+  });
+
+  it("wakes the main agent once its report is stored, but a lead awaits its own workers", async () => {
+    const send = vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
+    await run([{ data: text("Built it.") }]);
+    expect(send.mock.calls).toEqual([[{ name: "swarm/news", data: { messageId: "m1" } }]]);
+    const finished = mocks.mutation.mock.calls.findIndex(([ref]) => getFunctionName(ref) === "agentTasks:finishTask");
+    expect(send.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.mutation.mock.invocationCallOrder[finished]);
+
+    send.mockClear();
+    await run([{ data: text("Built it.") }], { depth: 2 });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("reports even when the main agent can't be woken: it looks by itself", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(inngest, "send").mockRejectedValue(new Error("Inngest is down"));
+    const outcome = await run([{ data: text("Built it.") }]);
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(mutationArgs("agentTasks:finishTask")).toHaveLength(1);
+  });
+
+  it("tells the main agent when it failed for good", async () => {
+    const send = vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
+    const { onFailure } = (swarmWorker as unknown as { opts: { onFailure: (ctx: unknown) => Promise<void> } }).opts;
+    await onFailure({ event: { data: { event: { data: { parentMessageId: "m1", agentTaskId: "t1" } } } }, step: { run: (_id: string, fn: () => unknown) => fn() } });
+    expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ agentTaskId: "t1", status: "error" })]);
+    expect(send).toHaveBeenCalledExactlyOnceWith({ name: "swarm/news", data: { messageId: "m1" } });
   });
 
   describe("asking the user", () => {

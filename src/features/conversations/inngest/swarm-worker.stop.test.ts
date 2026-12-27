@@ -83,7 +83,8 @@ it.each(["", "true"])("ends at its next model call and reports the files it wrot
   expect(outcome.data).toMatchObject({ status: "unfinished", writtenPaths: ["src/pages/home.tsx"] });
   // Its own finish doesn't overwrite the stop; the write that ended after it is on the board.
   const stopped = await row();
-  expect(stopped).toMatchObject({ status: "error", stoppedByUser: true, error: "You stopped this helper." });
+  // With what it wrote, which says that it has ended.
+  expect(stopped).toMatchObject({ status: "error", stoppedByUser: true, error: "You stopped this helper.", writtenPaths: ["src/pages/home.tsx"] });
   expect(stopped?.summary).toBeUndefined();
   expect(stopped?.steps).toContainEqual(expect.objectContaining({ tool: "writeFiles", status: "done" }));
   // The call it was on is charged as usual, and left open nowhere.
@@ -97,5 +98,5 @@ it.each(["", "true"])("makes no model call when it was stopped while it waited (
   await stop();
   const outcome = await run();
   expect(outcome).toMatchObject({ finalType: "function-resolved", inferenceBodies: [], data: { status: "error", writtenPaths: [] } });
-  expect(await row()).toMatchObject({ status: "error", stoppedByUser: true });
+  expect(await row()).toMatchObject({ status: "error", stoppedByUser: true, writtenPaths: [] });
 });
