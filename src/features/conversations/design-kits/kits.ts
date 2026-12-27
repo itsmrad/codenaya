@@ -33,6 +33,31 @@ import { softwareSite } from "./software-site";
 import { stepList } from "./step-list";
 import { stickerBook } from "./sticker-book";
 import { warmDashboard } from "./warm-dashboard";
+import { blockTown } from "./block-town";
+import { cardDeck } from "./card-deck";
+import { coverIssue } from "./cover-issue";
+import { cutCollage } from "./cut-collage";
+import { decoFrame } from "./deco-frame";
+import { deskWindows } from "./desk-windows";
+import { glassLayers } from "./glass-layers";
+import { goodsShelf } from "./goods-shelf";
+import { horizonDrive } from "./horizon-drive";
+import { hudConsole } from "./hud-console";
+import { indexLines } from "./index-lines";
+import { knobPanel } from "./knob-panel";
+import { mapPlaces } from "./map-places";
+import { objectShelf } from "./object-shelf";
+import { oldHomepage } from "./old-homepage";
+import { oneLine } from "./one-line";
+import { photocopyZine } from "./photocopy-zine";
+import { pixelQuest } from "./pixel-quest";
+import { scrollChapters } from "./scroll-chapters";
+import { sheetDrawing } from "./sheet-drawing";
+import { sideNotes } from "./side-notes";
+import { swissGrid } from "./swiss-grid";
+import { tabApp } from "./tab-app";
+import { terminalLines } from "./terminal-lines";
+import { tileBoard } from "./tile-board";
 
 /** A new kit is one file and its line here. */
 export const DESIGN_KITS = {
@@ -70,6 +95,31 @@ export const DESIGN_KITS = {
   "fixed-side": fixedSide,
   "day-programme": dayProgramme,
   "action-tiles": actionTiles,
+  "block-town": blockTown,
+  "card-deck": cardDeck,
+  "cover-issue": coverIssue,
+  "cut-collage": cutCollage,
+  "deco-frame": decoFrame,
+  "desk-windows": deskWindows,
+  "glass-layers": glassLayers,
+  "goods-shelf": goodsShelf,
+  "horizon-drive": horizonDrive,
+  "hud-console": hudConsole,
+  "index-lines": indexLines,
+  "knob-panel": knobPanel,
+  "map-places": mapPlaces,
+  "object-shelf": objectShelf,
+  "old-homepage": oldHomepage,
+  "one-line": oneLine,
+  "photocopy-zine": photocopyZine,
+  "pixel-quest": pixelQuest,
+  "scroll-chapters": scrollChapters,
+  "sheet-drawing": sheetDrawing,
+  "side-notes": sideNotes,
+  "swiss-grid": swissGrid,
+  "tab-app": tabApp,
+  "terminal-lines": terminalLines,
+  "tile-board": tileBoard,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
