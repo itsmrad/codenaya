@@ -50,21 +50,28 @@ test("signing in to Claude Code on an agent machine, signing out, and deleting i
   await narrow(app);
   // Before the page: only what loads after it has its sockets answered here.
   const { typed, make } = await machine(app);
-  await page.goto("/settings/workspace");
-  await expect(page.getByRole("heading", { name: "Agent machines" })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: "Set up and sign in" })).toBeDisabled();
-  await page.getByRole("combobox", { name: "Project for a new machine" }).scrollIntoViewIfNeeded();
-  await app.look("agent-machines-empty");
+  await page.goto("/settings/ai-providers");
+  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Claude plan" }) });
+  const connect = section.getByRole("button", { name: "Connect Claude" });
+  await expect(connect).toBeEnabled({ timeout: 30_000 });
+  await expect(section.getByText("Chats don't use your Claude plan yet.")).toBeVisible();
+  await section.scrollIntoViewIfNeeded();
+  await app.look("claude-plan-empty");
 
+  // By keyboard. The only project is chosen already.
+  await connect.focus();
+  await page.keyboard.press("Enter");
+  const choose = page.getByRole("dialog", { name: "Connect Claude" });
+  await expect(choose.getByRole("combobox", { name: "Project" })).toHaveText("Bakery shop");
+  await app.look("claude-plan-choose", "[role=dialog]");
+  if (app.phone) for (const button of await choose.getByRole("button", { name: /Cancel|Continue/ }).all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Escape");
+  await expect(choose).toBeHidden();
+  await expect(connect).toBeFocused();
+  await page.keyboard.press("Enter");
   await make();
-  await app.refresh();
-  const row = page.getByRole("listitem", { name: "Bakery shop" });
-  await expect(row.getByText("Not signed in")).toBeVisible();
-  if (app.phone) for (const button of await row.getByRole("button").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await row.scrollIntoViewIfNeeded();
-  await app.look("agent-machines-list");
-
-  await row.getByRole("button", { name: "Sign in", exact: true }).click();
+  await choose.getByRole("button", { name: "Continue to sign-in" }).focus();
+  await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Sign in to Claude Code" });
   await expect(dialog.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
   await app.look("agent-machine-terminal", "[role=dialog]");
@@ -76,7 +83,12 @@ test("signing in to Claude Code on an agent machine, signing out, and deleting i
   await expect(page.getByText("Signed in on the machine for Bakery shop")).toBeVisible();
   await expect(dialog).toBeHidden();
   await app.refresh();
+  const row = page.getByRole("listitem", { name: "Bakery shop" });
   await expect(row.getByText("Signed in", { exact: true })).toBeVisible();
+  await expect(section.getByText("Every project of yours is in this list already.")).toBeVisible();
+  if (app.phone) for (const button of await section.getByRole("button").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await section.scrollIntoViewIfNeeded();
+  await app.look("claude-plan-signed-in");
 
   // The code went to the machine alone. The ticket went first, and only there.
   expect(JSON.parse(typed[0])).toMatchObject({ ticket: "one-time-ticket", cols: expect.any(Number), rows: expect.any(Number) });
@@ -86,6 +98,8 @@ test("signing in to Claude Code on an agent machine, signing out, and deleting i
   await row.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByText("Signed out", { exact: true })).toBeVisible();
   await app.refresh();
+  await expect(row.getByText("Not signed in")).toBeVisible();
+  await expect(row.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await row.getByRole("button", { name: "Delete the machine for Bakery shop" }).click();
   await app.look("agent-machine-delete", "[role=alertdialog]");
   await page.getByRole("button", { name: "Delete machine" }).click();
@@ -100,7 +114,7 @@ test("an agent machine that doesn't start, and a connection that is lost", async
   await (await machine(app)).make();
   const works = routes["/api/agent-machine"];
   routes["/api/agent-machine"] = () => Response.json({ error: "Something went wrong with the machine. Try again." }, { status: 502 });
-  await page.goto("/settings/workspace");
+  await page.goto("/settings/ai-providers");
   await page.getByRole("button", { name: "Other ways to sign in" }).click({ timeout: 30_000 });
   await expect(page.getByRole("alert").getByText("Something went wrong with the machine.")).toBeVisible();
   await app.look("agent-machine-failed", "[role=dialog]");
@@ -111,4 +125,43 @@ test("an agent machine that doesn't start, and a connection that is lost", async
   await expect(page.getByText("The connection to the machine was lost.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("connecting Claude with several projects, at the limit, and without a project", async ({ app }) => {
+  const { page, t, projectId } = app;
+  await narrow(app);
+  const { make } = await machine(app);
+  const others = await t.run((ctx) => Promise.all(["Garden club", "Night market", "Tide tables"].map((name) =>
+    ctx.db.insert("projects", { name, ownerId: ALICE, updatedAt: Date.now() }))));
+  await page.goto("/settings/ai-providers");
+  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Claude plan" }) });
+  const connect = section.getByRole("button", { name: "Connect Claude" });
+  await connect.click({ timeout: 30_000 });
+  const choose = page.getByRole("dialog", { name: "Connect Claude" });
+  await expect(choose.getByRole("button", { name: "Continue to sign-in" })).toBeDisabled();
+  await choose.getByRole("combobox", { name: "Project" }).click();
+  await page.getByRole("option", { name: "Garden club" }).click();
+  await make();
+  await choose.getByRole("button", { name: "Continue to sign-in" }).click();
+  await expect(page.getByRole("dialog", { name: "Sign in to Claude Code" }).getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  expect(app.posts.find(({ body }) => JSON.stringify(body)?.includes('"open"'))).toMatchObject({ body: { projectId: others[0] } });
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
+  await t.run((ctx) => Promise.all(others.slice(0, 2).map((id) => ctx.db.insert("agentMachines", {
+    projectId: id, ownerId: ALICE, provider: "e2b", sandboxId: id, lastUsedAt: Date.now(), deleteAt: Date.now() + 86_400_000,
+  }))));
+  await app.refresh();
+  await expect(section.getByText("You can have 3 projects here. Delete one to add another.")).toBeVisible();
+  await expect(connect).toBeDisabled();
+  await section.scrollIntoViewIfNeeded();
+  await app.look("claude-plan-limit");
+
+  await t.run(async (ctx) => {
+    for (const { _id } of await ctx.db.query("agentMachines").collect()) await ctx.db.delete(_id);
+    for (const id of [projectId, ...others]) await ctx.db.delete(id);
+  });
+  await app.refresh();
+  await expect(section.getByText("Create a project first.")).toBeVisible();
+  await expect(connect).toBeDisabled();
+  await app.look("claude-plan-no-project");
 });

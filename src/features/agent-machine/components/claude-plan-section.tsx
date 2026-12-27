@@ -10,7 +10,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProjects } from "@/features/projects/hooks/use-projects";
 import {
@@ -39,10 +39,15 @@ interface Session extends Target {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Try again.");
 
-/** The user's agent machines, and the terminal to sign in on one (ADR 0026). */
-export const AgentMachinesSettings = () => {
+/**
+ * The user's Claude plan: their agent machines, and the terminal to sign in on one (ADR 0026). Anthropic's rules for
+ * its names: plain text only, no logo, and neither "Claude Code" nor "Anthropic" in the name of anything of ours.
+ */
+export const ClaudePlanSection = () => {
   const machines = useQuery(api.agentMachines.list);
   const projects = useProjects();
+  /** The dialog's first step: which project. */
+  const [isChoosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState("");
   const [session, setSession] = useState<Session>();
   /** The start under way or shown; an answer to an older one is dropped. */
@@ -53,6 +58,7 @@ export const AgentMachinesSettings = () => {
   const start = async (target: Target, command: MachineCommand) => {
     const id = ++startRef.current;
     const mine = { projectId: target.projectId, projectName: target.projectName, command };
+    setChoosing(false);
     setSession(mine);
     try {
       const terminal = await askMachine({ action: "open", projectId: target.projectId, command });
@@ -88,6 +94,7 @@ export const AgentMachinesSettings = () => {
 
   const closeDialog = () => {
     startRef.current++;
+    setChoosing(false);
     setSession(undefined);
     // Learns whether the user signed in, and pauses the machine. If this fails it pauses by itself.
     if (session?.terminal && !session.isElsewhere) askMachine({ action: "close", projectId: session.projectId }).catch(() => {});
@@ -115,27 +122,25 @@ export const AgentMachinesSettings = () => {
   });
 
   const free = projects?.filter(({ _id }) => !machines?.some(({ projectId }) => projectId === _id)) ?? [];
-  const pickedProject = free.find(({ _id }) => _id === picked);
+  const pickedProject = free.length === 1 ? free[0] : free.find(({ _id }) => _id === picked);
+  const isFull = machines !== undefined && machines.length >= MAX_AGENT_MACHINES;
+  const connectHelp = isFull
+    ? `You can have ${MAX_AGENT_MACHINES} projects here. Delete one to add another.`
+    : projects?.length === 0
+      ? "You sign in for one project at a time. Create a project first."
+      : projects && free.length === 0
+        ? "Every project of yours is in this list already."
+        : "You sign in for one project at a time.";
 
   return (
     <SettingsSection
-      title="Agent machines"
-      description="A private cloud machine for one of your projects that runs Claude Code. You sign in there with your own Claude account, and Anthropic counts what you use on your plan."
+      title="Claude plan"
+      description="Sign in with your own Claude account on a private cloud machine that runs Claude Code. Anthropic counts what you use on your plan."
     >
-      <div className="max-w-prose space-y-2 text-sm text-pretty text-muted-foreground">
-        <p>For now you can set one up and sign in. Chats don&apos;t use it yet.</p>
-        <p>
-          Your sign-in is kept only on that machine&apos;s disk. We save whether you are signed in, never the sign-in itself. The
-          machine runs in our cloud account, or in yours if you connected one, so whoever runs that account could technically reach
-          its disk. Signing out or deleting the machine removes it.
-        </p>
-        <p>Claude Code is made by Anthropic. Codenaya isn&apos;t affiliated with Anthropic.</p>
-      </div>
-
       {machines === undefined ? (
         <SettingsLoading>Loading machines...</SettingsLoading>
-      ) : machines.length > 0 && (
-        <SettingsRows label="Your agent machines">
+      ) : (
+        <SettingsRows label="Claude plan">
           {machines.map((machine) => {
             const { projectId, projectName, signedIn, checkedAt, lastUsedAt, deleteAt } = machine;
             const isBusy = busy === projectId;
@@ -173,60 +178,93 @@ export const AgentMachinesSettings = () => {
               </SettingsListItem>
             );
           })}
+          <SettingsListItem>
+            <SettingsRow label={machines.length > 0 ? "Another project" : "Use your Claude plan"} help={connectHelp}>
+              <Button
+                type="button"
+                size="sm"
+                variant={machines.length > 0 ? "outline" : "default"}
+                className="max-sm:min-h-11"
+                disabled={isFull || free.length === 0}
+                onClick={() => setChoosing(true)}
+              >
+                Connect Claude
+              </Button>
+            </SettingsRow>
+          </SettingsListItem>
         </SettingsRows>
       )}
 
-      {machines && (machines.length >= MAX_AGENT_MACHINES ? (
-        <p className="text-sm text-muted-foreground">You can have {MAX_AGENT_MACHINES} machines. Delete one to make another.</p>
-      ) : (
-        <div className="flex flex-wrap gap-2 max-sm:**:data-[slot=button]:min-h-11">
-          <Select value={pickedProject ? picked : ""} onValueChange={setPicked} disabled={free.length === 0}>
-            <SelectTrigger aria-label="Project for a new machine" className="w-64 max-w-full max-sm:h-11! max-sm:w-full">
-              <SelectValue placeholder={projects && free.length === 0 ? "No project without a machine" : "Choose a project"} />
-            </SelectTrigger>
-            <SelectContent>
-              {free.map(({ _id, name }) => <SelectItem key={_id} value={_id}>{name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Button
-            type="button"
-            disabled={!pickedProject}
-            onClick={() => pickedProject && start({ projectId: pickedProject._id, projectName: pickedProject.name }, "login")}
-          >
-            Set up and sign in
-          </Button>
-        </div>
-      ))}
+      <div className="max-w-prose space-y-2 text-sm text-pretty text-muted-foreground">
+        <p>For now you can only sign in. Chats don&apos;t use your Claude plan yet.</p>
+        <p>
+          Your sign-in is kept only on that machine&apos;s disk. We save whether you are signed in, never the sign-in itself. The
+          machine runs in our cloud account, or in yours if you connected one, so whoever runs that account could technically reach
+          its disk. Signing out or deleting the machine removes it.
+        </p>
+        <p>Claude Code is made by Anthropic. Codenaya isn&apos;t affiliated with Anthropic.</p>
+      </div>
 
-      <Dialog open={session !== undefined} onOpenChange={(open) => { if (!open) closeDialog(); }}>
+      <Dialog open={isChoosing || session !== undefined} onOpenChange={(open) => { if (!open) closeDialog(); }}>
         <DialogContent
           className="sm:max-w-2xl"
           // A stray click must not end a sign-in, and in the terminal Escape is Claude Code's.
           onInteractOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => { if (document.activeElement?.closest(".xterm")) event.preventDefault(); }}
         >
-          <DialogHeader>
-            <DialogTitle>Sign in to Claude Code</DialogTitle>
-            <DialogDescription>
-              {session?.command === "other"
-                ? "This is Claude Code on your machine. Choose how to sign in, finish there, then close this window."
-                : "This is Claude Code on your machine. Open the sign-in page, sign in with Anthropic, and paste the code you get back here."}
-              {" "}What you type goes straight to the machine, not through Codenaya&apos;s servers.
-            </DialogDescription>
-          </DialogHeader>
-          {session?.terminal ? (
-            <MachineTerminal key={session.terminal.ticket} {...session.terminal} onClosed={(code) => onTerminalClosed(session, code)} />
-          ) : session?.problem ? (
-            <div className="space-y-3 max-sm:**:data-[slot=button]:min-h-11">
-              <div role="alert"><SettingsStatus state="failed">{session.problem}</SettingsStatus></div>
-              <Button type="button" size="sm" onClick={() => start(session, session.command)}>
-                {session.isElsewhere ? "Use it here" : "Try again"}
-              </Button>
-            </div>
+          {session ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Sign in to Claude Code</DialogTitle>
+                <DialogDescription>
+                  {session.command === "other"
+                    ? "This is Claude Code on your machine. Choose how to sign in, finish there, then close this window."
+                    : "This is Claude Code on your machine. Open the sign-in page, sign in with Anthropic, and paste the code you get back here."}
+                  {" "}What you type goes straight to the machine, not through Codenaya&apos;s servers.
+                </DialogDescription>
+              </DialogHeader>
+              {session.terminal ? (
+                <MachineTerminal key={session.terminal.ticket} {...session.terminal} onClosed={(code) => onTerminalClosed(session, code)} />
+              ) : session.problem ? (
+                <div className="space-y-3 max-sm:**:data-[slot=button]:min-h-11">
+                  <div role="alert"><SettingsStatus state="failed">{session.problem}</SettingsStatus></div>
+                  <Button type="button" size="sm" onClick={() => start(session, session.command)}>
+                    {session.isElsewhere ? "Use it here" : "Try again"}
+                  </Button>
+                </div>
+              ) : (
+                <SettingsLoading>
+                  {session.isChecking ? "Checking your sign-in..." : "Getting the machine ready. The first time takes longer, because it installs Claude Code."}
+                </SettingsLoading>
+              )}
+            </>
           ) : (
-            <SettingsLoading>
-              {session?.isChecking ? "Checking your sign-in..." : "Getting the machine ready. The first time takes longer, because it installs Claude Code."}
-            </SettingsLoading>
+            <>
+              <DialogHeader>
+                <DialogTitle>Connect Claude</DialogTitle>
+                <DialogDescription>
+                  Choose a project. It gets its own private machine, and you sign in there. The first time takes about half a minute.
+                </DialogDescription>
+              </DialogHeader>
+              <Select value={pickedProject?._id ?? ""} onValueChange={setPicked}>
+                <SelectTrigger aria-label="Project" className="w-full max-sm:h-11!">
+                  <SelectValue placeholder="Choose a project" />
+                </SelectTrigger>
+                <SelectContent>
+                  {free.map(({ _id, name }) => <SelectItem key={_id} value={_id}>{name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <DialogFooter className="max-sm:**:data-[slot=button]:min-h-11">
+                <Button type="button" variant="outline" onClick={closeDialog}>Cancel</Button>
+                <Button
+                  type="button"
+                  disabled={!pickedProject}
+                  onClick={() => pickedProject && start({ projectId: pickedProject._id, projectName: pickedProject.name }, "login")}
+                >
+                  Continue to sign-in
+                </Button>
+              </DialogFooter>
+            </>
           )}
         </DialogContent>
       </Dialog>

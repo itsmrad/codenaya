@@ -1,5 +1,7 @@
 import { connection } from "next/server";
 
+import { ClaudePlanSection } from "@/features/agent-machine/components/claude-plan-section";
+import { isAgentMachinesEnabled } from "@/features/agent-machine/server/config";
 import { AiProvidersSettings } from "@/features/ai-providers/components/ai-providers-settings";
 import { chatGptConfig } from "@/features/ai-providers/server/chatgpt/config";
 import { PlanLimitsProvider } from "@/features/billing/components/plan-limits";
@@ -19,7 +21,7 @@ const AiProvidersSettingsPage = async () => {
         description="Bring your own API keys for the models your agent runs on."
       />
       <PlanLimitsProvider restrictFree={billingRolloutEnabled()}>
-        <AiProvidersSettings chatGpt={chatGptConfig() !== null} />
+        <AiProvidersSettings chatGpt={chatGptConfig() !== null} claudePlan={isAgentMachinesEnabled() && <ClaudePlanSection />} />
       </PlanLimitsProvider>
     </>
   );

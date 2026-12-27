@@ -127,7 +127,7 @@ paused sandboxes: nobody has confirmed that yet.
 ## Agent machines
 
 Off by default. With `AGENT_MACHINES=true` (Next and Inngest read the same variable) a user can set up a
-private machine for a project under Settings > Workspace and sign in to Claude Code there with their own account
+private machine for a project under Settings > AI providers and sign in to Claude Code there with their own account
 ([ADR 0026](adr/0026-agent-machines.md)). Chats don't run on it yet.
 
 - **Before you turn it on.** Anthropic's Agent SDK docs ask for its approval before a product built on the SDK offers
