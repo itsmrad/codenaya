@@ -50,7 +50,7 @@ the seam of ADR 0015, never the preview, which others may open through a link.
 - **Recipe.** There is no image of its own. `setup.sh` runs as root on the ordinary preview image at the first
   start and does nothing when its version is already there. It installs the published Agent SDK and
   the Claude Code that comes with it from a lockfile (exact versions and hashes, no install
-  scripts), and closes the machine as described below. Installing took 5 s in a local container. The same script
+  scripts), and closes the machine as described below. The whole setup takes 15 to 23 s on E2B. The same script
   updates an old machine and works on a connected account, without a second template to build.
 
 ### Signing in
@@ -125,7 +125,7 @@ code runs as `user`.
 On its own that would hold nothing. E2B's sandboxes come with passwordless `sudo` for `user`, an
 empty root password, an SSH server that accepts it, and a world-writable `/usr/local`, where Node
 is. So `setup.sh` removes the setuid and setgid bits and the file capabilities from every file, locks both passwords, stops
-SSH, and makes `/usr/local` root's. Then it tries, as `user`, to become root and to read `agent`'s home. If
+SSH, makes `/usr/local` root's, and closes root's files that are open to all (`/etc/inittab` is). Then it tries, as `user`, to become root and to read `agent`'s home. If
 either works, it fails, and no terminal starts.
 
 ### E2B's control port
@@ -205,7 +205,7 @@ only that the computer is connected.
 - **Signed tickets.** They need a key in our environment or a secret per machine. A hash written into the machine needs neither.
 - **One machine per user for all projects.** One sign-in instead of several, but the code of one project would share a machine with
   the login used for all. The user's order is one per project.
-- **An image of its own.** It saves the 5 s, but needs a build on our account and one on every connected account.
+- **An image of its own.** It saves those seconds at the first start, but needs a build on our account and one on every connected account.
 - **Rely on Claude Code's sandbox settings alone.** See the threat model.
 
 ## Consequences
@@ -222,5 +222,7 @@ only that the computer is connected.
 For the user: Anthropic's approval for claude.ai login in a product on the Agent SDK, and Codenaya's
 acceptance of the Commercial Terms.
 
-Only a real E2B sandbox can show: that the hardening and the check of `envd` pass on E2B's own image, that a browser reaches the
-terminal through E2B's proxy, that the login survives a pause, and what storage of paused machines costs.
+Checked on real E2B sandboxes on 2026-12-27: the setup and the check of `envd` pass on E2B's own image, a browser reaches
+the terminal through E2B's proxy, a file where the sign-in would be survives a pause, and a paused machine isn't woken by a
+request. E2B's docs say that only running sandboxes are billed and paused ones are kept until they are deleted. Still
+open: a real sign-in, and what the account's own usage page shows for a paused machine.
