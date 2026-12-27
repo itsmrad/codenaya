@@ -63,7 +63,7 @@ export const DOCS_GROUPS: { title: string; pages: DocsPage[] }[] = [
       {
         slug: "setup-questions",
         title: "Setup questions",
-        description: "The few choices you may see before the first build.",
+        description: "The one question you may see before the first build.",
       },
       {
         slug: "checkpoints",

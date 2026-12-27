@@ -212,7 +212,6 @@
   border: 0;
 }
 .land-composer [role="radio"],
-.land-composer [data-style-button],
 .land-composer [aria-label^="Model:"] {
   height: 38px;
   padding: 0 10px;
@@ -231,7 +230,6 @@
   display: inline;
 }
 .land-composer [role="radio"]:hover,
-.land-composer [data-style-button]:hover,
 .land-composer [aria-label^="Model:"]:hover,
 .land-composer [aria-label^="Model:"][aria-expanded="true"] {
   background: color-mix(in srgb, var(--chip) 50%, transparent);
@@ -347,7 +345,6 @@
     gap: 0;
   }
   .land-composer [role="radio"],
-  .land-composer [data-style-button],
   .land-composer [aria-label^="Model:"] {
     height: 43px;
     padding: 0 8px;
@@ -398,7 +395,6 @@
     font-size: 15px;
   }
   .land-composer [role="radio"],
-  .land-composer [data-style-button],
   .land-composer [aria-label^="Model:"] {
     padding-inline: 6px;
     font-size: 14px;
@@ -424,7 +420,7 @@
     padding-block: 8px 4px;
   }
 }
-/* Phones: the modes and the style share one row; the model, readable in full, and Start the next. */
+/* Phones: the modes have a row of their own; the model, readable in full, and Start the next. */
 @media (max-width: 480px) {
   .box-grass {
     --g: calc(0.9 * var(--k));
@@ -450,15 +446,11 @@
     flex: 1;
   }
   .land-composer [role="radio"],
-  .land-composer [data-style-button],
   .land-composer [data-landing-add] > button {
     height: 40px;
   }
   .land-composer [data-landing-add] > button {
     width: 40px;
-  }
-  .land-composer [data-style-button] > span {
-    display: block;
   }
   .land-composer [data-landing-model] {
     margin: 0;

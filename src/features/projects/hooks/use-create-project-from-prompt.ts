@@ -11,9 +11,9 @@ import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import type { AgentModelChoice } from "@/features/conversations/agent-models";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
 import type { DesignKitName } from "@/features/conversations/design-kits";
-import { askSetupQuestions, forgetSetup, type SetupChoices } from "@/features/conversations/components/setup-questions-dialog";
+import { askSetupQuestions, forgetSetup } from "@/features/conversations/components/setup-questions-dialog";
 import {
-  setupQuestionsFor,
+  setupQuestionFor,
   withSetupAnswers,
   withSetupDecisions,
 } from "@/features/conversations/setup-questions";
@@ -38,7 +38,6 @@ export const createWithPromptBody = (
   framework?: ProjectFramework,
   designKit?: DesignKitName,
   images: Id<"_storage">[] = [],
-  styleWorld?: SetupChoices["styleWorld"],
 ) => ({
   prompt,
   model,
@@ -47,7 +46,6 @@ export const createWithPromptBody = (
   ...(framework ? { framework } : {}),
   ...(mode && mode !== "build" ? { mode } : {}),
   ...(designKit ? { designKit } : {}),
-  ...(styleWorld ? { styleWorld } : {}),
   ...(images.length ? { images } : {}),
 });
 
@@ -74,7 +72,7 @@ const creationFailure = ({ status, headers }: Response, promptRefused: boolean) 
  * `fromLanding` marks a prompt typed on the landing page before sign-up;
  * `mode` starts the first run in Ask / Plan or Swarm mode;
  * `framework` overrides prompt detection when picked in the new-project composer;
- * `designKit` is the look picked in the style gallery.
+ * `designKit` is the look of a prompt that was saved when looks could be picked.
  * `planFirst` opens the plan of its pages before that run (#351), which then builds.
  * The pictures in the box go with it; a template leaves them there.
  * `createProject` resolves to true once it navigates, so callers can clear
@@ -119,13 +117,13 @@ export const useCreateProjectFromPrompt = () => {
       let sentPictures: (() => void) | undefined;
       setIsSubmitting(true);
       try {
-        // Lock before setup questions too: state alone cannot block same-tick calls.
-        // A first prompt that leaves something open gets the setup questions
-        // first (#344); a template already made those choices.
-        // With the plan first they are not shown, so nothing may be picked for the user either.
-        const questions = templateId || planFirst ? [] : setupQuestionsFor(text, Boolean(designKit));
-        const choices = questions.length || planFirst
-          ? await askSetupQuestions({ questions, prompt: text, designKit, plan: planFirst, owner: generation })
+        // Lock before the setup question too: state alone cannot block same-tick calls.
+        // A first prompt that leaves something open gets a setup question
+        // first (#344); a template already made that choice.
+        // With the plan first it is not shown, so nothing may be picked for the user either.
+        const question = templateId || planFirst ? undefined : setupQuestionFor(text);
+        const choices = question || planFirst
+          ? await askSetupQuestions({ question, prompt: text, plan: planFirst, owner: generation })
           : null;
         if (choices === undefined) return false;
         const answers = choices?.answers ?? null;
@@ -149,9 +147,8 @@ export const useCreateProjectFromPrompt = () => {
               fromLanding,
               runMode,
               framework,
-              choices?.message ? choices.designKit : designKit,
+              designKit,
               pictures?.images,
-              choices?.styleWorld,
             ),
             timeout: SERVER_ROUTE_TIMEOUT_MS,
           })

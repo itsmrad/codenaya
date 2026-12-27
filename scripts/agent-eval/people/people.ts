@@ -142,6 +142,6 @@ export const PEOPLE: Person[] = [
     first: "Single-page log viewer. Paste or drop NDJSON, virtualised table, filter by level and free text, click a row for the raw JSON, URL state for filters. Dense, monospace, keyboard first (j/k, / to search). No landing page, no marketing copy.",
     followUps: ["j/k should not wrap around", "13px is fine for me, make the rows tighter"],
     checks: ["The tool is the first screen, no welcome page", "Dense and monospace", "Filters by level and text work, and stand in the address", "j, k and / work", "A row opens its raw JSON", "No sales talk anywhere"],
-    words: { notKits: ["drawn-site", "small-drawings", "big-buttons", "bright-shop"], notAsked: ["style", "audience", "data", "auth"] },
+    words: { notKits: ["drawn-site", "small-drawings", "big-buttons", "bright-shop"], notAsked: ["audience", "data", "auth"] },
   },
 ];

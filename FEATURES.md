@@ -270,7 +270,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 - Code: `plan-mode-toggle.tsx`, `chat-message.tsx`, `features/conversations/plan-mode.ts`
   (`PLAN_MODE_TOOLS`: read-only tools only). Plan runs take no checkpoint.
 - E2E: `plan-mode.spec.ts`.
-- Before the first build (#351): "Plan pages first", in the setup questions window or beside Plan in
+- Before the first build (#351): "Plan pages first", in the setup question window or beside Plan in
   the new-project composer → edit the pages and data → "Build this". Code: `blueprint.ts`,
   `blueprint-editor.tsx`, `setup-questions-dialog.tsx`, `POST /api/blueprint`.
 

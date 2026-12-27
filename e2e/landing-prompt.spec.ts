@@ -72,7 +72,9 @@ test.describe("landing hero prompt", () => {
     await submitHeroPrompt(page, "A recipe app");
 
     await expect(page).toHaveURL(/\/sign-in/);
-    expect(await pendingPrompt(page)).toBe("A recipe app");
+    // Only the words: the look is read from them.
+    const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), PENDING_PROMPT_KEY);
+    expect(saved).toEqual({ value: "A recipe app", savedAt: expect.any(Number) });
     await page.waitForLoadState("networkidle");
     expect(errors).toEqual([]);
   });
