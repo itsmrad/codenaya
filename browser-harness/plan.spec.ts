@@ -88,6 +88,8 @@ test("the plan from Plan mode, and a draft that fails", async ({ app }) => {
   /** Chooses Plan: the modes stay where they are, and the button beside them is readable. */
   const choosePlan = async (within: Locator, name: string) => {
     const swarm = within.getByRole("radio", { name: "Swarm" });
+    // The window zooms open: measured before its end, everything in it is a little smaller.
+    await within.evaluate((element) => Promise.all(element.getAnimations().map(({ finished }) => finished)));
     const before = await swarm.boundingBox();
     await within.getByRole("radio", { name: "Ask / Plan" }).click();
     await expect(plan).toBeEnabled();
