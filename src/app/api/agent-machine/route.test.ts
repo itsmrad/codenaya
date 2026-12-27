@@ -19,6 +19,8 @@ const e2b = vi.hoisted(() => {
     calls: [] as string[],
     /** Runs ahead of a request or a command; what it throws is E2B's answer. */
     before: (() => {}) as (what: string) => unknown,
+    /** What each run of Claude Code prints, in turn. */
+    runs: [] as string[],
   };
   const request = async (what: string, { apiKey }: { apiKey: string }, id = "") => {
     state.calls.push(`${what} ${id}`.trim());
@@ -44,7 +46,7 @@ const e2b = vi.hoisted(() => {
         if (command.includes("auth logout")) box.signedIn = false;
         // Claude Code names the account here, which nothing of ours may pass on.
         const isRefused = (command.includes("auth status") && !box.signedIn) || (command.includes("/version)") && !box.commands.some((earlier) => earlier.includes("setup.sh")));
-        return { pid: 1, exitCode: isRefused ? 1 : 0, stdout: "alice@claude.example", stderr: "" };
+        return { pid: 1, exitCode: isRefused ? 1 : 0, stdout: command.includes("run.sh /") ? state.runs.shift() ?? "" : "alice@claude.example", stderr: "" };
       },
     },
   });
@@ -82,7 +84,7 @@ vi.mock("@/lib/convex-client", () => ({
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 
 import { MACHINE_START_MS, MAX_AGENT_MACHINES } from "@/features/agent-machine/machine";
-import { sweepAgentMachines } from "@/features/agent-machine/server/machines";
+import { checkConnectors, sweepAgentMachines } from "@/features/agent-machine/server/machines";
 import { sealProviderKey } from "@/features/ai-providers/server/sealed-key";
 import { clearDekCache, resetSecretSealer } from "@/features/integrations/server/crypto";
 import { getProvider } from "@/features/sandbox-preview/server/provider/registry";
@@ -234,6 +236,36 @@ describe("a machine's life", () => {
     expect((await send({ action: "sign-out" })).status).toBe(502);
     const everything = [...seen, inspect(logged.mock.calls, { depth: 9 }), JSON.stringify(await rows())].join();
     expect(everything).not.toMatch(/claude\.example|sk-ant|test-internal-key|key-ours/);
+  });
+
+  describe("is asked for the connectors of its Claude account", () => {
+    const servers = (connectors: number, all: number) => `${JSON.stringify({ type: "servers", connectors, all })}\n{"type":"end","reason":"checked"}\n`;
+    const check = (userId = ALICE) => checkConnectors({ internalKey, userId, projectId: project });
+    beforeEach(async () => {
+      await open();
+      onlyBox().signedIn = true;
+      await send({ action: "close" });
+      expect(onlyBox().state).toBe("paused");
+    });
+
+    it("let in and then kept out, and sleeps again", async () => {
+      e2b.state.runs = [servers(2, 2), servers(0, 0)];
+      expect(await check()).toEqual({ letIn: { connectors: 2, all: 2 }, keptOut: { connectors: 0, all: 0 } });
+      expect(onlyBox().state).toBe("paused");
+    });
+
+    it("without an answer: that is an error and never a zero, and it sleeps again", async () => {
+      e2b.state.runs = [servers(2, 2), '{"type":"end","reason":"failed","isError":true}\n'];
+      await expect(check()).rejects.toThrow("no list of servers");
+      expect(onlyBox().state).toBe("paused");
+    });
+
+    it("only while signed in, and only by its user", async () => {
+      onlyBox().signedIn = false;
+      expect(await check()).toBeNull();
+      await expect(check(BOB)).rejects.toThrow();
+      expect(onlyBox().commands.join()).not.toContain("run.sh /");
+    });
   });
 
   it("signs out and pauses, also with the switch off", async () => {

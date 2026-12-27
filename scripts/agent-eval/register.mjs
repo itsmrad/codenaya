@@ -18,6 +18,10 @@ registerHooks({
     }
   },
   load(url, context, nextLoad) {
+    // Bundlers take JSON without the import attribute that Node asks for.
+    if (url.endsWith(".json") && !url.includes("/node_modules/")) {
+      return { format: "module", source: `export default ${readFileSync(fileURLToPath(url), "utf8")}`, shortCircuit: true };
+    }
     if (!url.endsWith(".ts") || url.includes("/node_modules/")) return nextLoad(url, context);
     const { outputText } = ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },

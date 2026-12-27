@@ -165,16 +165,22 @@ or a link in the project, could lead one of them there. Three programs joined by
 None of the three listens on a port. What the runner passes on is Claude's text, its tool calls, and for an error only the SDK's
 fixed word for it (`rate_limit`, `authentication_failed`), because the text of an error can name the account.
 
-Claude Code also reads things without a tool. With the first protection off, the planted login did go to the model, and with hooks on, a
-planted one ran. The connectors could not be tried without a real account:
+Claude Code also reads things without a tool. With the first protection off, the planted login did go to the model, with hooks on, a
+planted one ran, and with the third off, Claude Code connected to a stand-in's connectors:
 
 - `@/some/file` in a prompt puts that file into it, the login's too. `verbatimPrompts` sends the prompt as it is.
 - Hooks run commands as `agent`, so they are off. The project's settings, hooks, `CLAUDE.md` and MCP servers are never read,
   since Claude Code is started in a folder of its own. The user's own settings are, because some ways to sign in are kept there.
 - A login brings along the mail, documents and other connectors of the user's Claude account. A project has no business with
-  them: `strictMcpConfig` and `ENABLE_CLAUDEAI_MCP_SERVERS=false` leave them out, and `dontAsk` refuses any tool but ours.
+  them. `strictMcpConfig`, the setting `disableClaudeAiConnectors` and `ENABLE_CLAUDEAI_MCP_SERVERS=false` each leave them out alone,
+  and `dontAsk` refuses any tool but ours.
+- Should a later Claude Code no longer know those switches, the run ends (`unexpected_server`). The runner asks the SDK which servers
+  there are before it sends the prompt, and again at every message of Claude's, because connectors come about a second after the start.
 
-The container test runs the real Claude Code with a planted login and a stand-in for Anthropic's API that makes the model try
+`npm run check:claude-connectors` counts them on a signed-in machine, let in and then kept out, for a developer on a local server. It uses
+the same runner, sends no prompt, so that no model is ever near a connected mailbox, and reports numbers without names.
+
+The container test runs the real Claude Code with a planted login and a stand-in under the names of Anthropic's servers that makes the model try
 every way in, and looks for the login in all that would have been sent.
 
 ### Other places
@@ -202,8 +208,8 @@ Installs and previews also stay in the preview's sandbox, in all parts. What par
 **Part 1 (this PR).** The switch, the machine, the recipe, the terminal, sign-out, delete, the state and a
 settings section.
 
-**Part 2: chat runs.** Four PRs. Before a chat may use the runner, a run with a real sign-in has to show that the
-connectors of the user's Claude account stay out.
+**Part 2: chat runs.** Four PRs. Before a chat may use the runner, `npm run check:claude-connectors` has to pass with a
+real sign-in.
 
 1. *Runner and isolation* (built, nothing calls it yet). See "A run" above.
 2. *Events and files.* The machine sends events to a Convex HTTP action with a token for one run, which can write only that
@@ -250,5 +256,4 @@ acceptance of the Commercial Terms.
 Checked on real E2B sandboxes on 2026-12-27: the setup and the check of `envd` pass on E2B's own image, a browser reaches
 the terminal through E2B's proxy, a file where the sign-in would be survives a pause, and a paused machine isn't woken by a
 request. The runner passes the same attempts there, with a planted login and the stand-in for the API. E2B's docs say that only running sandboxes are billed and paused ones are kept until they are deleted. Still
-open: a real sign-in, whether a run then really leaves the account's connectors out (Claude Code doesn't look for them when it
-talks to a stand-in for the API), and what the account's own usage page shows for a paused machine.
+open: a real sign-in, the check of the connectors with one, and what the account's own usage page shows for a paused machine.

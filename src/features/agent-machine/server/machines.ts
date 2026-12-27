@@ -14,7 +14,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { MACHINE_START_MS, type MachineCommand } from "../machine";
 import { isAgentMachinesEnabled } from "./config";
-import { openTerminal, readSignIn, setUpMachine, signOutMachine, stopAgent } from "./machine-commands";
+import { countServers, openTerminal, readSignIn, setUpMachine, signOutMachine, stopAgent } from "./machine-commands";
 
 /**
  * The life of an agent machine (ADR 0026); its rows are in convex/agentMachines.ts, which also checks
@@ -237,6 +237,27 @@ const pauseMachine = async ({ provider, id, sandbox }: Running) => {
     await provider.pause!(id, { requestTimeoutMs: PAUSE_TIMEOUT_MS });
   } catch (error) {
     console.warn("[agent-machine] Could not pause a machine", errorLabel(error));
+  }
+};
+
+/**
+ * For `npm run check:claude-connectors`: whether a run leaves out the connectors of the user's Claude account.
+ * It counts them let in, to know that there are any, and then kept out as in every run.
+ */
+export const checkConnectors = async (caller: MachineCaller) => {
+  const { internalKey } = caller;
+  const machine = await convex.query(api.agentMachines.find, ownerOf(caller));
+  if (!machine) return null;
+  await assertUsable(caller, machine);
+  const sandbox = await wake(internalKey, machine);
+  if (!sandbox) return null;
+  try {
+    await setUpMachine(sandbox);
+    if (!(await readSignIn(sandbox))) return null;
+    return { letIn: await countServers(sandbox, "connectors let in"), keptOut: await countServers(sandbox, "connectors kept out") };
+  } finally {
+    const running = await inspect(internalKey, machine);
+    if (running) await pauseMachine(running);
   }
 };
 

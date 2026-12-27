@@ -17,6 +17,7 @@
 		"check:starter": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/check-vite-starter.ts",
 		"check:starter-manifest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/check-starter-manifest.ts",
 		"check:element-source": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/check-element-source.ts",
+		"check:claude-connectors": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/check-claude-connectors.ts",
 		"check:templates": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/check-templates.ts",
 		"e2b:template": "node e2b/build-template.mts",
 		"smoke:blaxel": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs scripts/sandbox-smoke/blaxel.mts",
