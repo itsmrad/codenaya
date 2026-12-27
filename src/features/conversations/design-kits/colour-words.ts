@@ -4,7 +4,7 @@
  */
 
 /** The colour somebody means, how much of it they want, and a second one when they named two. */
-export type Colours = { main: string; strength: "soft" | "normal" | "strong"; second?: string };
+export type Colours = { main: string; strength: "soft" | "normal" | "strong" | "full"; second?: string };
 
 /** Always a colour, unless a thing follows (NOT_A_COLOUR). Longer names first. */
 const COLOURS: [names: string, hex: string][] = [
@@ -73,8 +73,15 @@ const byComma = (text: string) => {
   return clauses.map((clause) => clause.join(","));
 };
 /** `contrast`: it stands right after "but". */
-const clausesOf = (words: string) => words.split(/[.!?;\n]/).flatMap((sentence) =>
+export const clausesOf = (words: string) => words.split(/[.!?;\n]/).flatMap((sentence) =>
   sentence.split(/\bbut\b/i).flatMap((half, index) => byComma(half).map((text, at) => ({ text, contrast: index > 0 && at === 0 }))));
+
+/** What a clause asks for, and what it turns down: "warm, nothing cute". */
+export const sidesOf = (clause: string): { wanted: string; refused: string } => {
+  const no = clause.match(NEGATION);
+  const after = no ? clause.slice(no.index! + no[0].length) : "";
+  return no && !CHANGES_MIND.test(after) ? { wanted: clause.slice(0, no.index), refused: after } : { wanted: clause, refused: "" };
+};
 
 const refused = (lead: string) => {
   const at = [...lead.matchAll(new RegExp(NEGATION.source, "gi"))].at(-1);

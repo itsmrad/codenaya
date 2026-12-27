@@ -14,7 +14,7 @@ export const loudPoster: DesignKit = {
   fonts: { heading: ["Archivo", [600, 700, 800, 900]] },
   radius: "0rem",
   rules: [
-    "The h1 is one short word at clamp(110px,25.5vw,392px), font-black, leading-[0.74], tracking-[-0.055em], filling the width. Under it one 26-46px sentence with date and place, and the buy button.",
+    "The h1 is one short word that fills the width, font-black, leading-[0.74], tracking-[-0.055em]. Under it one 26-46px sentence with date and place, and the buy button.",
     "Lines are 4px, always black. Shadows are 8px, hard, no blur; things move into their shadow on hover. No radius, no greys, no thin type.",
     "Blocks differ in width and colour, so the headliner is seen first. Black bands divide the page.",
     "Vary: the ground colour, the word, one rough shape (star, ticket, arrow) and the grid's widths. For a tool in this style use the lines and shadows with a 40-60px headline. For comics or anime the blocks are the panels of a page, cut at slants, with your own figures and none from a series.",
@@ -31,7 +31,7 @@ export function PosterHero({ word, line, action, links, date }: { word: string; 
         <span className="ml-auto flex items-center bg-foreground px-5 whitespace-nowrap text-background">{date}</span>
       </header>
       <section id="top" className="overflow-hidden px-4 pt-9 pb-14 md:px-10">
-        <h1 className="-ml-[0.03em] text-[clamp(110px,25.5vw,392px)] leading-[0.74] font-black tracking-[-0.055em]">{word}</h1>
+        <h1 className="-ml-[0.03em] leading-[0.74] font-black tracking-[-0.055em]" style={{ fontSize: "min(392px," + 128 / Math.max(word.length, 5) + "vw)" }}>{word}</h1>
         <div className="mt-11 grid items-end gap-8 md:grid-cols-[1fr_auto]">
           <p className="max-w-3xl text-[clamp(26px,3.2vw,46px)] leading-[1.02] font-extrabold tracking-tight text-balance">{line}</p>
           <a href="#tickets" className={cn("bg-field-1 px-9 py-6 text-center text-2xl font-black whitespace-nowrap text-field-foreground", PRESS)}>{action}</a>

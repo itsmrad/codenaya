@@ -1,0 +1,31 @@
+const TINTS = [["Plain", "var(--card)"], ["Strong", "var(--primary)"], ["Dark", "var(--field-foreground)"]];
+/** A drawing cut to its own edges, so it fills the cell; never in a field colour, which may be the ground: "fill-card stroke-card". */
+function Fitted({ svg }: { svg: string }) {
+  const box = useRef<SVGSVGElement>(null);
+  useEffect(() => { const { x, y, width, height } = box.current!.getBBox(), pad = Math.max(2, ...[...box.current!.querySelectorAll("[stroke-width]")].map((line) => Number(line.getAttribute("stroke-width")) / 2)); box.current!.setAttribute("viewBox", [x - pad, y - pad, width + pad * 2, height + pad * 2].join(" ")); }, [svg]);
+  return <svg ref={box} viewBox="0 0 100 100" aria-hidden className="size-full" dangerouslySetInnerHTML={{ __html: svg.replace(/(fill|stroke)-field-\d/g, "$1-card") }} />;
+}
+function Demo({ c }: { c: Content }) {
+  const goods: Good[] = c.things.map((t, i) => {
+    const price = Number(t.value.replace(/[^\d.]/g, "")) || t.share, mark = c.marks[i % c.marks.length];
+    const choices = mark.includes("current") ? [0, 1, 2].map((k) => TINTS[(i % 2 + k) % 3]).map(([name, colour]) => ({ name, colour, price })) : ["S", "M", "L"].map((name, k) => ({ name, price: k ? Math.round(price * (1 + k / 4)) : price }));
+    return { id: t.name, name: t.name, kind: t.tag, note: t.note, picture: <Fitted svg={mark} />, choices };
+  });
+  const bag = useBag(goods);
+  return (
+    <div className="min-h-dvh bg-background">
+      <header className="flex items-stretch justify-between gap-4">
+        <a href="#" className="flex min-w-0 items-center px-4 text-xl leading-tight font-extrabold tracking-tight md:px-6 md:text-2xl">{c.name}</a>
+        <BagSide bag={bag} action={c.action} onOrder={() => {}} />
+      </header>
+      <main>
+        <h1 className="max-w-[1300px] px-4 pt-8 pb-10 font-display text-[clamp(44px,7.4vw,116px)] leading-[0.94] font-extrabold tracking-[-0.035em] text-balance md:px-6 md:pt-10 md:pb-12">{c.line}</h1>
+        <GoodsWall goods={goods} bag={bag} />
+        <section className="px-4 py-16 md:px-6 md:py-24">
+          <dl>{c.facts.map((f) => <div key={f.label} className="grid grid-cols-1 gap-1 border-b border-border py-6 md:grid-cols-4"><dt className="text-lg font-medium text-muted-foreground">{f.label}</dt><dd className="font-display text-[clamp(26px,3.4vw,52px)] leading-[1.05] font-bold tracking-[-0.03em] text-balance md:col-span-3">{f.value}</dd></div>)}</dl>
+        </section>
+      </main>
+      <footer className="flex flex-wrap justify-between gap-x-8 gap-y-2 bg-foreground px-4 py-8 text-lg font-medium text-background md:px-6"><span className="flex min-h-11 items-center">{c.name}</span>{c.nav.map((n) => <a key={n} href="#" className="flex min-h-11 items-center underline-offset-4 hover:underline">{n}</a>)}</footer>
+    </div>
+  );
+}

@@ -1,0 +1,21 @@
+function Demo({ c }: { c: Content }) {
+  const [picked, setPicked] = useState(c.people[0]), [open, setOpen] = useState(false), [mine, setMine] = useState<{ id: string; from: string; at: string; text: string }[]>([]);
+  const [a, b] = c.people;
+  const chats = c.people.map((name, i) => ({ id: name, name, last: c.things[i].note, when: i ? c.days[5 - i] : "09:12", unread: i < 2 ? 2 - i : 0 }));
+  const messages = [
+    { id: "1", from: picked, at: "09:02", text: c.line + "." },
+    { id: "2", from: picked, at: "09:02", text: c.things[0].name + ": " + c.things[0].note + "." },
+    { id: "3", from: "me", at: "09:05", text: c.asks[0].q },
+    { id: "4", from: picked === b ? a : b, at: "09:07", text: c.asks[0].a },
+    { id: "5", from: "me", at: "09:08", text: c.asks[1].q },
+    { id: "6", from: "me", at: "09:08", text: c.things[1].name + "?" },
+    { id: "7", from: picked, at: "09:12", text: c.asks[1].a },
+    { id: "8", from: picked, at: "09:12", text: c.asks[2].q },
+    ...mine,
+  ];
+  return (
+    <ChatFrame title={c.name} chats={chats} picked={picked} open={open} onPick={(id) => { setPicked(id); setOpen(true); }} theme={<ThemeSwitch first="system" />}>
+      <Thread name={picked} about={c.things[0].tag + ", " + c.facts[0].value} messages={messages} newFrom="7" waiting={mine.length ? undefined : picked + " is waiting: " + c.asks[2].q} onBack={() => setOpen(false)} onSend={(text) => setMine([...mine, { id: "m" + mine.length, from: "me", at: "09:15", text }])} />
+    </ChatFrame>
+  );
+}

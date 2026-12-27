@@ -1,0 +1,40 @@
+// Classes the drawings in c.art and c.marks use, named here so Tailwind makes them: fill-field-1 fill-field-2 fill-field-3 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary
+// The kit's Scene is an empty frame: far (sun, horizon), middle (ground, small things), near (the big drawing).
+function DrawnScene({ c }: { c: Content }) {
+  const nest = (key: string, svg: string, x: number, y: number, w: number, h: number, box = "0 0 100 100") => <svg key={key} x={x} y={y} width={w} height={h} viewBox={box} preserveAspectRatio="xMidYMid slice" dangerouslySetInnerHTML={{ __html: svg }} />;
+  return (
+    <svg viewBox="0 0 1440 470" preserveAspectRatio="xMidYMax slice" aria-hidden="true" className="mt-auto h-[470px] w-full">
+      <circle cx="1180" cy="110" r="62" className="fill-field-1" />
+      <path d="M0 270q180-110 380-20t420-30 360 30 280-40v260H0z" className="fill-card" />
+      <path d="M0 330h1440v140H0z" className="fill-secondary" />
+      <clipPath id="arch"><path d="M440 372V180q0-150 280-150t280 150v192z" /></clipPath>
+      <g clipPath="url(#arch)">{nest("art", c.art, 440, 30, 560, 342, "0 0 800 600")}</g>
+      <g className="motion-safe:animate-[ride_2s_ease-in-out_infinite_alternate]">
+        {c.marks.slice(0, 4).map((m, i) => nest("m" + i, m, [130, 290, 1030, 1190][i], 190 + (i % 2) * 24, 150, 150))}
+      </g>
+      <path d="M0 372h1440v98H0z" className="fill-background" />
+    </svg>
+  );
+}
+function Demo({ c }: { c: Content }) {
+  Scene = () => <DrawnScene c={c} />;
+  const links = c.nav.map((label, i) => ({ href: "#" + i, label }));
+  const words = c.line.split(" "), cut = Math.ceil(words.length / 2);
+  return (
+    <div className="min-h-dvh bg-background text-foreground">
+      <div className={cn(String(Hero).includes('"dark ') && "dark", "bg-background text-foreground")}><SiteHeader name={c.name} links={links} action={{ href: "#0", label: c.nav[1] }} /></div>
+      <Hero first={words.slice(0, cut).join(" ")} second={words.slice(cut).join(" ")} text={c.sub}>
+        <ActionBar fields={[{ label: "Day", options: c.days }, { label: c.nav[0], options: c.things.map((t) => t.name) }]} action={c.action} />
+      </Hero>
+      <main className="mx-auto max-w-7xl px-5 md:px-11">
+        <section className="py-24">
+          <h2 className="mb-8 font-display text-[44px] leading-tight tracking-tight">{c.nav[0]}</h2>
+          <RuledRows rows={c.things.slice(0, 6).map((t) => ({ name: t.name, detail: t.note, price: t.value }))} />
+        </section>
+        <section className="grid gap-10 pb-24 md:grid-cols-3">
+          {c.facts.map(({ label, value }) => <div key={label} className="border-t-2 border-foreground pt-4"><h2 className="font-display text-2xl">{label}</h2><p className="mt-2 text-lg">{value}</p></div>)}
+        </section>
+      </main>
+    </div>
+  );
+}

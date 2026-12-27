@@ -1,0 +1,41 @@
+const toSeconds = (value: string) => (/^\d+:\d\d$/.test(value) ? Number(value.split(":")[0]) * 60 + Number(value.split(":")[1]) : 0);
+function Demo({ c }: { c: Content }) {
+  const music = toSeconds(c.things[0].value) > 0;
+  const sides = [...new Set(c.things.map((t) => t.tag))].slice(0, 2).map((name) => ({ name, tracks: c.things.filter((t) => t.tag === name) }));
+  const [moving, setMoving] = useState(!music), [side, setSide] = useState(0), [picked, setPicked] = useState(0), [at, setAt] = useState(0);
+  const { tracks } = sides[side], track = tracks[picked], length = toSeconds(track.value);
+  const go = (next: number) => { setPicked((next + tracks.length) % tracks.length); setAt(0); };
+  useEffect(() => { if (!music || !moving) return; const clock = setInterval(() => setAt((now) => now + 1), 1000); return () => clearInterval(clock); }, [music, moving]);
+  useEffect(() => { if (music && at >= length) go(picked + 1); }, [at]);
+  const round = "grid size-14 place-items-center rounded-full border-2 border-foreground hover:bg-secondary";
+  return (
+    <div className="pb-20 md:pb-24">
+      <div className="relative">
+        <HorizonScene title={c.line} skyline={c.things.map((t) => t.share)} moving={moving} onMove={() => setMoving(!moving)}
+          side={<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMax meet" className="size-full" dangerouslySetInnerHTML={{ __html: c.marks[0] }} />} />
+        <header className="absolute inset-x-0 top-0 flex items-center gap-3 px-4 py-4 md:px-8">
+          <a href="#" className="mr-auto flex min-h-11 items-center text-xl leading-tight font-bold text-balance md:text-2xl">{c.name}</a>
+          <ThemeSwitch first="dark" />
+          <a href="#buy" className="inline-flex h-11 items-center rounded-full bg-primary px-5 font-semibold text-primary-foreground max-md:hidden">{c.action}</a>
+        </header>
+      </div>
+      {!music && <Dashboard value="64" label="spaces left tonight" share={0.64} readouts={c.facts.slice(0, 4)}>
+        <p className="text-balance md:text-2xl">{c.sub}</p>
+        <a href="#buy" className="mt-6 inline-flex h-14 items-center rounded-full bg-primary px-9 text-lg font-bold text-primary-foreground">{c.action}</a>
+      </Dashboard>}
+      <section className="mx-auto grid max-w-[1160px] grid-cols-1 items-start gap-10 px-4 pt-16 md:grid-cols-2 md:gap-14 md:pt-24 xl:px-0">
+        <Cassette title={track.name} side={sides[side].name} share={(picked + (length ? at / length : 0.3)) / tracks.length} on={music && moving}>
+          {music && <>
+            <button onClick={() => go(picked - 1)} aria-label="Back" className={round}><SkipBack className="size-6 fill-current" /></button>
+            <button onClick={() => setMoving(!moving)} aria-label={moving ? "Pause" : "Play"} className="grid size-20 place-items-center rounded-full bg-primary text-primary-foreground">{moving ? <Pause className="size-8 fill-current" /> : <Play className="size-8 fill-current" />}</button>
+            <button onClick={() => go(picked + 1)} aria-label="Next" className={round}><SkipForward className="size-6 fill-current" /></button>
+          </>}
+        </Cassette>
+        <div>
+          <Sides sides={sides} side={side} onSide={(next) => { setSide(next); setPicked(0); setAt(0); }} picked={picked} onPick={go} />
+          {music && <p className="mt-6 text-lg">{c.sub}</p>}
+        </div>
+      </section>
+    </div>
+  );
+}

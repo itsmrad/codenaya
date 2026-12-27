@@ -1,88 +1,18 @@
 import { contrastRatio } from "@/features/projects/theme";
 
 import { STYLE_BAN } from "../design-style";
-import { asks, isPurple } from "../inngest/tools/banned-styles";
-import { arcade } from "./arcade";
-import { bigButtons } from "./big-buttons";
-import { bookingBoard } from "./booking-board";
-import { brightShop } from "./bright-shop";
-import { calmStep } from "./calm-step";
-import { cleanTable } from "./clean-table";
-import { colourBlocks } from "./colour-blocks";
+import { asks, isPurple, LOOKS_OF_BOTH } from "../inngest/tools/banned-styles";
 import { coloursInWords, wantsSoft, type Colours } from "./colour-words";
-import { drawnSite } from "./drawn-site";
 import { codeInStyle, cssOf, facesOut, radiusOf, rulesInStyle, styleLines } from "./dress";
-import { friendlyChat } from "./friendly-chat";
-import { frontPage } from "./front-page";
-import { invitation } from "./invitation";
+import { DESIGN_KITS, isDesignKit, type DesignKitName } from "./kits";
 import { THEME_SWITCH, type DesignKit, type KitTheme } from "./kit";
-import { largePrint } from "./large-print";
-import { livingScene } from "./living-scene";
-import { loudPoster } from "./loud-poster";
-import { nightLime } from "./night-lime";
 import { FIELD_TEXT, paletteFrom } from "./palette";
-import { photoFeed } from "./photo-feed";
-import { photoMarket } from "./photo-market";
-import { photoNames } from "./photo-names";
-import { plainNumbers } from "./plain-numbers";
-import { quietLuxury } from "./quiet-luxury";
-import { quietPage } from "./quiet-page";
-import { retroDial } from "./retro-dial";
-import { ribbonRows } from "./ribbon-rows";
-import { sidePanel } from "./side-panel";
-import { smallDrawings } from "./small-drawings";
-import { soberSite } from "./sober-site";
-import { actionTiles } from "./action-tiles";
-import { dayProgramme } from "./day-programme";
-import { fixedSide } from "./fixed-side";
-import { priceBoard } from "./price-board";
-import { softwareSite } from "./software-site";
-import { stepList } from "./step-list";
-import { stickerBook } from "./sticker-book";
-import { FONT_PAIRS, isSite, type Style } from "./style";
-import { warmDashboard } from "./warm-dashboard";
+import type { Style } from "./style";
+import { FONT_PAIRS } from "./fonts";
+import { partFor } from "./parts";
+import { isSite, refusesDark } from "./words";
 
-/** A new kit is one file and its line here. */
-export const DESIGN_KITS = {
-  "warm-dashboard": warmDashboard,
-  "night-lime": nightLime,
-  "colour-blocks": colourBlocks,
-  "drawn-site": drawnSite,
-  "small-drawings": smallDrawings,
-  "photo-market": photoMarket,
-  arcade,
-  "bright-shop": brightShop,
-  "quiet-luxury": quietLuxury,
-  "big-buttons": bigButtons,
-  "clean-table": cleanTable,
-  "loud-poster": loudPoster,
-  "front-page": frontPage,
-  "step-list": stepList,
-  "ribbon-rows": ribbonRows,
-  "living-scene": livingScene,
-  "photo-names": photoNames,
-  "plain-numbers": plainNumbers,
-  "software-site": softwareSite,
-  "side-panel": sidePanel,
-  "friendly-chat": friendlyChat,
-  "booking-board": bookingBoard,
-  "quiet-page": quietPage,
-  "photo-feed": photoFeed,
-  invitation,
-  "retro-dial": retroDial,
-  "sticker-book": stickerBook,
-  "calm-step": calmStep,
-  "large-print": largePrint,
-  "sober-site": soberSite,
-  "price-board": priceBoard,
-  "fixed-side": fixedSide,
-  "day-programme": dayProgramme,
-  "action-tiles": actionTiles,
-} satisfies Record<string, DesignKit>;
-export type DesignKitName = keyof typeof DESIGN_KITS;
-
-/** Names come from a browser and from saved projects, which may outlive a kit. */
-export const isDesignKit = (name: unknown): name is DesignKitName => typeof name === "string" && Object.hasOwn(DESIGN_KITS, name);
+export { DESIGN_KITS, isDesignKit, type DesignKitName };
 
 const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
 /** Kits that suit nearly any app, for a subject no kit knows. */
@@ -148,33 +78,36 @@ const themeFor = (look: Look, seed: string, request: string, colours: Colours | 
   const wish = colours === undefined ? coloursInWords(request) : colours;
   // Purple comes from people, never from a model's habit.
   const from = wish ?? style?.colours;
-  if (!from || (!wish && isPurple(from.main))) return { theme: kitTheme(kit, seed), named: false, composed: false };
-  const theme = paletteFrom(from.main, from.strength, !wish && from.second && isPurple(from.second) ? undefined : from.second);
+  const noPurple = !wish && !asks(request, LOOKS_OF_BOTH);
+  if (!from || (noPurple && isPurple(from.main))) return { theme: kitTheme(kit, seed), named: false, composed: false };
+  const theme = paletteFrom(from.main, from.strength, noPurple && from.second && isPurple(from.second) ? undefined : from.second);
   const count = kit.themes[0].fields.length;
   return { theme: { ...theme, fields: theme.fields.slice(0, count), dimFields: theme.dimFields?.slice(0, count) }, named: Boolean(wish), composed: true };
 };
 
 const DARK_LOOK = /\b(?:(?:dark|night) (?:mode|theme|ui|look|design|background|app|website)|black (?:background|theme|page))\b/i;
 const LIGHT_LOOK = /\b(?:light|white|bright) (?:mode|theme|background|look|design|ui|page)\b/i;
-/** The mode their words ask for; null leaves it to the kit. */
-const firstMode = (theme: KitTheme, request: string) =>
-  asks(request, DARK_LOOK) ? "dark" : theme.first ?? (asks(request, LIGHT_LOOK) || wantsSoft(request) ? "light" : null);
+/** The mode their words ask for, else that of the colours or the look; null leaves it to the kit. */
+const firstMode = (theme: KitTheme, request: string, look: Look) =>
+  asks(request, DARK_LOOK) ? "dark" : refusesDark(request) ? "light" : theme.first ?? (asks(request, LIGHT_LOOK) || wantsSoft(request) ? "light" : (typeof look !== "string" && look.opens) || null);
 
 /** What a kit says about its own colours, for a theme in the user's: they would undo it. */
 const OWN_COLOURS: [RegExp, string][] = [
   // Words of the look and the rules.
   [/, near-black ground/g, ""], [/: near-black ground/g, ": plain ground"], [/a warm near-black page/g, "a plain page"], [/ in near-black or white/g, ""], [/off-white or soft black/g, "one pale tone"],
-  [/ in plain black and white/g, ""], [/\bdeep coloured/g, "coloured"], [/dark sidebar/g, "folding sidebar"], [/one dark band/g, "one coloured band"], [/a dark bar/g, "a coloured bar"], [/a dark floor/g, "a floor"], [/a darker block/g, "a quiet block"],
+  [/ in plain black and white/g, ""], [/\bdeep coloured/g, "coloured"], [/dark sidebar/g, "folding sidebar"], [/one dark band/g, "one coloured band"], [/a dark bar/g, "a coloured bar"], [/a dark floor/g, "a floor"], [/share dark walls/g, "share thick walls"],
+  [/black and white (?=pages|in turn)/g, "light and coloured "], [/pages are black/g, "pages are coloured"], [/black shapes/g, "flat shapes"], [/a darker block/g, "a quiet block"],
   [/Always the dark ground \(wrap it in className="dark"\), the sections below stand on the light one\./g, "It stands on the same ground as the sections below."], [/ For a daytime subject use the light ground in the first screen\./g, ""],
   [/one loud flat ground/g, "one flat ground"], [/one enormous black word, thick black lines/g, "one enormous word, thick lines"], [/blocks in red, pink and green/g, "blocks in the field colours"], [/always black/g, "always in the text colour"], [/Black bands/g, "Bands in the accent"],
-  [/The largest is ink, the others/g, "The largest is bg-primary, the others"], [/an ink pill/g, "a bg-primary pill"], [/in one strong colour/g, "in one colour"], [/almost no colour/g, "one colour, sparingly"], [/ \(coral\)/g, ""],
+  [/The largest is ink, the others/g, "The largest is bg-primary, the others"], [/an ink pill/g, "a bg-primary pill"], [/\bone strong colour/g, "one colour"], [/almost no colour/g, "one colour, sparingly"], [/ \(coral\)/g, ""],
   [/a (?:large )?white (page|business page|sheet|thread)/g, "a plain $1"], [/large white sheet/g, "large plain sheet"], [/\bbright (?=field|accent|colour|round|subject|scene)|(?<=flat )bright /g, ""],
   // A field is a ground: as text it is too pale on the page.
   [/, the second in the field-1 colour/g, ""], [/(?<![\w-])text-field-\d/g, "underline decoration-[0.06em] underline-offset-[0.1em]"],
   // Classes: ink fields take the accent, and a gentle accent is no text colour.
+  [/backdrop:bg-field-foreground/g, "backdrop:bg-black"], [/(?<=bg-field-foreground[^"]*)(?<![\w-])text-(?:field-\d|\(--field-\d\)|\(--fie\w*\))/g, "text-primary-foreground"],
   [/bg-field-foreground(?=[^"]*text-white)/g, "bg-primary"], [/(?<=bg-primary[^"]*)text-white(?!\/)|text-white\/80/g, "text-primary-foreground"], [/(?<=bg-foreground[^"]*)text-card(?!-)/g, "text-primary-foreground"],
   [/(?<=bg-foreground[^"]*)text-background/g, "text-primary-foreground"], [/bg-foreground(?![-/])/g, "bg-primary"], [/className="dark /g, 'className="'],
-  [/aria-pressed:text-primary(?!-)(?<!bg-primary-foreground[^"]*)/g, "aria-pressed:text-foreground aria-pressed:underline"], [/(?<!bg-primary-foreground[^"]*)(?<![\w-])text-primary(?!-)/g, "text-foreground"],
+  [/bg-field-foreground/g, "bg-primary"], [/aria-pressed:text-primary(?!-)(?<!bg-primary-foreground[^"]*)/g, "aria-pressed:text-foreground aria-pressed:underline"], [/(?<!bg-primary-foreground[^"]*)(?<![\w-])text-primary(?!-)/g, "text-foreground"],
 ];
 const inTheirColours = (text: string) => OWN_COLOURS.reduce((result, [from, to]) => result.replace(from, to), text);
 
@@ -223,13 +156,13 @@ const fontLine = (use: string, [name, weights]: [string, number[]]) =>
   `${use} ${name} ${weights.join(", ")} (Vite: @fontsource/${name.toLowerCase().replace(/ /g, "-")})`;
 
 /** The palette they see first. */
-const opening = (kit: DesignKit, theme: KitTheme, request: string) => (firstMode(theme, request) === "dark" && theme.dark) || theme.light;
+const opening = (kit: DesignKit, theme: KitTheme, request: string, look: Look) => (firstMode(theme, request, look) === "dark" && theme.dark) || theme.light;
 
 /** The palette a new app opens in, for a picture of it beside the run. */
 export const openingPalette = (look: Look, seed: string, request: string, colours?: Colours | null) => {
   const { kit } = partsOf(look);
   const { theme } = themeFor(look, seed, request, colours);
-  const first = firstMode(theme, request) ?? (kit.modes === "dark first" ? "dark" : "light");
+  const first = firstMode(theme, request, look) ?? (kit.modes === "dark first" ? "dark" : "light");
   return (first === "dark" && theme.dark) || theme.light;
 };
 
@@ -245,7 +178,7 @@ export const designKitNote = (look: Look | null, seed: string, request = "", col
   if (!look) return "";
   const { name, kit, style, fonts } = partsOf(look);
   const { theme, named } = themeFor(look, seed, request, colours);
-  const [ground, , , , accent] = opening(kit, theme, request);
+  const [ground, , , , accent] = opening(kit, theme, request, look);
   return `The design is decided: ${style ? `"${style.name}", ` : ""}<design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${ground}, accent ${accent}, fields ${theme.fields.join(" ")}) and its font ${fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text, drawing, number and button comes from that list, not from what the kit was cut from (a recipe book has no word count and no Focus button). ${kit.drawings ? "The kit brings the finished drawing: copy its file as it is, places included." : style ? "At each DRAW HERE comment draw them yourself, outline first, or use a real photo or large type." : "The kit has no drawings; at each DRAW HERE comment draw those things yourself, outline first, and remove the comment. What you cannot draw well (food, people, animals) becomes a real photo of it or large type on a flat field."} Change the look only where my own words ask for it.${named ? ` These are the colours I asked for${theme.soft ? ", soft on the eyes: every large area stays pale, nothing deep or near-black" : ""}.` : ""}`;
 };
 
@@ -263,12 +196,14 @@ export const designKitSection = (look: Look | null, seed: string, request = "", 
   const { name, kit, style, fonts } = partsOf(look);
   const drawing = kit.drawings?.find(({ feast }) => !feast || asks(request, feast));
   const { theme, named, composed } = themeFor(look, seed, request, colours);
-  const first = firstMode(theme, request);
+  const first = firstMode(theme, request, look);
   const own = composed ? inTheirColours : (text: string) => text;
   const shaped = (code: string) => (style ? codeInStyle(code, style) : code);
   // A site with one look opens in it; the dark tokens some of these have are for one part of the page.
   const root = kit.modes === "one" && first === "dark" && theme.dark ? "dark" : "light";
   const dark = theme.dark && !(composed && kit.modes === "one") ? `${block(".dark", kitTokens(theme, "dark"))}\n` : "";
+  // For a style only: a kit somebody picked by hand stays as it was.
+  const part = style && partFor(request, name);
   const names = [...theme.fields.map((_, index) => `field-${index + 1}`), "field-foreground"];
   return `
 
@@ -289,7 +224,7 @@ ${modeLine(kit.modes, first)}
 ${(style ? rulesInStyle(kit.rules, style).map(facesOut) : kit.rules).map((rule) => `- ${own(rule)}`).join("\n")}
 
 \`\`\`tsx
-${shaped(own(kit.code))}${drawing ? `\n\n${drawing.code}` : ""}${kit.modes === undefined || kit.modes === "dark first" ? `\n\n${shaped(THEME_SWITCH)}` : ""}
+${shaped(own(kit.code))}${part ? `\n\n${shaped(part.code)}` : ""}${drawing ? `\n\n${drawing.code}` : ""}${kit.modes === undefined || kit.modes === "dark first" ? `\n\n${shaped(THEME_SWITCH)}` : ""}
 \`\`\`
 ${STYLE_BAN}
 </design_kit>`;

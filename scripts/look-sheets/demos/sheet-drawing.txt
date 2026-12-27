@@ -1,0 +1,40 @@
+function Demo({ c }: { c: Content }) {
+  // Parts are marked in the drawing: <g data-at='x y' data-slide='n' data-inside='1'>; without them the small marks stand in a row.
+  const found = [...c.art.matchAll(/<g data-at='(\d+) (\d+)'(?: data-slide='(-?\d+)')?( data-inside='1')?>([\s\S]*?)<\/g>/g)];
+  const parts: Part[] = found.length
+    ? found.map((m, i) => ({ id: "part" + i, name: c.things[i].name, note: c.things[i].note, value: c.things[i].value, at: [Number(m[1]), Number(m[2])], slide: m[3] ? Number(m[3]) : undefined, inside: Boolean(m[4]), drawing: <g dangerouslySetInnerHTML={{ __html: m[5] }} /> }))
+    : c.marks.map((mark, i) => ({ id: "part" + i, name: c.things[i].name, note: c.things[i].note, value: c.things[i].value, at: [((i + 0.5) * 1000) / c.marks.length, i % 2 ? 340 : 220], drawing: <g transform={"translate(" + (((i + 0.5) * 1000) / c.marks.length - 100) + " 180) scale(2)"} dangerouslySetInnerHTML={{ __html: mark }} /> }));
+  const rest = c.things.slice(parts.length);
+  const figures = (rest.length ? rest : c.things).slice(0, 4);
+  return (
+    <main className="mx-auto max-w-[1520px]">
+      <FirstSheet name={c.name} links={c.nav.map((label, i) => ({ href: "#sheet" + (i + 1), label }))} title={c.line} text={c.sub} list={c.nav[0]} parts={parts} facts={c.facts.slice(0, 3)} action={{ href: "#sheet3", label: c.action }}>
+        {found.length > 0 && <g dangerouslySetInnerHTML={{ __html: c.art.replace(/<g data-at=[\s\S]*?<\/g>/g, "") }} />}
+      </FirstSheet>
+      <Sheet id="sheet2" title={c.nav[1]} no={2}>
+        <Figures figures={figures.map((t, i) => ({ name: t.name, text: t.note, size: t.value, drawing: <Mark svg={c.marks[i]} className="size-full fill-none stroke-foreground stroke-2 [&_*]:[vector-effect:non-scaling-stroke]" /> }))} />
+      </Sheet>
+      <Sheet id="sheet3" title={c.nav[2]} no={3}>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px]">
+          <dl className="grid grid-cols-1 gap-8 px-5 py-9 md:grid-cols-2 md:px-10">{c.asks.map(({ q, a }) => <div key={q}><dt className="font-display text-2xl font-semibold">{q}</dt><dd className="mt-1 text-lg leading-relaxed text-muted-foreground">{a}</dd></div>)}</dl>
+          <div className="flex flex-col border-foreground max-lg:border-t lg:border-l">
+            <Ask label={c.action} />
+          </div>
+        </div>
+      </Sheet>
+    </main>
+  );
+}
+
+function Ask({ label }: { label: string }) {
+  const [state, setState] = useState<"" | "wrong" | "sent">("");
+  return (
+    <form noValidate className="flex h-full flex-col" onSubmit={(event) => { event.preventDefault(); setState(event.currentTarget.checkValidity() ? "sent" : "wrong"); }}>
+      <div className="grid gap-5 px-5 py-9">
+        {[["Your name", "text"], ["Your email", "email"]].map(([name, type]) => <label key={type} className="grid gap-1.5 font-semibold">{name}<input required type={type} className="h-12 border-2 border-input bg-background px-3 text-lg font-normal" /></label>)}
+        <p role="status" className="min-h-7 text-lg">{state === "wrong" ? "Please give a name and a full email." : state === "sent" ? "Thank you. We answer within a day." : ""}</p>
+      </div>
+      <button className="mt-auto bg-primary p-5 text-center text-xl font-semibold text-primary-foreground hover:bg-foreground hover:text-background">{label}</button>
+    </form>
+  );
+}

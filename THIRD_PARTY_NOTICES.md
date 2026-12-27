@@ -65,3 +65,122 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
 WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
+
+## Component libraries adapted in the design kits
+
+The files named below, all in `src/features/conversations/design-kits/`, hold code adapted from these
+libraries. Every one of those pieces names its source again in its own code.
+
+Under the MIT License:
+
+- @fnando/sparkline 3008997, https://github.com/fnando/sparkline
+  Copyright (c) 2018 Nando Vieira
+  Used in: parts/line-chart
+- Ariakit (packages only, nothing of its paid part) @ariakit/react 0.4.46, https://github.com/ariakit/ariakit
+  Copyright (c) 2025-present Ariakit FZ-LLC
+  Used in: parts/time-slots, parts/order-track
+- AstroWind 14e1a69, https://github.com/arthelokyo/astrowind
+  Copyright (c) 2023 onWidget
+  Used in: parts/count-down, parts/photo-box, parts/plan-compare
+- Bevel dc3ffb7, https://github.com/hiteshbandhu/bevel
+  Copyright (c) 2026 the Bevel authors
+  Used in: parts/bill-slip, paper-slips
+- big-calendar d18c9a5, https://github.com/lramos33/big-calendar
+  Copyright (c) 2025 Leonardo Ramos
+  Used in: parts/week-grid
+- CSS Layout ecf92df, https://github.com/phuoc-ng/csslayout
+  Copyright (c) 2019 phuocng
+  Used in: parts/family-tree
+- cybercore-css 1.0.0, https://github.com/sebyx07/cybercore-css
+  Copyright (c) 2026 sebyx07
+  Used in: hud-console
+- daisyUI 5.8.3, https://github.com/saadeghi/daisyui
+  Copyright (c) 2020 Pouya Saadeghi
+  Used in: parts/star-rating
+- ElevenLabs UI ab51fc7, https://github.com/elevenlabs/ui
+  Copyright (c) 2025 Eleven Labs Inc.
+  Used in: parts/audio-bar
+- FlipClock.js 1.0.1, https://github.com/objectivehtml/FlipClock
+  Copyright (c) 2013 Objective HTML, LLC
+  Used in: parts/count-down
+- Framework7 9.4.0, https://github.com/framework7io/framework7
+  Copyright (c) 2014 Vladimir Kharlampidi
+  Used in: parts/line-chart
+- GOV.UK Frontend 6.6.0, https://github.com/alphagov/govuk-frontend
+  Copyright (C) 2017 Crown Copyright (Government Digital Service)
+  Used in: parts/check-answers, one-question
+- HyperUI bd3c26a, https://github.com/markmead/hyperui
+  Copyright (c) Mark Mead
+  Used in: parts/plan-compare
+- jQuery Seat Charts f43f2a1, https://github.com/mateuszmarkowski/jQuery-Seat-Charts
+  Copyright (c) 2013, 2016 Mateusz Markowski
+  Used in: parts/seat-map
+- Kibo UI 1.1.5, https://github.com/shadcnblocks/kibo
+  Copyright (c) 2023 — Present shadcnblocks
+  Used in: parts/time-slots, parts/year-dots
+- Mantine 9.9.2, https://github.com/mantinedev/mantine
+  Copyright (c) 2021 Vitaly Rtishchev
+  Used in: parts/ring-goal, parts/star-rating
+- Mantine UI 1375044, https://github.com/mantinedev/ui.mantine.dev
+  Copyright (c) 2022 Vitaly Rtischev
+  Used in: parts/choice-cards, docs-shelf
+- MOJ Frontend 13.1.0, https://github.com/ministryofjustice/moj-frontend
+  Copyright (c) 2019 Ministry of Justice
+  Used in: parts/file-drop, parts/sort-table
+- Open Props 1.6.0, https://github.com/argyleink/open-props
+  Copyright (c) 2021 Adam Argyle
+  Used in: parts/bill-slip
+- Orbit 27.7.0, https://github.com/kiwicom/orbit
+  Copyright (c) 2019 Kiwi.com
+  Used in: parts/order-track, parts/seat-map
+- Plyr 3.8.5, https://github.com/sampotts/plyr
+  Copyright (c) 2017 Sam Potts
+  Used in: parts/audio-bar
+- prompt-kit 5a94966, https://github.com/ibelick/prompt-kit
+  Copyright (c) 2025 Julien Thibeaut
+  Used in: parts/chat-thread
+- shadcn/ui 4.24.1 and a3ba5d4, https://github.com/shadcn-ui/ui
+  Copyright (c) 2023 shadcn
+  Used in: parts/chat-thread, parts/choice-cards, parts/file-drop, one-question
+- shadcn-chatbot-kit fe32b92, https://github.com/Blazity/shadcn-chatbot-kit
+  Copyright (c) 2023 - 2024 shadcn, Blazity
+  Used in: parts/chat-thread
+- SmoothUI 4.6.0, https://github.com/educlopez/smoothui
+  Copyright (c) 2024 Eduardo Calvo
+  Used in: parts/line-chart
+- Tailark blocks 8139698, https://github.com/tailark/blocks
+  Copyright (c) 2025 Irung
+  Used in: parts/plan-compare
+- Tufte CSS 1.8.0, https://github.com/edwardtufte/tufte-css
+  Copyright (c) 2014 Dave Liepmann
+  Used in: side-notes
+
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Under the Apache License 2.0 (`licenses/Apache-2.0.txt`), changed by us:
+
+- React Aria Components 1.23.0, https://github.com/adobe/react-spectrum
+  Copyright 2019 Adobe
+  Used in: parts/order-track. Its notices:
+  https://github.com/adobe/react-spectrum/blob/react-aria-components@1.23.0/NOTICE.txt
+- Tremor Raw ca4d588, https://github.com/tremorlabs/tremor
+  Its LICENSE names no copyright holder and it has no NOTICE file.
+  Used in: parts/bar-list

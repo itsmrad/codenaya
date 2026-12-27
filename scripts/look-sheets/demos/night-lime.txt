@@ -1,0 +1,32 @@
+function Demo({ c }: { c: Content }) {
+  const now = 6;
+  const hours = Array.from({ length: 12 }, (_, i) => ({ label: String(7 + i), value: Math.round(c.things[(i * 3) % c.things.length].share / 3) + 3 }));
+  const [items, setItems] = useState(c.things.slice(0, 5).map((t, i) => ({ id: t.name, time: String(13 + i).padStart(2, "0") + ":" + (i % 2 ? "30" : "00"), name: t.name, who: t.note, left: Math.floor(t.share / 18) })));
+  const [wrong, setWrong] = useState(true);
+  const last = c.things[c.things.length - 1];
+  return (
+    <div className="min-h-dvh bg-background text-foreground">
+      <header className="mx-auto flex max-w-[1360px] items-center gap-6 px-6 py-5 md:px-11">
+        <a href="#" className="mr-auto flex min-h-11 min-w-0 items-center text-xl leading-tight font-bold tracking-tight">{c.name}</a>
+        <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">{c.nav.map((n, i) => <NavLink key={n} to={i ? "/" + i : "/"} className={cn("flex h-11 items-center", i && "text-muted-foreground")}>{n}</NavLink>)}</nav>
+        <ThemeSwitch first="dark" />
+      </header>
+      <main className="mx-auto max-w-[1360px] px-6 pb-16 md:px-11">
+        <div className="mt-6 flex flex-wrap items-end justify-between gap-6">
+          <h1 className="max-w-4xl font-display text-[clamp(56px,6vw,84px)] leading-[0.95] font-bold tracking-[-0.05em] text-balance">{items.length} left today, next at {items[0].time}</h1>
+          <Button className="h-12 rounded-full px-6 text-base font-semibold">{c.action}</Button>
+        </div>
+        <DayPicture hours={hours} now={now} />
+        <div className="grid grid-cols-1 gap-14 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <SessionList items={items} onBook={(id) => setItems(items.map((s) => (s.id === id ? { ...s, left: s.left - 1 } : s)))} onAdd={(name) => setItems([...items, { id: name, time: "19:00", name, who: "", left: 4 }])} />
+          <div className="min-w-0 space-y-8">
+            {wrong && <ProblemField title={last.name} note={last.note} action={c.action} onFix={() => setWrong(false)} />}
+            <dl className="divide-y divide-border">
+              {c.facts.map(({ label, value }) => <div key={label} className="flex justify-between gap-4 py-4"><dt className="text-muted-foreground">{label}</dt><dd className="text-right text-lg font-semibold">{value}</dd></div>)}
+            </dl>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

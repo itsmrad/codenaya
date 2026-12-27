@@ -1,0 +1,18 @@
+function Demo({ c }: { c: Content }) {
+  const fact = (name: RegExp) => c.facts.find(({ label }) => name.test(label))?.value ?? "";
+  const hours = c.days.map((day) => (/^\d\d:\d\d-/.test(day) ? day : /^(?:Mon|closed)/.test(day) ? null : "07:00-13:00"));
+  const dates = c.things.flatMap(({ value, name, note }) => (/^\d{4}-/.test(value) ? [{ at: value, title: name, place: note }] : []));
+  const links = c.things.filter(({ value }) => !/^\d{4}-/.test(value)).slice(0, dates.length ? 2 : 3);
+  const rows = [
+    { size: 1.9, row: <Hello text={c.sub} contact={{ name: c.name, phone: fact(/phone/i), email: fact(/mail/i), address: fact(/where|address/i) }} /> },
+    { size: 1.4, row: <HoursRow hours={hours} zone="Europe/Oslo" /> },
+    ...(dates.length ? [{ size: 1.1, row: <DateRow dates={dates} /> }] : []),
+    { size: 1, row: <CopyRow text={fact(/where|address/i)} note={dates.length ? c.nav[0] : "Press to copy"} /> },
+    ...links.map(({ name, note }, index) => ({ size: 1, row: (
+      <LinkRow href="#" label={name} note={note} strong={index === 1}>
+        {c.marks[index] && <span className="grid size-16 shrink-0 place-items-center rounded-full bg-field-2"><Mark svg={c.marks[index]} className="size-11" /></span>}
+      </LinkRow>
+    ) })),
+  ];
+  return <LinkCard rows={rows}><Badge name={c.name} line={c.line}><svg x="128" y="128" width="544" height="544" viewBox="100 0 600 600" dangerouslySetInnerHTML={{ __html: c.art }} /></Badge></LinkCard>;
+}

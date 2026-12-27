@@ -82,7 +82,7 @@ export function PageEditor({ page, focus, onChange }: { page: Page; focus: boole
         {notes.map(({ id, words, note }) => (
           <div key={id} id={id} className="w-full border-l-3 border-field-1 pl-3.5 transition-[top] xl:absolute">
             <textarea rows={1} value={note} onChange={(event) => onChange({ ...page, notes: notes.map((other) => (other.id === id ? { ...other, note: event.target.value } : other)) })} aria-label={"Note on: " + words} placeholder="Write a note" className="field-sizing-content block w-full resize-none bg-transparent leading-snug outline-3 outline-transparent placeholder:text-muted-foreground" />
-            <button onClick={() => onChange({ ...page, notes: notes.filter((other) => other.id !== id) })} className="h-8 text-[15px] text-muted-foreground hover:text-foreground hover:underline">Remove</button>
+            <button onClick={() => onChange({ ...page, notes: notes.filter((other) => other.id !== id) })} className="min-h-11 text-[15px] text-muted-foreground hover:text-foreground hover:underline">Remove</button>
           </div>
         ))}
       </div>

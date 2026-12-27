@@ -1,0 +1,28 @@
+// Classes the drawings in c.art and c.marks use, named here so Tailwind makes them: fill-field-1 fill-field-2 fill-field-3 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary
+function Demo({ c }: { c: Content }) {
+  c.marks.forEach((m, i) => { DRAWINGS["m" + i] = <g transform="translate(40 40) scale(1.2)" dangerouslySetInnerHTML={{ __html: m }} />; });
+  const drawing = (i: number) => "m" + (i % c.marks.length);
+  const [picked, setPicked] = useState(c.things[0].name);
+  const [list, setList] = useState(c.things.slice(0, 7).map((t, i) => ({ id: t.name, name: t.name, amount: t.value, done: i > 4 })));
+  const at = Math.max(0, c.things.findIndex((t) => t.name === picked)), now = c.things[at];
+  const toggle = (id: string) => setList(list.map((l) => (l.id === id ? { ...l, done: !l.done } : l)));
+  return (
+    <div className="min-h-dvh bg-background text-foreground">
+      <header className="mx-auto flex max-w-[1360px] items-center gap-6 px-5 py-5 md:px-11">
+        <a href="#" className="mr-auto flex min-h-11 min-w-0 items-center text-xl leading-tight font-bold tracking-tight">{c.name}</a>
+        <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">{c.nav.map((n, i) => <NavLink key={n} to={i ? "/" + i : "/"} className="flex h-11 items-center">{n}</NavLink>)}</nav>
+        <ThemeSwitch first="system" />
+      </header>
+      <main className="mx-auto grid max-w-[1360px] grid-cols-1 items-start gap-6 px-5 pb-16 md:px-11 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0">
+          <NowPanel when={c.days[0] + " · " + now.tag} title={now.name} fact={now.note} action={c.action} drawing={drawing(at)} onAction={() => toggle(now.name)} />
+          <TileRow items={c.days.slice(0, Math.min(6, c.things.length)).map((day, i) => ({ id: c.things[i].name, label: day, title: c.things[i].name, drawing: drawing(i) }))} picked={picked} onPick={setPicked} />
+          <dl className="mt-16 grid grid-cols-1 gap-x-8 sm:grid-cols-3">
+            {c.facts.map(({ label, value }) => <div key={label} className="border-t border-border py-4"><dt className="text-muted-foreground">{label}</dt><dd className="mt-1 text-xl font-bold">{value}</dd></div>)}
+          </dl>
+        </div>
+        <CheckList title={c.nav[0]} items={list} onToggle={toggle} onAdd={(name) => setList([...list, { id: name, name, amount: "", done: false }])} />
+      </main>
+    </div>
+  );
+}

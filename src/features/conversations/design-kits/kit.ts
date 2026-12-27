@@ -53,8 +53,8 @@ export const SITE_HEADER = `// src/components/site-header.tsx: on phones the lin
 export function SiteHeader({ name, links, action }: { name: string; links: { href: string; label: string }[]; action?: { href: string; label: string } }) {
   return (
     <header className="mx-auto flex w-full max-w-[1360px] items-center gap-7 px-5 py-5 whitespace-nowrap md:px-11">
-      <a href="#" className="mr-auto min-w-0 text-xl leading-tight font-bold tracking-tight text-balance whitespace-normal md:text-2xl">{name}</a>
-      <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">{links.map(({ href, label }) => <a key={href} href={href} className="underline-offset-4 hover:underline">{label}</a>)}</nav>
+      <a href="#" className="mr-auto flex min-h-11 min-w-0 items-center text-xl leading-tight font-bold tracking-tight text-balance whitespace-normal md:text-2xl">{name}</a>
+      <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">{links.map(({ href, label }) => <a key={href} href={href} className="flex min-h-11 items-center underline-offset-4 hover:underline">{label}</a>)}</nav>
       {action && <a href={action.href} className="inline-flex h-11 items-center gap-2 rounded-[calc(var(--radius)*2)] bg-primary px-5 font-semibold text-primary-foreground">{action.label}</a>}
     </header>
   );
@@ -68,7 +68,7 @@ export function Sidebar({ name, items }: { name: string; items: { to: string; la
   const toggle = () => { localStorage.setItem("sidebar", open ? "closed" : "open"); setOpen(!open); };
   return (
     <aside className={cn("sticky top-0 hidden h-dvh shrink-0 flex-col gap-1 bg-sidebar p-4 text-sidebar-foreground md:flex", open ? "w-60" : "w-20")}>
-      <span className="mb-5 flex h-11 items-center px-3.5 text-xl font-semibold tracking-tight whitespace-nowrap">{open ? name : name[0]}</span>
+      <span className="mb-5 flex min-h-11 items-center px-3.5 text-xl leading-tight font-semibold tracking-tight">{open ? name : name[0]}</span>
       {items.map(({ to, label, icon: Icon }) => (
         <NavLink key={to} to={to} title={label} className={({ isActive }) => cn("flex h-11 items-center gap-3 rounded-xl px-3.5 font-medium", isActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "hover:bg-sidebar-accent")}>
           <Icon className="size-5 shrink-0" /><span className={open ? "" : "sr-only"}>{label}</span>

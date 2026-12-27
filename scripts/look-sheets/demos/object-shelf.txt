@@ -1,0 +1,25 @@
+function Demo({ c }: { c: Content }) {
+  // A thing may say what it is; else the kinds take turns.
+  type More = Thing & { kind?: ShelfThing["kind"]; colour?: number; mark?: string; facts?: Content["facts"] };
+  const kinds = ["cover", "spine", "box", "jar"] as const, marks = (c as unknown as { markNames?: string[] }).markNames ?? [];
+  const items = (c.things as More[]).map((t, i) => ({
+    id: t.name, name: t.name, kind: t.kind ?? kinds[i % 4], colour: t.colour ?? (i * 3) % 4, value: t.value, text: t.note + ".".repeat(/[.!?]$/.test(t.note) ? 0 : 1),
+    facts: (t.facts ?? c.facts).map((f) => [f.label, f.value] as [string, string]), tag: t.tag, picture: <Mark svg={c.marks[t.mark ? marks.indexOf(t.mark) : i % c.marks.length]} className="size-full max-h-[340px] max-w-[340px]" />,
+  }));
+  const shelves = [...new Set(items.map((i) => i.tag))].map((name) => ({ name, items: items.filter((i) => i.tag === name) }));
+  return (
+    <div className="min-h-dvh bg-background">
+      <header className="mx-auto flex max-w-[1400px] items-center justify-end gap-2 px-3 pt-3 md:px-8">
+        <nav aria-label="Main" className="mr-auto flex">{c.nav.slice(0, 3).map((n) => <a key={n} href="#floor" className="flex min-h-11 items-center px-2 font-medium whitespace-nowrap underline-offset-4 hover:underline md:px-4 md:text-lg">{n}</a>)}</nav>
+        <ThemeSwitch first="system" />
+      </header>
+      <Cabinet name={c.name} line={c.sub} top={<Art svg={c.art} />} shelves={shelves} action={c.action} />
+      <footer id="floor" className="bg-sidebar text-sidebar-foreground">
+        <div className="mx-auto grid max-w-[1400px] grid-cols-1 gap-x-16 gap-y-10 px-6 py-14 md:grid-cols-[1.4fr_1fr] md:px-16">
+          <div className="grid grid-cols-1 content-start gap-8">{c.asks.map(({ q, a }) => <div key={q}><h2 className="font-display text-2xl">{q}</h2><p className="mt-2 max-w-[52ch] text-lg leading-relaxed">{a}</p></div>)}</div>
+          <dl className="grid content-start gap-6 text-lg">{c.facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd className="mt-1 text-xl font-semibold">{f.value}</dd></div>)}</dl>
+        </div>
+      </footer>
+    </div>
+  );
+}

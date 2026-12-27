@@ -1,0 +1,4 @@
+function Demo({ c }: { c: Content }) {
+  const tags = [...new Set(c.things.map((t) => t.tag))];
+  return <><PriceBoard name={c.name} left={c.facts[0].value} right={c.facts[1].value} kinds={tags} lists={tags.map((title, i) => ({ title, today: i === 1, lines: c.things.filter((t) => t.tag === title).map((t) => ({ name: t.name, note: t.note, price: t.value, kinds: [t.tag] })) }))} /><Foot facts={c.facts.slice(0, 2).map(({ label, value }) => ({ name: label, text: value }))} action={{ href: "#", label: c.action }} /></>;
+}

@@ -1,0 +1,23 @@
+// Drawing classes: fill-field-1 fill-field-2 fill-field-3 fill-primary fill-foreground fill-card stroke-foreground stroke-field-1 stroke-field-2
+function Demo({ c }: { c: Content }) {
+  const [guests, setGuests] = useState(() => [...c.people, ...c.people.slice(0, 4).map((p, i) => p + " " + c.people[(i + 2) % c.people.length])].map((name, i) => ({ id: "g" + i, name })));
+  const [newest, setNewest] = useState<string>();
+  const tags = [...new Set(c.things.map((t) => t.tag))];
+  return (
+    <main>
+      <Hero first={c.people[0]} joiner="and" second={c.people[1]} text={<>{c.line}. {c.facts[0].label}: {c.facts[0].value}.</>} action={c.action}>
+        <GrowingPicture label={"A picture with " + guests.length + " guests"} guests={guests} newest={newest} drawing={HOUSE} />
+      </Hero>
+      <TheDay title="The day" rows={c.things.slice(0, 4).map((t, i) => ({ time: /^\d+:\d+$/.test(t.value) ? t.value : c.days[i], name: t.name, text: t.note }))} />
+      <Answer count={guests.length + " guests are coming"} text={c.sub} yes="Yes, gladly" no="I cannot" asks={[{ ask: "Which do you pick?", options: tags.slice(0, 3) }]}
+        thanks={(r) => "Thank you, " + r.name.split(" ")[0] + "."}
+        onSend={async (r) => { if (r.coming) { const id = "g" + guests.length; setGuests([...guests, { id, name: r.name }]); setNewest(id); } }} />
+      <section className="px-5 py-20 md:px-[5vw] md:py-28">
+        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 md:grid-cols-[1fr_1.5fr] md:gap-16">
+          <h2 className={TITLE}>Good to know</h2>
+          <dl className="divide-y-2 divide-foreground border-y-2 border-foreground">{c.asks.map((a) => <div key={a.q} className="py-5 text-lg"><dt className="text-[22px] font-semibold">{a.q}</dt><dd>{a.a}</dd></div>)}</dl>
+        </div>
+      </section>
+    </main>
+  );
+}

@@ -1,0 +1,51 @@
+function Demo({ c }: { c: Content }) {
+  // `topics` and `at` are extra keys of this kit's own content; any other subject gets topics from its things and questions.
+  const given = c as Content & { topics?: { name: string; pages: { title: string; line: string; parts: Omit<Page["parts"][number], "id">[] }[] }[]; at?: string };
+  const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const [topics] = useState<Topic[]>(() => {
+    const raw = given.topics ?? [...new Set(c.things.map(({ tag }) => tag))].slice(0, 4).map((tag, i) => ({
+      name: tag,
+      pages: c.things.filter((thing) => thing.tag === tag).map((thing) => ({
+        title: thing.name, line: thing.note + ".",
+        parts: [{ title: thing.name, text: c.sub, steps: c.asks.map(({ a }) => a), copy: c.facts.map(({ label, value }) => label + ": " + value).join("\n") }, ...c.asks.map(({ q, a }, n) => ({ title: q, text: a, note: n === i % 3 ? thing.note + ": " + thing.value : undefined }))],
+      })),
+    }));
+    return raw.map(({ name, pages }, i) => ({
+      name, colour: ["bg-field-1", "bg-field-2", "bg-field-3", "bg-field-4"][i % 4], art: <Mark svg={c.marks[i % c.marks.length]} className="size-full" />,
+      pages: pages.map((page) => ({ ...page, id: slug(page.title), parts: page.parts.map((part) => ({ ...part, id: slug(page.title) + "/" + slug(part.title) })) })),
+    }));
+  });
+  const at = useAddress();
+  useEffect(() => { if (given.at && !location.hash) location.hash = given.at; }, []);
+  const all = topics.flatMap(({ pages }) => pages), here = all.findIndex(({ id }) => id === at.split("/")[0]), page = all[here];
+  const topic = topics.find(({ pages }) => pages.includes(page));
+  const direct = all.flatMap(({ parts }) => parts).filter(({ title }) => title.endsWith("?")).slice(0, 4);
+  if (!page || !topic) return (
+    <div className="mx-auto max-w-[1360px] px-5 pb-16 md:px-10">
+      <header className="flex min-h-20 items-center justify-between gap-6 text-lg">
+        <a href="#" className="flex min-h-11 items-center gap-3 font-display text-2xl leading-tight font-black">{c.name}</a>
+        <nav className="flex gap-7 font-medium max-md:hidden">{c.nav.map((label) => <a key={label} href="#" className="flex min-h-11 items-center hover:underline">{label}</a>)}</nav>
+      </header>
+      <h1 className="max-w-[12em] font-display pt-10 text-[clamp(44px,6.4vw,96px)] leading-[0.95] font-black tracking-tight text-balance md:pt-8">{c.line}</h1>
+      <div className="grid gap-x-12 gap-y-6 pt-7 pb-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center"><Search topics={topics} /><p className="max-w-[40ch] text-xl leading-snug md:order-none max-md:order-first">{c.sub}</p></div>
+      <Doors topics={topics} />
+      <div className="grid gap-x-14 gap-y-1 pt-12 md:grid-cols-2">{direct.map(({ id, title }) => <a key={id} href={"#" + id} className="flex min-h-16 items-center justify-between gap-4 py-2 font-display text-[clamp(24px,2.2vw,32px)] leading-tight font-extrabold underline decoration-2 underline-offset-[6px] hover:decoration-4">{title}</a>)}</div>
+    </div>
+  );
+  return (
+    <div className="mx-auto max-w-[1440px] px-5 pb-16 md:px-10">
+      <header className="flex min-h-20 flex-wrap items-center gap-x-4 gap-y-2 py-3 text-lg">
+        <Sheet key={at}>
+          <SheetTrigger aria-label="Pages" className="grid size-11 place-items-center rounded-xl border-2 border-input lg:hidden"><Menu className="size-6" /></SheetTrigger>
+          <SheetContent side="left" aria-describedby={undefined} className="gap-0 overflow-y-auto p-5"><SheetTitle className="mb-3 font-display text-2xl font-black">{c.name}</SheetTitle><Tree topics={topics} page={page} /></SheetContent>
+        </Sheet>
+        <a href="#" className="mr-auto flex min-h-11 min-w-0 flex-1 items-center font-display text-2xl leading-tight font-black">{c.name}</a>
+        <div className="w-full md:w-80"><Search topics={topics} /></div>
+      </header>
+      <div className="grid gap-12 pt-2 lg:grid-cols-[290px_minmax(0,1fr)]">
+        <nav aria-label="Pages" className="sticky top-6 max-h-[calc(100dvh-3rem)] self-start overflow-y-auto max-lg:hidden"><Tree topics={topics} page={page} /></nav>
+        <Article key={page.id} page={page} topic={topic} back={all[here - 1]} next={all[here + 1]} />
+      </div>
+    </div>
+  );
+}

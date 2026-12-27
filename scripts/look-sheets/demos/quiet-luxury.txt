@@ -1,0 +1,34 @@
+// Classes used inside c.art and c.marks, named so that they are compiled: fill-field-1 fill-field-2 fill-field-3 fill-field-4 fill-field-5 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary stroke-card
+function usePicture(svg: string) {
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    const box = document.createElement("div");
+    box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" preserveAspectRatio="xMidYMid slice">${svg}</svg>`;
+    document.body.append(box);
+    box.querySelectorAll("svg *").forEach((el) => { const s = getComputedStyle(el); el.setAttribute("fill", s.fill); el.setAttribute("stroke", s.stroke); el.removeAttribute("class"); });
+    setSrc("data:image/svg+xml," + encodeURIComponent(box.innerHTML));
+    box.remove();
+  }, [svg]);
+  return src;
+}
+function Demo({ c }: { c: Content }) {
+  const photo = usePicture(c.art);
+  const links = (labels: string[], className: string) => <nav className={cn("hidden gap-9 md:flex", className)}>{labels.map((label) => <a key={label} href="#rooms" className="py-2.5 underline-offset-4 hover:underline">{label}</a>)}</nav>;
+  return (
+    <>
+      <header className="grid items-center gap-3 px-5 py-7 text-center md:grid-cols-[1fr_auto_1fr] md:px-14 md:text-left">
+        {links(c.nav.slice(0, 2), "")}
+        <a href="#" className="font-display text-[34px] leading-tight font-light">{c.name}</a>
+        {links(c.nav.slice(2), "justify-end")}
+      </header>
+      <main>
+        {photo && <QuietHero title={c.line} text={c.sub} action={c.action} photo={photo} alt="" />}
+        <OneSentence>{c.asks[0].a}</OneSentence>
+        {photo && <RoomList title={c.nav[0]} rooms={c.things.slice(0, 5).map((t) => ({ id: t.name, name: t.name, text: t.note, price: t.value, photo, alt: "" }))} />}
+      </main>
+      <footer className="grid gap-6 border-t border-border px-5 py-14 md:grid-cols-3 md:px-14">
+        {c.facts.map(({ label, value }) => <p key={label}><span className="block text-muted-foreground">{label}</span><span className="font-display text-[28px] leading-snug">{value}</span></p>)}
+      </footer>
+    </>
+  );
+}

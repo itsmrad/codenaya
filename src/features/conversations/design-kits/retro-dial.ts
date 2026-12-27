@@ -75,7 +75,7 @@ export function Dial({ player: { at, on, length, seek, toggle }, chapters }: { p
         {chapters.slice(1).map((chapter) => <path key={chapter.at} d="M-216 0H-414" transform={"rotate(" + (chapter.at / length) * 180 + ")"} strokeWidth="6" className="stroke-background" />)}
         <g transform={"rotate(" + (at / length) * 180 + ")"} className="fill-foreground stroke-foreground"><path d="M-196 0H-412" strokeWidth="9" strokeLinecap="round" /><circle cx="-196" r="15" /></g>
       </svg>
-      <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 md:gap-5">
+      <div className="mt-3 flex items-center justify-center gap-1.5 md:absolute md:inset-x-0 md:bottom-0 md:gap-5">
         <button onClick={() => seek(at - 15)} aria-label="Back 15 seconds" className={jump}>−15</button>
         <button onClick={toggle} aria-label={on ? "Pause" : "Play"} className="grid size-16 place-items-center rounded-full bg-foreground text-background transition-transform hover:scale-105 md:size-[92px]">{on ? <Pause className="size-8 fill-current" /> : <Play className="size-8 translate-x-0.5 fill-current" />}</button>
         <button onClick={() => seek(at + 30)} aria-label="Forward 30 seconds" className={jump}>+30</button>

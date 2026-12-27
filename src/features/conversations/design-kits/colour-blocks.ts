@@ -29,7 +29,7 @@ export function BlockWall({ groups, picked, onPick, format }: { groups: Group[];
   const block = (group: Group, look: string, size: string) => (
     <button key={group.id} aria-pressed={picked === group.id} onClick={() => onPick(picked === group.id ? null : group.id)}
       style={{ flexGrow: group.amount, flexBasis: 0 }}
-      className={cn("flex min-h-24 flex-col justify-between rounded-[20px] p-5 text-left transition duration-200 hover:scale-[0.985]", look, picked && picked !== group.id && "opacity-30")}>
+      className={cn("flex min-h-32 flex-col justify-between rounded-[20px] p-5 text-left transition duration-200 hover:scale-[0.985]", look, picked && picked !== group.id && "opacity-30")}>
       <span className="text-[17px] font-semibold">{group.name}</span>
       <strong className={cn("leading-none font-bold tracking-[-0.045em] tabular-nums", size)}>{format(group.amount)}</strong>
     </button>

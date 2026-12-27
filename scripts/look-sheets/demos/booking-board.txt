@@ -1,0 +1,50 @@
+// Drawing classes: fill-field-1 fill-field-2 fill-field-3 fill-primary fill-foreground fill-card stroke-foreground stroke-field-1 stroke-primary
+function Demo({ c }: { c: Content }) {
+  const full = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const days = c.days.map((short, i) => ({ id: short, short, date: 12 + i, name: full[i] }));
+  const [day, setDay] = useState(days[1].id), [picked, setPicked] = useState<Slot | null>(null), [done, setDone] = useState(false);
+  const places = c.things.slice(0, 4).map((t) => ({ id: t.name, name: t.name, about: t.tag }));
+  const hours = [9, 10, 11, 12, 13, 14, 15, 16];
+  const d = days.findIndex((x) => x.id === day);
+  const taken: Record<string, string> = {};
+  places.forEach((p, i) => hours.forEach((h, j) => { if ((j * 7 + i * 5 + d * 3 + c.things[i].share) % 9 < 3) taken[p.id + " " + h] = c.people[(i + j) % c.people.length]; }));
+  taken[places[1].id + " 15"] = "You";
+  const free = places.length * hours.length - Object.keys(taken).length;
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <div className="px-5 pt-6 pb-12 md:px-12 md:pt-8">
+        <header className="flex items-center justify-between gap-4">
+          <span className="text-xl font-semibold tracking-tight">{c.name}</span>
+          <nav aria-label="Main" className="flex gap-6 font-medium max-md:hidden">{c.nav.map((n) => <a key={n} href="#" className="inline-flex h-11 items-center underline-offset-4 hover:underline">{n}</a>)}</nav>
+        </header>
+        <div className="mt-8 mb-8 flex flex-wrap items-end justify-between gap-6 md:mt-12 md:mb-10">
+          <h1 className="text-[clamp(40px,5.4vw,78px)] leading-[0.95] font-semibold tracking-[-0.055em]">{free} free<br />on {full[d]}</h1>
+          <div className="max-md:w-full"><DayPicker days={days} picked={day} onPick={(id) => { setDay(id); setPicked(null); setDone(false); }} /></div>
+        </div>
+        <BookingBoard places={places} hours={hours} taken={taken} picked={picked} onPick={(s) => { setPicked(s); setDone(false); }} />
+        <div className="mt-16 grid grid-cols-1 gap-12 md:grid-cols-[1.4fr_1fr] md:gap-16">
+          <section>
+            <h2 className="mb-3 text-3xl font-semibold tracking-tight">{c.line}</h2>
+            <p className="mb-6 max-w-xl text-lg">{c.sub}</p>
+            <ul className="border-b-3 border-foreground">{c.things.slice(0, 4).map((t, i) => (
+              <li key={t.name} className="flex items-center gap-4 border-t-3 border-foreground py-4">
+                <Mark svg={c.marks[i].replace(/field-[23]/g, "primary")} />
+                <p className="min-w-0 flex-1 leading-snug"><b className="block text-[21px] font-semibold">{t.name}</b>{t.note}</p>
+                <b className="text-[21px] font-semibold tabular-nums">{t.value}</b>
+              </li>
+            ))}</ul>
+          </section>
+          <section>
+            <dl className="mb-10">{c.facts.map((f) => <div key={f.label} className="mb-4"><dt className="text-base font-medium">{f.label}</dt><dd className="text-2xl font-semibold tracking-tight">{f.value}</dd></div>)}</dl>
+            {c.asks.map((a) => <div key={a.q} className="border-t-2 border-foreground/40 py-4"><h3 className="text-lg font-semibold">{a.q}</h3><p>{a.a}</p></div>)}
+          </section>
+        </div>
+      </div>
+      {done
+        ? <BookingBar title="It is yours" text="Press your mark again to undo it." onAction={() => {}} />
+        : picked
+          ? <BookingBar title={picked.place + ", " + full[d] + " at " + picked.hour + ":00"} text={c.things.find((t) => t.name === picked.place)!.value} action={c.action} onAction={() => setDone(true)} />
+          : <BookingBar title="Press a round mark" text="Then finish here." onAction={() => {}} />}
+    </div>
+  );
+}

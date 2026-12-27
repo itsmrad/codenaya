@@ -34,7 +34,7 @@ export function Hero({ first, second, text, children }: { first: string; second:
         <p className="mt-5 max-w-xl text-xl text-muted-foreground">{text}</p>
       </div>
       <Scene />
-      <div className="absolute inset-x-0 bottom-8 z-10 px-4">{children}</div>
+      <div className="z-10 px-4 max-md:-mt-10 max-md:pb-8 md:absolute md:inset-x-0 md:bottom-8">{children}</div>
     </section>
   );
 }
@@ -58,7 +58,7 @@ export function ActionBar({ fields, action }: { fields: { label: string; options
     <form className="mx-auto grid max-w-[1060px] gap-1 rounded-[22px] bg-foreground p-3 text-background md:grid-flow-col md:auto-cols-fr">
       {fields.map(({ label, options }) => (
         <label key={label} className="rounded-2xl px-5 py-2 text-sm hover:bg-background/10">{label}
-          <select className="block w-full appearance-none bg-transparent text-[19px] font-bold">{options.map((option) => <option key={option}>{option}</option>)}</select>
+          <select className="block min-h-8 w-full appearance-none bg-transparent text-[19px] font-bold">{options.map((option) => <option key={option}>{option}</option>)}</select>
         </label>
       ))}
       <Button className="h-auto min-h-[62px] rounded-2xl text-lg font-bold">{action}</Button>

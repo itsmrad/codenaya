@@ -1,0 +1,57 @@
+type Cut = Content & { pieces: string[]; notes: string[]; strip: string; app?: boolean; things: (Thing & { text: string })[] };
+function Demo({ c: content }: { c: Content }) {
+  const w = content.line.split(" "), half = Math.ceil(w.length / 2);
+  const c = { pieces: [w.slice(0, half).join(" "), w.slice(half).join(" ")], notes: content.facts.slice(0, 2).map((f) => f.value), strip: content.asks[0]?.q ?? content.sub, ...content, things: content.things.map((t) => ({ text: t.note, ...t })) } as Cut;
+  const items = c.things.slice(0, 6).map((t, i) => ({ id: "t" + i, name: t.name, note: t.note, value: t.value, text: t.text, picture: <Mark svg={c.marks[i]} /> }));
+  const [open, setOpen] = useState("t1"), [marked, setMarked] = useState(c.app ? ["t0", "t2"] : ["t3"]);
+  const at = items.findIndex(({ id }) => id === open), item = items[at], on = marked.includes(open);
+  const press = () => setMarked(on ? marked.filter((id) => id !== open) : [...marked, open]);
+  const buttons = <>
+    <button aria-pressed={on} onClick={press} className="h-12 rounded-md bg-primary px-6 text-lg font-bold text-primary-foreground">{on ? (c.app ? "Not done yet" : "Take the pin out") : c.app ? c.action : "Pin it"}</button>
+    <button onClick={() => setOpen(items[(at + 1) % items.length].id)} className="flex h-12 items-center gap-2 rounded-md px-4 text-lg font-bold hover:bg-secondary">Next <ArrowRight className="size-5" /></button>
+  </>;
+  const header = (
+    <header className="relative z-20 mx-auto flex max-w-[1440px] items-center gap-7 px-4 pt-4 md:px-10">
+      <a href="#" className="mr-auto flex min-h-11 items-center font-display text-2xl leading-none font-black md:text-3xl">{c.name}</a>
+      {!c.app && <nav aria-label="Main" className="hidden gap-7 text-lg font-semibold md:flex">{c.nav.map((n) => <a key={n} href="#list" className="flex min-h-11 items-center underline-offset-4 hover:underline">{n}</a>)}</nav>}
+      <ThemeSwitch first="system" />
+    </header>
+  );
+  if (c.app) return (
+    <div className="overflow-x-clip pb-16">
+      {header}
+      <main className="mx-auto max-w-[1360px] px-4 md:px-10">
+        <div className="relative flex items-end justify-between gap-6 pt-6 pb-10">
+          <h1 className="relative z-10 font-display text-[clamp(52px,7vw,104px)] leading-[0.88] font-black"><Piece turn={-2}>{c.pieces[0]} </Piece><span className="-mt-3 ml-10 block md:ml-28"><Piece look={1} turn={2}>{c.pieces[1]}</Piece></span></h1>
+          <div className="absolute right-0 bottom-[-12%] w-1/2 max-w-[400px] shadow-cut max-md:hidden"><Art svg={c.art} className="overflow-visible" /></div>
+        </div>
+        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-[1.15fr_1fr] lg:gap-16">
+          <Strips items={items} open={open} marked={marked} crossOut onOpen={setOpen} />
+          <Sheet item={item}>{buttons}</Sheet>
+        </div>
+      </main>
+    </div>
+  );
+  return (
+    <div className="overflow-x-clip">
+      {header}
+      <Collage pieces={c.pieces} line={c.sub} href="#list" action={c.action} notes={c.notes}><Art svg={c.art} /></Collage>
+      <Band seed={2} turn={-1.5} colour="bg-foreground text-background"><p className="text-center font-display text-[clamp(30px,4vw,60px)] leading-none font-black">{c.strip}</p></Band>
+      <Band id="list" seed={5} colour="bg-field-4 text-field-foreground">
+        <h2 className="mb-10 font-display text-[clamp(52px,7vw,104px)] leading-[0.88] font-black">{c.nav[0]}</h2>
+        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-[1.15fr_1fr] lg:gap-16">
+          <Strips items={items} open={open} marked={marked} onOpen={setOpen} />
+          <Sheet item={item}>{buttons}</Sheet>
+        </div>
+      </Band>
+      <section className="mx-auto grid max-w-[1440px] grid-cols-1 items-center gap-14 px-4 py-20 md:px-10 lg:grid-cols-[1.3fr_1fr]">
+        <div className="grid gap-9">{c.asks.map(({ q, a }, i) => <div key={q} className={["", "md:ml-24", "md:ml-8"][i]}><h3 className="font-display text-[clamp(34px,3.6vw,54px)] leading-none font-black"><Piece look={i + 2} turn={[-2, 1.5, -1][i]}>{q}</Piece></h3><p className="mt-3 max-w-xl px-6 text-xl leading-snug font-medium">{a}</p></div>)}</div>
+        <div aria-hidden className="relative aspect-square w-full max-w-[520px] justify-self-center"><div className="absolute inset-0 rotate-12 shadow-cut"><div className="size-full bg-field-2" style={{ clipPath: leaf(9) }} /></div><div className="absolute inset-[22%] shadow-cut"><Mark svg={c.marks[2]} className="size-full" /></div></div>
+      </section>
+      <Band seed={9} colour="bg-field-3 text-field-foreground">
+        <dl className="grid gap-8 md:grid-cols-[1.4fr_1fr_1fr]">{c.facts.map((f) => <div key={f.label}><dt className="text-lg font-semibold">{f.label}</dt><dd className="mt-1 font-display text-[clamp(30px,3.4vw,48px)] leading-none font-black">{f.value}</dd></div>)}</dl>
+      </Band>
+      <div className="h-3 bg-background" />
+    </div>
+  );
+}

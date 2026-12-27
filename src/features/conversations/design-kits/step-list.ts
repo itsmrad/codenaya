@@ -56,7 +56,7 @@ export function StepList({ steps }: { steps: Step[] }) {
         return (
           <li key={id}>
             <button aria-expanded={open} onClick={() => setTurned(open === turned.includes(id) ? turned.filter((other) => other !== id) : [...turned, id])}
-              className="grid h-[46px] w-full grid-cols-[18px_minmax(0,1fr)_auto_auto_14px] items-center gap-3 px-3.5 text-left hover:bg-secondary md:grid-cols-[18px_130px_76px_minmax(0,1fr)_auto_14px]">
+              className="grid h-[46px] w-full grid-cols-[18px_minmax(0,1fr)_auto_auto_14px] items-center gap-3 px-3.5 text-left hover:bg-secondary md:grid-cols-[18px_minmax(130px,220px)_76px_minmax(0,1fr)_auto_14px]">
               <StateMark state={state} /><b className="truncate font-semibold">{name}</b><span className="text-sm font-medium">{WORDS[state]}</span>
               <span className="truncate text-muted-foreground max-md:hidden">{summary}</span><span className="font-mono text-sm text-muted-foreground">{time}</span>
               <ChevronRight className={cn("size-3.5 text-muted-foreground transition-transform", open && "rotate-90")} />

@@ -1,0 +1,49 @@
+type TownThing = Thing & { text?: string; at?: [number, number]; pieces?: Piece[] };
+type TownContent = Omit<Content, "things"> & { things: TownThing[]; ground?: Piece[]; scenery?: Building[]; chart?: string };
+const piece = (at: Spot, size: Spot, fill: string, more: Partial<Piece> = {}): Piece => ({ at, size, fill, ...more });
+const fir = (x: number, y: number) => [piece([x + 0.25, y + 0.25, 0], [0.2, 0.2, 0.3], "fill-foreground"), piece([x, y, 0.3], [0.7, 0.7, 0.7], "fill-field-1", { roof: true }), piece([x + 0.1, y + 0.1, 0.75], [0.5, 0.5, 0.7], "fill-field-1", { roof: true })];
+/** Plain houses for content that brings none. */
+const HOUSES: Piece[][] = [
+  [piece([0.2, 0.2, 0], [2.4, 1.9, 2], "fill-card", { windows: true }), piece([0, 0, 2], [2.8, 2.3, 0.2], "fill-primary"), piece([0.7, 0.5, 2.2], [1.4, 1.3, 1], "fill-card", { windows: true }), piece([0.55, 0.35, 3.2], [1.7, 1.6, 1.1], "fill-primary", { roof: true })],
+  [piece([0.2, 0.2, 0], [1.1, 2.4, 3], "fill-field-2", { windows: true }), piece([1.3, 0.2, 0], [1.4, 2.4, 2], "fill-card", { windows: true }), piece([0.1, 0.1, 3], [1.3, 2.6, 0.2], "fill-foreground")],
+  [piece([0.1, 0.1, 0], [2.7, 1.1, 2], "fill-field-3", { windows: true }), piece([0, 0, 2], [2.9, 1.3, 0.9], "fill-foreground", { roof: true }), ...fir(1.9, 1.9)],
+];
+/** Low ones for the front plots. */
+const SHEDS: Piece[][] = [
+  [piece([0.1, 0.3, 0], [2, 1.6, 0.9], "fill-card", { windows: true }), piece([0, 0.2, 0.9], [2.2, 1.8, 0.15], "fill-field-2"), piece([1.3, 0.6, 1.05], [0.6, 0.6, 0.45], "fill-foreground"), piece([0.2, 2.1, 0], [0.9, 0.6, 0.3], "fill-field-3"), piece([1.3, 2.1, 0], [0.9, 0.6, 0.3], "fill-field-3")],
+  [piece([0.3, 0.1, 0], [1.6, 2.6, 0.8], "fill-field-2", { windows: true }), piece([0.2, 0, 0.8], [1.8, 2.8, 0.7], "fill-primary", { roof: true }), piece([2.2, 0.2, 0], [0.5, 1, 0.3], "fill-card"), piece([2.2, 1.6, 0], [0.5, 1, 0.3], "fill-card")],
+];
+const PLOTS: [number, number][] = [[0, 0], [4, 0], [0, 4], [8, 0], [4, 8], [8, 8]];
+const height = (pieces: Piece[]) => Math.max(...pieces.map(({ at, size }) => at[2] + size[2]));
+const GROUND = [piece([0, 0, -1.2], [11, 11, 0.8], "fill-foreground"), piece([0, 0, -0.4], [11, 11, 0.4], "fill-field-1"), piece([3.1, 0, 0], [0.8, 11, 0.02], "fill-card"), piece([7.1, 0, 0], [0.8, 11, 0.02], "fill-card"), piece([0, 3.1, 0], [11, 0.8, 0.02], "fill-card"), piece([0, 7.1, 0], [11, 0.8, 0.02], "fill-card")];
+function Demo({ c }: { c: TownContent }) {
+  const [open, setOpen] = useState<Building>();
+  const shapes = c.things.slice(0, 6).map((t, i) => t.pieces ?? (i > 3 ? SHEDS[i % 2] : HOUSES[i % 3]));
+  // The highest stand at the back, whatever the content says, and a park takes the middle.
+  const rank = shapes.map((_, i) => i).sort((a, b) => height(shapes[b]) - height(shapes[a]));
+  const buildings: Building[] = c.things.slice(0, 6).map((t, i) => ({ id: t.name, name: t.name, line: t.note, text: t.text ?? t.note + ".", value: t.value, at: PLOTS[rank.indexOf(i)], pieces: shapes[i] }));
+  // Scenery on a building's plot moves to a free one, the lowest to the middle; what is tall would hide a front.
+  const taken = (s: Building) => buildings.some((b) => b.at.join() === s.at.join());
+  const scenery = (c.scenery && [...c.scenery.filter((s) => !taken(s)), ...c.scenery.filter((s) => taken(s) && height(s.pieces) < 3).sort((a, b) => height(a.pieces) - height(b.pieces)).map((s, i) => ({ ...s, at: [4 + i * 4, 4] as [number, number] }))]) ?? [{ id: "a", at: [4, 4] as [number, number], pieces: [...fir(0.3, 0.3), ...fir(1.6, 1)] }, { id: "c", at: [8, 4] as [number, number], pieces: [...fir(1.8, 0.4), ...fir(0.6, 1.7)] }, { id: "b", at: [0, 8] as [number, number], pieces: [...fir(0.3, 0.3), ...fir(1.6, 1)] }];
+  return (
+    <div className="overflow-x-clip">
+      <main className="relative mx-auto max-w-[1440px]">
+        <header className="flex items-center justify-between gap-4 px-5 pt-4 md:px-10"><b className="text-xl">{c.name}</b><ThemeSwitch first="system" /></header>
+        <div className="px-5 pt-5 md:px-10 xl:absolute xl:max-w-[460px]">
+          <h1 className="font-display text-[clamp(38px,4.1vw,58px)] leading-[0.95] text-balance">{c.line}</h1>
+          <p className="mt-4 max-w-[30ch] text-lg leading-relaxed">{c.sub}</p>
+        </div>
+        <div className="mx-auto lg:max-w-[1120px] xl:pt-14"><Town ground={c.ground ?? GROUND} buildings={[...buildings, ...scenery]} open={open} onOpen={setOpen} /></div>
+        <ul className="px-5 lg:hidden">{buildings.map((b) => (
+          <li key={b.id}><button onClick={() => setOpen(b)} className="flex w-full items-center gap-4 border-t border-border py-3 text-left"><span className="size-18 shrink-0"><Model building={b} /></span><span className="min-w-0"><b className="block text-xl leading-tight">{b.name}</b>{b.line}</span></button></li>
+        ))}</ul>
+        {open && <BuildingPanel building={open} action={{ href: "#", label: c.action }} onClose={() => setOpen(undefined)} />}
+      </main>
+      <section className="mx-auto grid max-w-[1440px] grid-cols-1 items-end gap-10 px-5 py-16 md:px-10 lg:grid-cols-[1.5fr_1fr]">
+        <BlockChart title={c.chart ?? c.nav[0]} bars={c.things.slice(0, 6).map((t) => ({ name: t.name, value: t.share, label: String(t.share) }))} />
+        <div className="grid gap-7">{c.asks.slice(0, 2).map(({ q, a }) => <div key={q}><h2 className="font-display text-3xl leading-tight">{q}</h2><p className="mt-2 text-lg leading-relaxed">{a}</p></div>)}
+          {c.facts.map((f) => <p key={f.label} className="text-lg">{f.label}<b className="block text-xl">{f.value}</b></p>)}</div>
+      </section>
+    </div>
+  );
+}

@@ -47,9 +47,9 @@ export function Creature({ happy }: { happy: boolean }) {
 // src/components/step-path.tsx: done has a tick, the current one is larger
 export function StepPath({ total, done }: { total: number; done: number }) {
   return (
-    <ol className="flex justify-center gap-2 rounded-t-[50%_26px] bg-[#69BE5A] px-3 py-6 md:gap-4" aria-label={"Question " + Math.min(done + 1, total) + " of " + total}>
+    <ol className="flex justify-center gap-2 rounded-t-[50%_26px] bg-field-3 px-3 py-6 md:gap-4" aria-label={"Question " + Math.min(done + 1, total) + " of " + total}>
       {Array.from({ length: total }, (_, index) => (
-        <li key={index} className={cn("grid size-9 place-items-center rounded-full text-lg font-extrabold text-field-foreground md:size-13 md:text-2xl", index < done ? "bg-field-1" : index === done ? "scale-120 bg-white" : "bg-[#A5DB9A]")}>
+        <li key={index} className={cn("grid size-9 place-items-center rounded-full text-lg font-extrabold text-field-foreground md:size-13 md:text-2xl", index < done ? "bg-field-1" : index === done ? "scale-120 bg-white" : "bg-white/50")}>
           {index < done ? <Check aria-label="Done" className="size-6" strokeWidth={4} /> : index + 1}
         </li>
       ))}

@@ -1,0 +1,35 @@
+// Drawing classes: fill-field-1 fill-field-2 fill-field-3 fill-primary fill-foreground fill-card stroke-foreground stroke-field-1 stroke-field-2
+// The drawing as a picture file: its classes become the colours of the tokens. fill-field-1 fill-field-2 fill-field-3 fill-primary fill-foreground fill-card
+function photoOf(svg: string) {
+  const root = getComputedStyle(document.documentElement);
+  const painted = svg.replace(/field-1/g, "field-3").replace(/class=(['"])(.*?)\1/g, (_, __, names: string) => names.split(" ").map((n) => { const [kind, ...token] = n.split("-"); return kind + "='" + root.getPropertyValue("--" + token.join("-").split("/")[0]).trim() + "'"; }).join(" "));
+  return "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600'>" + painted + "</svg>");
+}
+function Demo({ c }: { c: Content }) {
+  const [filter, setFilter] = useState("All"), [photo, setPhoto] = useState<string>();
+  useEffect(() => setPhoto(photoOf(c.art)), [c.art]);
+  const [posts, setPosts] = useState(() => c.things.slice(0, 3).map((t, i) => ({
+    id: t.name, tag: t.tag, who: c.people[i], when: ["Today", "Yesterday", "On " + c.days[2]][i], place: t.name, alt: t.name, title: t.note, text: c.asks[i % c.asks.length].a,
+    count: Math.round(t.share / 4), mine: i === 0, answers: i === 0 ? [{ who: c.people[3], text: c.asks[1].a }] : [],
+  })));
+  const change = (id: string, next: (p: (typeof posts)[number]) => (typeof posts)[number]) => setPosts(posts.map((p) => (p.id === id ? next(p) : p)));
+  const shown = posts.filter((p) => filter === "All" || p.tag === filter);
+  return (
+    <>
+      <FeedHeader name={c.name} action={c.action} onAction={() => {}} />
+      <div className="mx-auto grid max-w-[1270px] grid-cols-1 gap-x-14 gap-y-6 px-5 pt-4 md:px-10 xl:grid-cols-[230px_minmax(0,680px)_250px] xl:justify-center">
+        <Filters title="Show" names={["All", ...new Set(c.things.map((t) => t.tag))]} picked={filter} onPick={setFilter} />
+        <main className="mx-auto w-full min-w-0 max-w-[680px]">
+          {shown.length === 0 && <p className="py-10 text-lg">Nothing here yet.</p>}
+          {shown.map((p, i) => <Post key={p.id} post={{ ...p, photo: i < 2 ? photo : undefined }} press={["I was here too", "You were here"]} stamp={["Been", "there"]}
+            onPress={() => change(p.id, (x) => ({ ...x, mine: !x.mine, count: x.count + (x.mine ? -1 : 1) }))}
+            onAnswer={(text) => change(p.id, (x) => ({ ...x, answers: [...x.answers, { who: "You", text }] }))} />)}
+        </main>
+        <aside className="pb-12 xl:sticky xl:top-24 xl:self-start">
+          <dl className="divide-y divide-border">{c.facts.map((f) => <div key={f.label} className="py-3"><dt className="text-muted-foreground">{f.label}</dt><dd className="font-display text-[26px] leading-tight font-bold">{f.value}</dd></div>)}</dl>
+          <ul className="mt-6">{c.things.slice(0, 4).map((t, i) => <li key={t.name} className="flex items-center gap-3 py-2.5"><Mark svg={c.marks[i]} className="size-12" /><p className="leading-tight"><b className="block">{t.name}</b><span className="text-muted-foreground">{t.value}</span></p></li>)}</ul>
+        </aside>
+      </div>
+    </>
+  );
+}

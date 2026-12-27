@@ -34,7 +34,7 @@ describe("parseReading", () => {
   });
 
   it("takes what the words change over the starting point, and the first one when none is named", () => {
-    expect(read({ style: { start: STYLE_WORLDS[1].name, fonts: "special-elite", corners: "sharp" } })!.style).toMatchObject({
+    expect(read({ style: { start: STYLE_WORLDS[1].name, letters: "typewriter", corners: "sharp" } })!.style).toMatchObject({
       name: STYLE_WORLDS[1].name, colours: STYLE_WORLDS[1].colours, fonts: "special-elite", corners: "sharp",
     });
     for (const style of [undefined, null, "sorry", { start: "no such look", kit: "toString" }]) {
@@ -51,7 +51,7 @@ describe("parseReading", () => {
       expect(bare(style)).toMatchObject({ style: first, coloursAsked: false });
     }
     // What is neither one's own is a wish and stays.
-    expect(bare({ fonts: "special-elite", colours: { main: "#7A1F2B" } })).toMatchObject({
+    expect(bare({ letters: "typewriter", colours: { main: "#7A1F2B" } })).toMatchObject({
       style: { name: first.name, kit: first.kit, fonts: "special-elite", colours: { main: "#7A1F2B" } }, coloursAsked: true,
     });
   });

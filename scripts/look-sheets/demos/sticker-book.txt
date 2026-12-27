@@ -1,0 +1,42 @@
+// Drawing classes: fill-field-1 fill-field-2 fill-field-3 fill-primary fill-foreground fill-card stroke-foreground stroke-field-1 stroke-field-2
+function Demo({ c }: { c: Content }) {
+  const [placed, setPlaced] = useState<Placed[]>([{ id: "a", name: "flower", x: 9, y: 40 }, { id: "b", name: "star", x: 91, y: 40 }]);
+  const rows = c.things.slice(0, 4);
+  const [done, setDone] = useState<string[]>([rows[0].name + 0, rows[0].name + 1, rows[1].name + 0]);
+  const stamps: StickerName[] = ["heart", "flower", "star"];
+  return (
+    <StickerPage placed={placed} onChange={setPlaced}>
+      <div className="mx-auto max-w-[1120px] px-5 md:px-10">
+        <header className="flex items-center justify-between gap-4 pt-10 md:pt-6">
+          <span className="min-w-0 font-display text-2xl font-bold">{c.name}</span>
+          <ThemeSwitch first="system" />
+        </header>
+        <div className="flex flex-col-reverse items-center gap-6 py-8 md:flex-row md:justify-between md:py-10">
+          <h1 className="max-w-[14em] font-display text-[clamp(38px,5vw,64px)] leading-[1.05] font-bold text-balance max-md:text-center">{c.line}</h1>
+          <Mascot animal="bunny" className="h-48 w-auto shrink-0 md:h-60" />
+        </div>
+        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-[1.5fr_1fr]">
+          <Paper turn={-0.6}>
+            <h2 className="mb-4 font-display text-3xl font-bold">{c.nav[0]}</h2>
+            {rows.map((t, i) => (
+              <div key={t.name} className="flex flex-wrap items-center gap-4 border-b-2 border-dashed border-field-1 py-4">
+                <Mark svg={c.marks[i]} className="size-14" />
+                <p className="min-w-[10rem] flex-1 text-xl leading-tight font-bold">{t.name}<span className="block text-base font-semibold text-muted-foreground">{t.note}</span></p>
+                <div className="flex gap-1">{stamps.map((s, j) => <Stamp key={s} label={c.days[j]} sticker={s} done={done.includes(t.name + j)} onStamp={() => setDone(done.includes(t.name + j) ? done.filter((x) => x !== t.name + j) : [...done, t.name + j])} />)}</div>
+              </div>
+            ))}
+          </Paper>
+          <div className="grid grid-cols-1 gap-12">
+            <Paper turn={1.2} tape="bg-field-3">
+              <div className="aspect-4/3 overflow-hidden rounded-2xl"><Art svg={c.art} /></div>
+              <p className="mt-4 text-center text-lg font-bold">{c.sub}</p>
+            </Paper>
+            <Paper turn={-1}>
+              <dl>{c.facts.map((f) => <div key={f.label} className="border-b-2 border-dashed border-field-1 py-3"><dt className="font-semibold text-muted-foreground">{f.label}</dt><dd className="text-xl font-bold">{f.value}</dd></div>)}</dl>
+            </Paper>
+          </div>
+        </div>
+      </div>
+    </StickerPage>
+  );
+}

@@ -1,0 +1,28 @@
+function Demo({ c }: { c: Content }) {
+  // Extra keys of this kit's own content; any other subject gets its slips from its things and facts.
+  const given = c as Content & { slips?: { kind: string; title: string; line: string; value: string; number: string; facts?: Content["facts"]; lines?: { name: string; value: string }[]; total?: { name: string; value: string } }[]; stamp?: string; undo?: string; receipt?: { title: string; lines: { name: string; value: string }[]; total: { name: string; value: string } }; done?: string[] };
+  const slips = (given.slips ?? c.things.slice(0, 6).map((thing, i) => ({ kind: thing.tag, title: thing.name, line: thing.note, value: thing.value, number: "No. " + (1040 + i * 37), facts: c.facts }))).map((slip) => ({ ...slip, id: slip.number }));
+  const receipt = given.receipt ?? { title: c.nav[0], lines: c.things.slice(0, 5).map(({ name, value }) => ({ name, value })), total: { name: c.facts[0].label, value: c.things[0].value } };
+  const [picked, setPicked] = useState(slips[0].id), [done, setDone] = useState<string[]>(() => slips.filter(({ title }) => given.done?.includes(title)).map(({ id }) => id));
+  const slip = slips.find(({ id }) => id === picked)!, torn = done.includes(picked);
+  return (
+    <div className="mx-auto max-w-[1440px] overflow-x-clip px-5 pb-16 md:px-10">
+      <header className="flex min-h-20 items-center justify-between gap-6 text-lg">
+        <a href="#" className="flex min-h-11 items-center font-display text-3xl leading-none font-black md:text-4xl">{c.name}</a>
+        <div className="flex items-center gap-7 font-bold">{c.nav.map((label) => <a key={label} href="#" className="flex min-h-11 items-center underline-offset-4 hover:underline max-md:hidden">{label}</a>)}<ThemeSwitch first="system" /></div>
+      </header>
+      <Rail name={c.nav[0]} slips={slips} picked={picked} done={done} onPick={setPicked} />
+      <Ticket key={picked} kind={slip.kind} number={slip.number} title={slip.title} line={slip.line} stub={slip.value} done={torn} stamp={given.stamp ?? "Done"} action={c.action} undo={given.undo ?? "Put it back"} onTear={() => setDone(torn ? done.filter((id) => id !== picked) : [...done, picked])}>
+        {slip.lines ? <Lines lines={slip.lines} total={slip.total} /> : <Facts facts={slip.facts ?? c.facts} />}
+      </Ticket>
+      <div className="mt-20 grid items-start gap-12 md:grid-cols-[minmax(0,1fr)_480px] md:gap-20">
+        <section>
+          <h2 className="font-display text-[clamp(56px,7vw,104px)] leading-[0.9] font-black text-balance">{c.line}</h2>
+          <p className="mt-5 max-w-[46ch] text-xl leading-relaxed">{c.sub}</p>
+          <dl className="mt-9 border-t-4 border-foreground">{c.asks.map(({ q, a }) => <div key={q} className="grid gap-x-8 gap-y-1 border-b border-foreground py-5 text-xl md:grid-cols-2"><dt className="font-bold">{q}</dt><dd>{a}</dd></div>)}</dl>
+        </section>
+        <Receipt title={receipt.title}><Lines lines={receipt.lines} total={receipt.total} /><Bars text={receipt.title + c.name} className="mt-8" /></Receipt>
+      </div>
+    </div>
+  );
+}

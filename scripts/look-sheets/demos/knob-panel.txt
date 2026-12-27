@@ -1,0 +1,25 @@
+function Demo({ c }: { c: Content }) {
+  type Panel = { dial: Scale; faders: string[]; switches: string[]; rooms: { name: string; value: number; faders: number[]; switches: boolean[] }[] };
+  // Content without a panel of its own: its things are the keys, their share is the value.
+  const panel = (c as unknown as { panel?: Panel }).panel ?? {
+    dial: { label: c.nav[0], min: 0, max: 100, step: 1, unit: "%" }, faders: c.nav, switches: c.people.slice(0, 2),
+    rooms: c.things.slice(0, 5).map((t, i) => ({ name: t.name, value: t.share, faders: c.nav.map((_, at) => (t.share + at * 30) % 100), switches: [true, i % 2 === 0] })),
+  };
+  const start = panel.rooms.map((room, i) => ({
+    name: room.name, value: room.value, levels: Object.fromEntries(panel.faders.map((label, at) => [label, room.faders[at]])), on: panel.switches.filter((_, at) => room.switches[at]),
+    picture: <Mark svg={c.marks[i % c.marks.length]} className="size-full max-w-24" />,
+  }));
+  return (
+    <div className="min-h-dvh bg-background px-2 pb-12 md:px-8">
+      <header className="mx-auto flex max-w-[1320px] items-center justify-between gap-4 px-3 py-3">
+        <span className="min-w-0 text-xl leading-tight font-bold md:text-2xl">{c.name}</span>
+        <ThemeSwitch first="system" />
+      </header>
+      <Device dial={panel.dial} switches={panel.switches} start={start} />
+      <section className="mx-auto mt-12 grid max-w-[1320px] grid-cols-1 gap-x-14 px-3 md:grid-cols-[1fr_2fr] md:px-12">
+        <h2 className="mb-4 text-3xl font-bold">Later today</h2>
+        <ul className="border-t-2 border-foreground">{c.asks.map(({ q, a }) => <li key={q} className="grid grid-cols-[88px_1fr] gap-4 border-b border-foreground/30 py-4 text-xl font-semibold"><span className="tabular-nums">{q}</span>{a}</li>)}</ul>
+      </section>
+    </div>
+  );
+}

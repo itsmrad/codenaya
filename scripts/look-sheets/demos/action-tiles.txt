@@ -1,0 +1,30 @@
+// Classes of c.art and c.marks, so that they are in the css: fill-field-1 fill-field-2 fill-primary fill-foreground fill-card stroke-foreground stroke-field-1 stroke-field-2
+function Demo({ c }: { c: Content }) {
+  const [a, b] = c.things;
+  const tiles = [
+    { label: "Today", answer: a.name + ", " + a.value, href: "#list" },
+    { label: c.facts[0].label, answer: c.facts[0].value, href: "#find" },
+    { label: c.nav[1], answer: c.action, href: "#list" },
+    { label: c.facts[1].label, answer: c.facts[1].value, href: "#find" },
+    { label: c.facts[2].label, answer: c.facts[2].value, href: "#find" },
+    { label: b.tag, answer: b.name + ", " + b.value, href: "#list" },
+    { label: "Questions", answer: c.asks[0].q, href: "#ask" },
+  ];
+  return (
+    <>
+      <TileWall name={c.name} line={c.sub} tiles={tiles} />
+      <Part id="list" title={c.line}>
+        <ul className="border-t border-foreground">{c.things.slice(0, 4).map((t, i) => (
+          <li key={t.name} className="flex items-center gap-4 border-b border-border py-4">{c.marks[i] && <Mark svg={c.marks[i]} />}<span className="min-w-0 flex-1"><b className="block font-semibold">{t.name}</b>{t.note}</span><span className="text-right">{t.value}</span></li>
+        ))}</ul>
+      </Part>
+      <Part id="find" title={c.nav[2]} lines={c.facts.map((f) => ({ name: f.label, detail: f.value }))}>
+        <div className="mb-8 aspect-video overflow-hidden rounded-lg"><Art svg={c.art} /></div>
+      </Part>
+      <Part id="ask" title="Questions">
+        {c.asks.map(({ q, a: answer }) => <div key={q} className="border-t border-border py-5"><h3 className="font-semibold">{q}</h3><p>{answer}</p></div>)}
+      </Part>
+      <div className="flex justify-end px-5 pb-6"><ThemeSwitch first="system" /></div>
+    </>
+  );
+}

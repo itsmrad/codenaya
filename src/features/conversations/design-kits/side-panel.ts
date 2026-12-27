@@ -44,7 +44,7 @@ export function PeopleTable({ people, picked, onPick, heads }: { people: Person[
         <thead className="sticky top-0 z-10 bg-background text-left text-muted-foreground max-md:hidden">
           <tr className="h-[38px] [&>th]:border-b [&>th]:border-border [&>th]:px-3 [&>th]:font-medium">
             <th>{heads.name}</th><th>{heads.who}</th><th>{heads.stage}</th>
-            <th aria-sort={down ? "descending" : "ascending"}><button onClick={() => setDown(!down)} className="hover:text-foreground">{heads.days} <span aria-hidden>{down ? "↓" : "↑"}</span></button></th>
+            <th aria-sort={down ? "descending" : "ascending"}><button onClick={() => setDown(!down)} className="min-h-11 hover:text-foreground">{heads.days} <span aria-hidden>{down ? "↓" : "↑"}</span></button></th>
             <th className="text-right">{heads.worth}</th>
           </tr>
         </thead>
@@ -53,7 +53,7 @@ export function PeopleTable({ people, picked, onPick, heads }: { people: Person[
             const { id, name, who, stage, share, days, done, worth } = person, late = isLate(person);
             return (
               <tr key={id} onClick={() => onPick(id)} className={cn("h-[46px] cursor-pointer whitespace-nowrap max-md:grid max-md:h-auto max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1 max-md:border-b max-md:border-border max-md:py-3 max-md:pl-3", id === picked ? "md:bg-secondary" : "md:hover:bg-card")}>
-                <td className={cell}><button aria-pressed={id === picked} className="block max-w-full truncate text-left font-semibold">{name}</button></td>
+                <td className={cell}><button aria-pressed={id === picked} className="block min-h-11 max-w-full truncate text-left font-semibold">{name}</button></td>
                 <td className={cn(cell, "text-muted-foreground max-md:hidden")}>{who}</td>
                 <td className={cell}><Stage name={stage} share={share} /></td>
                 <td className={cn(cell, "max-md:col-span-2")}><span className={cn("flex w-52 items-center gap-3 max-md:w-full", late && "font-bold")}><i aria-hidden className={cn("block h-3 min-w-1.5 rounded-full", late ? "bg-field-1" : !done && days >= SOON ? "bg-field-2" : "bg-field-3")} style={{ width: (days / most) * 60 + "%" }} />{ago(days)}</span></td>

@@ -1,0 +1,57 @@
+function Demo({ c }: { c: Content }) {
+  const app = c.asks.length === 0;
+  const [lines, setLines] = useState(c.things.map((t, i) => ({ id: t.name, text: t.name, note: t.note, done: i === 1 || i === 3 })));
+  const left = lines.filter((l) => !l.done).length;
+  const toggle = (id: string) => setLines(lines.map((l) => (l.id === id ? { ...l, done: !l.done } : l)));
+  const list: ZinePage = {
+    label: c.nav[0], body: <>
+      <Huge lines={[c.nav[0]]} />
+      <p className="px-6 pt-5 pb-3 text-xl lg:px-10">{c.sub}</p>
+      <CrossedList lines={lines} onToggle={toggle} onAdd={app ? (text) => setLines([...lines, { id: text, text, note: "", done: false }]) : undefined} />
+    </>,
+  };
+  const cover: ZinePage = {
+    label: "Cover", ink: true, body: <>
+      <Huge as="h1" lines={c.name.split(" ")} />
+      <div className="relative -mt-20 min-h-[290px] flex-1 lg:-mt-40 lg:min-h-[240px]">
+        <div className="absolute inset-x-5 inset-y-0 rotate-2 bg-field-1 text-field-1 [clip-path:polygon(0_3%,100%_0,97%_98%,2%_100%)] lg:inset-x-12"><Art svg={c.art} /><Dots /></div>
+        <Tape className="absolute -top-3 left-2 -rotate-3 bg-field-2 lg:left-6">{c.facts[0].value}</Tape>
+      </div>
+      <p className="relative z-10 -mt-12 mb-14 ml-5 w-fit max-w-[23ch] -rotate-2 text-[21px] font-bold lg:mb-16 lg:ml-8 lg:max-w-[29ch] lg:text-[27px]"><Strip>{c.line}</Strip></p>
+    </>,
+  };
+  const count: ZinePage = {
+    label: "Count", ink: true, body: <>
+      <Huge as="p" lines={[`${left} left`]} />
+      <div className="relative mx-6 mt-7 min-h-[320px] flex-1 rotate-1 bg-field-2 text-field-2 lg:mx-10 "><Art svg={c.art} /><Dots /></div>
+      <p className="relative z-10 -mt-10 mb-16 w-fit -rotate-2 px-3 text-[21px] font-bold lg:px-6 lg:text-[23px]"><Strip>{c.line}</Strip></p>
+    </>,
+  };
+  const why: ZinePage = {
+    label: c.nav[1], body: <>
+      <div className="px-6 pt-10 lg:px-10 lg:pt-11">
+        <h2 className="max-w-[12ch] font-display text-[clamp(50px,5vw,72px)] leading-[1.02] uppercase">{c.asks[0]?.q}</h2>
+        <p className="mt-5 max-w-[42ch] text-[21px] lg:text-[20px] leading-[1.45]">{c.asks[0]?.a}</p>
+        <div className="mt-4 flex items-center gap-7 lg:gap-10 lg:pl-16"><Arrow className="-mt-6 shrink-0" /><p className="pt-6 text-[25px]"><Circled>{c.facts[1].value}</Circled></p></div>
+      </div>
+      <div className="relative mt-4 min-h-[210px] flex-1 text-foreground"><Dots /><p className="absolute top-10 left-6 max-w-[27ch] -rotate-2 text-[21px] lg:max-w-[34ch] font-bold lg:left-12 lg:text-[23px]"><Strip ink>{c.sub}</Strip></p></div>
+    </>,
+  };
+  const picture = (i: number, ink: boolean): ZinePage => ({
+    label: c.things[i].name, ink, body: <>
+      <div className={cn("relative h-[340px] overflow-hidden lg:h-[380px]", ["bg-field-2 text-field-2", "bg-field-3 text-field-3"][i % 2])}><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" className="size-full" aria-hidden dangerouslySetInnerHTML={{ __html: c.marks[i] }} /><Dots /></div>
+      <div className="-mt-12"><Huge lines={[c.things[i].name.split(" ").reduce((a, b) => (b.length > a.length ? b : a))]} /></div>
+      <p className="px-6 pt-4 pb-20 text-[21px] leading-[1.45] lg:px-10">{c.things[i].note}</p>
+    </>,
+  });
+  const asks: ZinePage = {
+    label: "Questions", body: <div className="grid gap-7 px-6 pt-12 pb-20 lg:px-12">{c.asks.slice(1).map((a, i) => <div key={a.q}><h3 className={cn("w-fit text-[23px] font-bold", i % 2 ? "rotate-1" : "-rotate-1")}><Strip ink>{a.q}</Strip></h3><p className="mt-3 text-[20px] leading-[1.45]">{a.a}</p></div>)}</div>,
+  };
+  const pages = app ? [list, count, picture(0, false), picture(2, true)] : [cover, why, list, picture(1, true), picture(0, false), asks];
+  return (
+    <>
+      <Zine name={c.name} pages={pages} action={app ? <ThemeSwitch first="system" /> : <a href="#"><Tape>{c.action}</Tape></a>} />
+      {!app && <footer className="bg-foreground px-6 py-14 text-background lg:px-10"><dl className="mx-auto flex max-w-[1320px] flex-wrap gap-x-16 gap-y-6 text-xl">{c.facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd className="font-bold"><Strip>{f.value}</Strip></dd></div>)}</dl></footer>}
+    </>
+  );
+}

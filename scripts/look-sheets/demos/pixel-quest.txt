@@ -1,0 +1,44 @@
+/** For content that brings no sprites: a plain house, and the mark over its door. */
+const HOUSE = ["............kkkk............", "..........kkddddkk..........", "........kkddddddDDkk........", "......kkddddddddDDDDkk......", "....kkddddddddddDDDDDDkk....", "..kkddddddddddddDDDDDDDDkk..", ".kkkkkkkkkkkkkkkkkkkkkkkkkk.", "...kwwwwwwwwwwwwwwwwaaaak...", "...kwwwwwwwwwwwwwwwwaaaak...", "...kwkkkkwwwwwwwwkkkkaaak...", "...kwkaakwwwwwwwwkaakaaak...", "...kwkaakwwkkkkwwkaakaaak...", "...kwkkkkwwkCCkwwkkkkaaak...", "...kwwwwwwwkCCkwwwwwaaaak...", "...kwwwwwwwkCCkwwwwwaaaak...", "...kwwwwwwwkCCkwwwwwaaaak...", "...kwwwwwwwkCCkwwwwwaaaak..."];
+const HEAD = ["......kkkkkkkk......", "....kkCCCCCCCCkk....", "...kCCCCCCCCCCCCk...", "...kCCCCCCCCCCCCk...", "...kCCssssssssCCk...", "...kCssssssssSSCk...", "...kssssssssssSSk...", "...ksskkssskksSSk...", "...ksskkssskksSSk...", "...kssssssssssSSk...", "...ksssssssssSSSk...", "....kssssDDDsSSk....", ".....ksssssSSSk.....", "......kkSSSSkk......", "....kkkbSSSSbkkk....", "...kbbbbbbbbbbBBk...", "..kbbbbbbbbbbbbBBk.."];
+const BUSH = ["....kkkkkk....", "..kkbbbbbbkk..", ".kbbwbbbbbBBk.", "kbbbbbbwbbbBBk", "kbbwbbbbbbBBBk", "kbbbbbbbbBBBBk", ".kkkkkkkkkkkk."];
+/** The bag of the rules: slots, and the picked one large beside them. */
+function Bag({ title, items, action }: { title: string; items: { id: string; name: string; note: string; value: string; sprite: string[] }[]; action: ReactNode }) {
+  const [picked, setPicked] = useState(0), item = items[picked];
+  return (
+    <section id="bag" className="mx-auto grid max-w-[1290px] gap-10 px-6 py-16 md:grid-cols-[1.4fr_1fr] md:gap-14 md:px-11 md:py-24">
+      <div>
+        <h2 className="mb-8 font-display text-[clamp(34px,4vw,56px)] leading-none font-bold">{title}</h2>
+        <ul className="grid grid-cols-2 gap-5 sm:grid-cols-3">{items.map(({ id, name, sprite }, index) => (
+          <li key={id}><button aria-pressed={index === picked} onClick={() => setPicked(index)} className="pixel-box flex h-full min-h-44 w-full flex-col items-center justify-between gap-4 bg-card px-2 pt-6 pb-5 text-lg leading-tight font-extrabold [--u:7px] hover:bg-secondary aria-pressed:bg-field-4 aria-pressed:text-field-foreground"><span className="grid flex-1 place-items-center"><Sprite rows={sprite} /></span>{name}</button></li>
+        ))}</ul>
+      </div>
+      <div aria-live="polite" className="pixel-box flex flex-col items-start self-stretch bg-field-4 p-8 text-field-foreground [--u:14px] md:mt-[88px]">
+        <Sprite rows={item.sprite} className="my-auto" /><h3 className="mt-7 font-display text-4xl leading-none font-semibold">{item.name}</h3><p className="mt-3 text-xl font-semibold">{item.note}</p><p className="mt-1 mb-6 text-xl font-extrabold">{item.value}</p>{action}
+      </div>
+    </section>
+  );
+}
+function Demo({ c }: { c: Content }) {
+  const own = c as any;
+  const places: Place[] = (own.places ?? c.things.slice(0, 5).map((t: Thing, i: number, all: Thing[]) => ({
+    name: t.name, who: c.people[i % c.people.length], sprite: HOUSE, face: HEAD, says: `${t.note}. ${i === 0 ? c.sub : t.value}`,
+    choices: [...(c.asks[i % c.asks.length] ? [{ label: c.asks[i % c.asks.length].q, answer: c.asks[i % c.asks.length].a }] : []), { label: "Walk on", to: all[(i + 1) % all.length].name }],
+  }))).map((p: any) => ({ ...p, id: p.name }));
+  const items = c.things.slice(0, 6).map((t) => ({ id: t.name, name: t.name, note: t.note, value: t.value, sprite: (t as any).sprite ?? BUSH }));
+  return (
+    <div className="[--u:5px] md:[--u:7px]">
+      <header className="flex items-center gap-7 border-b-[5px] border-foreground bg-card px-5 py-3 md:py-2 md:px-11">
+        <span className="mr-auto min-w-0 font-display text-2xl leading-tight font-bold">{c.name}</span>
+        <nav className="hidden gap-7 text-lg font-bold md:flex">{c.nav.map((n) => <a key={n} href="#bag" className="flex min-h-11 items-center underline-offset-4 hover:underline">{n}</a>)}</nav>
+      </header>
+      <main>
+        <Quest title={c.line} line={own.places ? c.sub : ""} places={places} trees={own.scenery ?? [BUSH]} />
+        <Bag title={c.nav[0]} items={items} action={<button className="pixel-box min-h-14 bg-primary px-7 text-lg font-extrabold text-primary-foreground active:translate-y-1">{c.action}</button>} />
+        <dl className="mx-auto grid max-w-[1280px] px-6 pb-20 md:px-11">
+          {c.facts.map((f) => <div key={f.label} className="grid gap-x-8 border-t-[5px] border-foreground py-5 md:grid-cols-[260px_1fr]"><dt className="font-display text-2xl">{f.label}</dt><dd className="text-xl font-semibold">{f.value}</dd></div>)}
+        </dl>
+      </main>
+    </div>
+  );
+}

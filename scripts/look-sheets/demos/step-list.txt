@@ -1,0 +1,44 @@
+// Classes used inside c.art and c.marks, named so that they are compiled: fill-field-1 fill-field-2 fill-field-3 fill-field-4 fill-field-5 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary stroke-card
+// The bench imports no icon with a one-letter name, so lucide's X stands here.
+const X = ({ className, strokeWidth }: { className?: string; strokeWidth?: number }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" className={className}><path d="M18 6 6 18M6 6l12 12" /></svg>;
+function Demo({ c }: { c: Content }) {
+  const clock = (share: number) => Math.floor(share / 60) + ":" + String(share % 60).padStart(2, "0");
+  const states: State[] = ["done", "done", "running", "waiting", "waiting", "waiting"];
+  const steps = c.things.slice(0, 6).map((t, i) => ({
+    id: t.name, name: t.name, state: states[i], time: states[i] === "waiting" ? "--:--" : clock(t.share), summary: t.note,
+    share: states[i] === "running" ? t.share / 100 : undefined,
+    lines: states[i] === "waiting" ? [] : [{ at: "00:02", text: t.note }, { at: "00:09", text: t.tag + " " + t.value }],
+  }));
+  return (
+    <>
+      <div className="flex h-14 items-center gap-3 border-b border-border px-4">
+        <Mark svg={c.marks[0]} className="size-7" />
+        <b className="truncate font-semibold">{c.name}</b>
+        <span className="truncate text-muted-foreground max-md:hidden">{c.nav[0]}</span>
+        <button className="ml-auto flex h-10 items-center gap-2 rounded-lg border border-input px-3 text-muted-foreground"><Search className="size-4" /><span className="max-sm:sr-only">Search</span><kbd className="font-mono text-sm max-sm:hidden">⌘K</kbd></button>
+        <ThemeSwitch first="dark" />
+      </div>
+      <div className="grid grid-cols-1 gap-8 p-4 text-[15px] md:p-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-6">
+        <main>
+          <RunHeader state="running" title={c.things[2].name + " is running, step 3 of " + steps.length} next={c.things[3].name + " starts after it."} action={c.action} onAction={() => {}} facts={c.facts} />
+          <StepList steps={steps} />
+        </main>
+        <aside className="lg:border-l lg:border-border lg:pl-6">
+          <h2 className="mb-2 font-semibold">Earlier</h2>
+          <ul className="divide-y divide-border">
+            {c.days.map((day, i) => {
+              const state: State = i === 2 ? "failed" : "done";
+              return (
+                <li key={day} className="flex h-[46px] items-center gap-3">
+                  <StateMark state={state} /><b className="w-10 font-semibold">{day}</b><span className="text-sm font-medium">{WORDS[state]}</span>
+                  <span className="ml-auto truncate text-muted-foreground">{c.people[i % c.people.length]}</span>
+                  <span className="font-mono text-sm text-muted-foreground">{clock(c.things[i % c.things.length].share * 3)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </aside>
+      </div>
+    </>
+  );
+}
