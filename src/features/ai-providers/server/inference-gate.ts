@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { Middleware, NonRetriableError } from "inngest";
 
 import type { OpenModelCall } from "@/features/billing/credits";
@@ -6,6 +5,7 @@ import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { type Prepare, activeGate } from "./active-gate";
 import { AI_NOT_CONFIGURED_MESSAGE } from "./platform-model";
 import { ModelChoiceError, ProviderKeyError, requireRunAllowed } from "./resolve-run-model";
 
@@ -46,9 +46,6 @@ async function confirmed<T>(read: () => Promise<T>) {
   }
 }
 
-/** The gate of the run whose code is making the request. */
-const activeGate = new AsyncLocalStorage<{ check: () => Promise<void>; onStep: () => void }>();
-
 interface SameOutput extends Middleware.StaticTransform {
   Out: this["In"];
 }
@@ -63,16 +60,19 @@ export class InferenceGateMiddleware extends Middleware.BaseMiddleware {
   async transformStepInput(args: Middleware.TransformStepInputArgs) {
     const gate = activeGate.getStore();
     gate?.onStep();
+    // This request's own, set while its step was made.
+    const prepare = gate?.prepare;
+    if (gate) gate.prepare = undefined;
     if (args.stepInfo.stepType === "ai.infer" && !args.stepInfo.memoized) {
       if (!gate) throw new NonRetriableError("Inference started outside the run's inference gate");
-      await gate.check();
+      await gate.check(prepare);
     }
     return args;
   }
 }
 
 /** One gate for all of a run's agents: a refusal also stops its summary and repairs. The title has its own. */
-export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, keyRefused, ...args }: Parameters<typeof requireRunAllowed>[0] & {
+export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, keyRefused, lastTry = false, ...args }: Parameters<typeof requireRunAllowed>[0] & {
   /** The assistant message the run answers in; a swarm worker's is its parent's. */
   messageId: Id<"messages">;
   /** The swarm worker's own task. */
@@ -83,13 +83,15 @@ export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, k
   refusalOf?: () => Promise<string | null>;
   /** Given on a retry: whether the provider refuses the platform's key, asked once. Inngest would go on trying for minutes. */
   keyRefused?: () => Promise<boolean>;
+  /** Inngest makes no further try of the function's requests. */
+  lastTry?: boolean;
 }) {
   const stop = new AbortController();
   let ended = false;
   let steps = 0;
   let refused: Promise<boolean> | undefined;
   let approval: { at: number; check: Promise<unknown> } | undefined;
-  const check = async (call?: OpenModelCall) => {
+  const check = async (call?: OpenModelCall, prepare?: Prepare) => {
     if (stop.signal.aborted) throw new InferenceRefusedError(String(stop.signal.reason));
     if (!approval || Date.now() - approval.at >= APPROVAL_FRESH_MS) {
       approval = { at: Date.now(), check: confirmed(() => requireRunAllowed(args)) };
@@ -110,6 +112,14 @@ export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, k
       if (reason) stop.abort(reason);
     }
     if (keyRefused && !stop.signal.aborted && (await (refused ??= keyRefused()))) stop.abort(AI_NOT_CONFIGURED_MESSAGE);
+    if (prepare && !stop.signal.aborted) {
+      try {
+        await confirmed(() => prepare({ messageId, lastTry }));
+      } catch (error) {
+        if (!(error instanceof InferenceRefusedError)) throw error;
+        stop.abort(error.message);
+      }
+    }
     // Last, so a stored call is one that is made. A refused one still asks whether the reply runs.
     const { running } = await confirmed(() => convex.mutation(api.credits.startModelCall, {
       internalKey: args.internalKey, messageId, agentTaskId, part, call: stop.signal.aborted ? undefined : call,
@@ -134,6 +144,6 @@ export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, k
     addSteps: (count: number) => { steps += count; },
     /** `callOf` prices the inference about to be made, so a Stop during it can be charged. */
     run: <T>(fn: () => Promise<T>, callOf?: () => OpenModelCall | undefined) =>
-      activeGate.run({ check: () => check(callOf?.()), onStep: () => { steps += 1; } }, fn),
+      activeGate.run({ check: (prepare) => check(callOf?.(), prepare), onStep: () => { steps += 1; } }, fn),
   };
 }

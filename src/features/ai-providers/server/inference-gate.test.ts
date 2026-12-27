@@ -16,7 +16,8 @@ import {
   InferenceRefusedError,
   createInferenceGate,
 } from "./inference-gate";
-import { ModelChoiceError } from "./resolve-run-model";
+import { beforeInference } from "./active-gate";
+import { ModelChoiceError, ProviderKeyError } from "./resolve-run-model";
 
 const ACCOUNT = { internalKey: "ik", projectId: "p1" as never, source: "platform" as const };
 const RUN = { ...ACCOUNT, messageId: "m1" as never };
@@ -62,6 +63,27 @@ describe("inference gate", () => {
     await expect(gate.run(start)).rejects.toThrow(new InferenceRefusedError("On hold."));
     expect(gate.refusal()).toBe("On hold.");
     expect(gate.signal.aborted).toBe(true);
+  });
+
+  it("prepares each request that is made once it is allowed, never a memoized one, and stops on a refused key", async () => {
+    const gate = createInferenceGate({ ...RUN, lastTry: true });
+    const prepare = vi.fn(async () => {});
+    await gate.run(async () => {
+      beforeInference(prepare);
+      await start("ai.infer", true);
+      await start();
+      expect(prepare).not.toHaveBeenCalled();
+      beforeInference(prepare);
+      await start();
+    });
+    expect(prepare.mock.calls).toEqual([[{ messageId: "m1", lastTry: true }]]);
+
+    prepare.mockRejectedValue(new ProviderKeyError("Your ChatGPT sign-in has ended."));
+    await expect(gate.run(async () => {
+      beforeInference(prepare);
+      await start();
+    })).rejects.toBeInstanceOf(InferenceRefusedError);
+    expect(gate.refusal()).toBe("Your ChatGPT sign-in has ended.");
   });
 
   it("reads the reply before every inference, also inside a fresh approval, and refuses once it ended", async () => {

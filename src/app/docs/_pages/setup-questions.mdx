@@ -1,39 +1,33 @@
-import { MAX_SETUP_QUESTIONS } from "@/features/conversations/setup-questions";
+Before the first build, Codenaya may ask you one short question: what it is for, or one thing the app needs to know. It is never about technology.
 
-Before the first build, Codenaya may ask you a short question or two: what it is for, which style feels like you, and one thing the app needs to know. They are never about technology.
+## When you see it
 
-## When you see them
+It comes for a new project, and only for what your message leaves open. What you already said, such as a service by name, is not asked again. When nothing is open, or you wrote a longer message, the build starts at once. Projects from a template have no question.
 
-They come one at a time for a new project, and only for what your message leaves open. What you already said, a color, a feeling or a service by name, is not asked again. There are never more than {MAX_SETUP_QUESTIONS}, and none at all when you wrote a longer message. Projects from a template have none.
+## The look comes from your words
 
-## Pick a style
-
-You see four small samples with different colors, corners and lines. Pick the one that feels like you, or press **Show me others** for four more. **Choose for me** leaves it to Codenaya. Looking at samples costs no credits.
-
-Without a pick, every new app still gets a style of its own: one that suits your words and differs from your last projects.
-
-You can also say it in your own words, alone or together with a sample: "but with blue", for example. Your words come first.
+There is no style to pick. Codenaya reads your message and gives every new app a look of its own: one that suits what you build and differs from your last projects. To have a say in it, write it in the message: "calm, in baby pink" or "like a 90s arcade". See [Say how it should look](/docs/prompting#say-how-it-should-look).
 
 ## Answer or skip
 
-1. Answer the question. Where an answer is marked as recommended, it is already chosen. You can leave any question open.
-2. Press **Next**, and **Start building** after the last one. **Back** keeps what you picked.
+1. Answer the question. Where an answer is marked as recommended, it is already chosen. You can also leave it open.
+2. Press **Start building**.
 
 Or press **Skip, just build**. The agent then uses sensible defaults. Closing the window does the same.
 
 ## Plan the pages before the first build
 
-Press **Plan pages first** in the same window. Codenaya drafts a short list of the pages, what people do on each, and what the app keeps. Change, add or remove rows, pick a style, then press **Build this**. The agent builds exactly the pages in your list.
+Press **Plan pages first** in the same window. Codenaya drafts a short list of the pages, what people do on each, and what the app keeps. Change, add or remove rows, then press **Build this**. The agent builds exactly the pages in your list.
 
 For a longer first message, choose **Plan** beside the message box and press **Plan pages first** there. **Skip, just build** always starts without a plan. Pictures in the box are not read for the plan; they go to the agent with the build.
 
 If you close the window, your rows stay until you reload the page. **Draft again** asks before it replaces rows you changed.
 
-## What happens with the answers
+## What happens with the answer
 
-They are added to your first message, and to the project's [instructions](/docs/instructions) if there is room. So the agent still knows them in later conversations. You can change them there.
+It is added to your first message, and to the project's [instructions](/docs/instructions) if there is room. So the agent still knows it in later conversations. You can change it there.
 
-The answers don't connect anything. Some need a service: "On all my devices" uses Supabase, for example. The agent tells you when that is so. Link the service under [Integrations](/docs/integrations) or add its keys as [environment variables](/docs/environment-variables).
+The answer doesn't connect anything. Some need a service: "On all my devices" uses Supabase, for example. The agent tells you when that is so. Link the service under [Integrations](/docs/integrations) or add its keys as [environment variables](/docs/environment-variables).
 
 ## Ask for more questions yourself
 

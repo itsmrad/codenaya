@@ -5,7 +5,9 @@ import { type TokenUsage, costUsd, textTokens } from "@/features/billing/credits
 import { convex } from "@/lib/convex-client";
 
 import { resolveCatalogModel } from "../platform";
+import { CHATGPT_PROVIDER } from "../registry";
 import { buildAiSdkModel } from "./ai-sdk-model";
+import { chatGptEditorModel, keyInvalidNote } from "./chatgpt/plan-model";
 import { platformCatalog, platformEditorModel } from "./platform-model";
 import { ProviderKeyError, type RunModelChoice, isProviderKeyRejection } from "./resolve-run-model";
 import { openProviderKey } from "./sealed-key";
@@ -33,7 +35,10 @@ async function modelFor({ internalKey, userId, choice }: { internalKey: string; 
   const key = await convex.query(api.system.getAiProviderKeyForUser, { internalKey, keyId: choice.keyId, userId });
   if (!key) throw new ProviderKeyError(`The AI provider key of this run no longer exists. ${settingsHint}`);
   if (key.status === "invalid") {
-    throw new ProviderKeyError(`Your ${key.label} key was rejected by the provider. ${settingsHint}`);
+    throw new ProviderKeyError(keyInvalidNote(key));
+  }
+  if (key.provider === CHATGPT_PROVIDER) {
+    return { model: chatGptEditorModel({ internalKey, userId, model: choice.modelId }), pricing: undefined, key };
   }
   const apiKey = await openProviderKey(key);
   return {

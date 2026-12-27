@@ -117,6 +117,12 @@ const ownKey = (status: "active" | "invalid" = "active") => t.run((ctx) =>
     userId: ALICE, provider: "openrouter", label: "Mine", secretRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d",
     ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…", status, createdAt: 1, updatedAt: 1,
   }));
+const chatGptAccount = async () => {
+  vi.stubEnv("NEXT_PUBLIC_CONVEX_SITE_URL", "https://relay.example.convex.site");
+  const id = await ownKey();
+  await t.run((ctx) => ctx.db.patch("aiProviderKeys", id, { provider: "chatgpt", models: [{ id: "model-a", label: "Model A" }] }));
+  return id;
+};
 const deletedKey = async () => {
   const id = await ownKey();
   await t.run((ctx) => ctx.db.delete("aiProviderKeys", id));
@@ -251,6 +257,7 @@ describe("starting a bot by hand", () => {
     ["the platform has no key", "ai_not_configured", 503, async () => vi.stubEnv("OPENROUTER_API_KEY", "")],
     ["its own key was deleted", "key_not_found", 403, async () => patchBot({ model: { keyId: await deletedKey(), ...MODEL } })],
     ["its own key was rejected by the provider", "bot_key_invalid", 409, async () => patchBot({ model: { keyId: await ownKey("invalid"), ...MODEL } })],
+    ["it is set to a ChatGPT plan", "bot_chatgpt_plan", 409, async () => patchBot({ model: { keyId: await chatGptAccount(), modelId: "model-a" } })],
     ["its platform model is gone", "bot_model_unavailable", 409, () => patchBot({ model: { modelId: "gone" } })],
     ["its limit is below one step of its model", "bot_limit_too_low", 409, () => patchBot({ creditsPerRun: 4 })],
     ["its model has no price", "model_pricing_unavailable", 409, async () => serveModels([platformModel(MODEL.modelId, { pricing: undefined })])],

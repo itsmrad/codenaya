@@ -32,8 +32,8 @@ const PrivacyPage = () => {
             the AI agent, skills, settings and showcase entries, stored in our database on Convex.
           </li>
           <li>
-            <strong>Secrets</strong> — environment variables marked secret and integration tokens
-            are encrypted before they are stored.
+            <strong>Secrets</strong> — environment variables marked secret, integration tokens
+            and the access to a ChatGPT account you connected are encrypted before they are stored.
           </li>
           <li>
             <strong>Billing records</strong> — if you start a purchase: what you bought, amounts, dates,
@@ -54,6 +54,12 @@ const PrivacyPage = () => {
           Prompts, chat history and the project files the agent needs are sent to OpenRouter, which
           routes them to the model you choose. If you bring your own API key (BYOK), the key is
           encrypted at rest and only decrypted on the server to call that provider for you.
+        </p>
+        <p className="mt-3">
+          If you connect your ChatGPT account, we store its email address, its account ID, the list of its
+          models and the access OpenAI gives us, encrypted. Runs on it send the same content to OpenAI under
+          your account, where OpenAI&apos;s terms and your ChatGPT settings apply. Disconnecting deletes all
+          of it and asks OpenAI to end the access.
         </p>
       </section>
 
@@ -94,14 +100,14 @@ const PrivacyPage = () => {
         <h2>Other service providers</h2>
         <ul>
           <li>Sentry, to record errors so we can fix them.</li>
-          <li>Convex, for the database and, when streamed replies are on, those model calls.</li>
+          <li>Convex, for the database and, when streamed replies are on, those model calls. It makes every call on a ChatGPT plan.</li>
           <li>
             Inngest, to run the agent&apos;s jobs. Unless streamed replies are on, it also makes the model
             calls. It receives your prompts, chat history, the project files the agent needs, the results of
             the tools it runs (including data from services you connected) and the replies, with your account
             ID and the API key for the AI provider being called, including your own key if you added one.
             When streamed replies are on, Convex makes those model calls, and Inngest still receives the
-            request and the reply.
+            request and the reply. The access to a ChatGPT account reaches Inngest only encrypted.
           </li>
           <li>
             Vercel, to host the web app and measure its traffic. Requests to the web app, including your
@@ -116,7 +122,7 @@ const PrivacyPage = () => {
       <section>
         <h2>Your choices</h2>
         <p>
-          You can delete projects and stored keys from the app at any time. To delete your account
+          You can delete projects and stored keys, and disconnect ChatGPT, from the app at any time. To delete your account
           or request a copy of your data, email us at <LegalEmail />.
         </p>
       </section>

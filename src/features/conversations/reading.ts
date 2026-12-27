@@ -24,7 +24,7 @@ export interface Reading {
 export const READING_AGENT_NAME = "read-the-person";
 /** Longer requests are cut for that call. */
 export const MAX_READING_REQUEST = 8_000;
-/** The style picked on a card, as the setup window writes it into the first message. */
+/** The style picked on a card, as the setup window wrote it into the first message when it still asked for one. */
 export const PICKED_WORLD_LINE = /^- Style: .*$/gm;
 /** How many looks the small model gets to start from. */
 export const STARTING_WORLDS = 6;

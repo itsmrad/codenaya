@@ -15,7 +15,7 @@ export default defineConfig({
   globalSetup: undefined,
   testMatch: [
     "auth-routes", "branding", "console-clean", "docs-help", "footer-legal", "landing", "landing-prompt",
-    "marketing-navbar", "not-found", "pricing", "style-gallery", "text-contrast",
+    "marketing-navbar", "not-found", "pricing", "text-contrast",
   ].map((name) => `${name}.spec.ts`),
   // Left out by name, not skipped: the check in CI refuses a skipped test.
   grepInvert: [

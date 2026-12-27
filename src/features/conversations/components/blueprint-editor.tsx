@@ -28,8 +28,6 @@ import {
   MAX_ROW_NAME_LENGTH,
   blueprintMessage,
 } from "../blueprint";
-import type { DesignKitName } from "../design-kits";
-import { StyleButton } from "./style-button";
 
 /** A drafted plan with the owner's changes, and the prompt it was made for. */
 export interface BlueprintDraft extends Blueprint {
@@ -40,15 +38,13 @@ export interface BlueprintDraft extends Blueprint {
 interface BlueprintEditorProps {
   /** The first prompt, as typed. */
   prompt: string;
-  /** The same with the setup answers below it: what the plan is drafted from and goes out with. */
+  /** The same with the setup answer below it: what the plan is drafted from and goes out with. */
   request: string;
   /** Null until there is one: it is then drafted at once. */
   draft: BlueprintDraft | null;
   /** Must keep its identity: a new one would draft again. */
   onDraftChange: (draft: BlueprintDraft) => void;
-  designKit?: DesignKitName;
-  onDesignKitChange: (kit?: DesignKitName) => void;
-  /** Left out when there are no questions to go back to. */
+  /** Left out when there is no question to go back to. */
   onBack?: () => void;
   onSkip: () => void;
   onBuild: (message: string) => void;
@@ -67,20 +63,18 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 /**
  * The plan of a new app as rows to edit before the first build (#351). What is
  * typed lives with the caller, so it survives a failed draft, the way back to
- * the questions and a start that failed. Loaded when it is first opened.
+ * the question and a start that failed. Loaded when it is first opened.
  */
 export const BlueprintEditor = ({
   prompt,
   request,
   draft,
   onDraftChange,
-  designKit,
-  onDesignKitChange,
   onBack,
   onSkip,
   onBuild,
 }: BlueprintEditorProps) => {
-  // The draft asked for, a new object each time. It holds its text: a style picked later must not draft again.
+  // The draft asked for, a new object each time.
   const [asked, setAsked] = useState(draft ? null : { request });
   const [loading, setLoading] = useState(!draft);
   const [error, setError] = useState<string | null>(null);
@@ -227,13 +221,7 @@ export const BlueprintEditor = ({
               </Button>
             </section>
           ))}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <StyleButton
-              value={designKit}
-              onValueChange={onDesignKitChange}
-              words={prompt}
-              className="h-8 gap-2 rounded-md border px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40"
-            />
+          <div className="flex justify-end">
             {draft?.edited ? (
               <AlertDialog>
                 <AlertDialogTrigger asChild>{again}</AlertDialogTrigger>
@@ -256,7 +244,7 @@ export const BlueprintEditor = ({
       <DialogFooter className="gap-2">
         {onBack && (
           <Button type="button" variant="ghost" onClick={onBack} className="sm:mr-auto">
-            Back to the questions
+            Back to the question
           </Button>
         )}
         <Button type="button" variant="outline" onClick={onSkip}>

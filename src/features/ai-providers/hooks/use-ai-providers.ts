@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { AUTO_MODEL, autoRouteModel } from "../auto-route";
 import { type PublicCatalogModel, pickableModels, promoModelIds } from "../catalog";
 import { envCatalog, platformProviderId, resolveCatalogModel } from "../platform";
-import type { AiProviderId } from "../registry";
+import type { AI_PROVIDER_IDS } from "../registry";
 import { DEFAULT_AGENT_MODEL_ID } from "../../conversations/agent-models";
 import { useFreeLimited } from "../../billing/components/plan-limits";
 import { planCatalog } from "../../billing/model-access";
@@ -111,7 +111,7 @@ export const useSetAiPreferences = () =>
   useMutation(api.aiProviders.setPreferences);
 
 export interface AddAiProviderKeyInput {
-  provider: AiProviderId;
+  provider: (typeof AI_PROVIDER_IDS)[number];
   apiKey: string;
   label?: string;
   baseUrl?: string;
@@ -125,6 +125,10 @@ export const addAiProviderKey = (input: AddAiProviderKeyInput) =>
 /** Re-tests a stored key; the route records the outcome on the key. */
 export const testAiProviderKey = (keyId: Id<"aiProviderKeys">) =>
   ky.post(`/api/ai-providers/${keyId}/test`, { timeout: 30_000 }).json();
+
+/** Signs out at OpenAI and deletes the tokens. `revoked: false` when OpenAI didn't confirm its part. */
+export const disconnectChatGpt = () =>
+  ky.post("/api/ai-providers/chatgpt/disconnect", { timeout: 60_000 }).json<{ revoked: boolean }>();
 
 const FALLBACK_MESSAGE = "Something went wrong. Please try again.";
 

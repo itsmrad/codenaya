@@ -13,10 +13,13 @@ import {
   RELAY_CLAIM_TTL_MS,
   RELAY_FAILED,
   RELAY_REFUSED_STATUS,
-  type RelayClaim,
+  type PlanClaim,
+  type TurnClaim,
   relayFormat,
+  sealForRelay,
   signRelayClaim,
 } from "../src/features/ai-providers/server/relay-claim";
+import { LIMIT_CODE } from "../src/features/ai-providers/server/chatgpt/failures";
 import { MAX_HELD_BYTES } from "../src/features/ai-providers/server/stream-assembler";
 import { STALLED_RUN_MS, lastRunActivity } from "../src/features/conversations/agent-steps";
 import { api, internal } from "./_generated/api";
@@ -95,9 +98,9 @@ const setup = async (status: Doc<"messages">["status"] = "processing") => {
     const messageId = await ctx.db.insert("messages", { conversationId, projectId, role: "assistant", content: "", status });
     return { projectId, messageId };
   });
-  const claim: RelayClaim = { messageId, turn: 0, attempt: 0, provider: "openrouter", format: "openai-chat" };
+  const claim: TurnClaim = { messageId, turn: 0, attempt: 0, provider: "openrouter", format: "openai-chat" };
   const post = async ({ claim: fields = {}, token, headers = {}, body = JSON.stringify(REQUEST), method = "POST" }: {
-    claim?: Partial<RelayClaim>; token?: string; headers?: Record<string, string>; body?: string; method?: string;
+    claim?: Partial<TurnClaim>; token?: string; headers?: Record<string, string>; body?: string; method?: string;
   } = {}) =>
     t.fetch(MODEL_RELAY_PATH, {
       method,
@@ -207,7 +210,7 @@ describe("what the relay refuses, before any provider call or slot", () => {
 
   test("a claim that is missing, forged, or expired", async () => {
     const s = await setup();
-    const claim: RelayClaim = { messageId: s.messageId, turn: 0, attempt: 0, provider: "openrouter", format: "openai-chat" };
+    const claim: TurnClaim = { messageId: s.messageId, turn: 0, attempt: 0, provider: "openrouter", format: "openai-chat" };
     for (const token of ["", "a.b", await signRelayClaim(claim, "other"), await signRelayClaim(claim, INTERNAL_KEY, Date.now() - RELAY_CLAIM_TTL_MS)]) {
       await refused(s, await s.post({ token }), "relay_claim");
     }
@@ -649,5 +652,103 @@ describe("while the reply is written", () => {
     await call.send(chunk({ role: "assistant", content: "Hi" }), ...FINISH);
     await call.end();
     expect(JSON.parse(await text)).toMatchObject(replyOf("Hi", {}));
+  });
+});
+
+describe("a call on a user's ChatGPT plan (ADR 0025)", () => {
+  const plan = async (more: Partial<PlanClaim> & { tokenFor?: string } = {}) => {
+    const s = await setup();
+    const { tokenFor = s.messageId, ...fields } = more;
+    const claim: PlanClaim = {
+      messageId: s.messageId, provider: "chatgpt", apiUrl: "https://api.openai.com/v1", lastTry: false,
+      token: await sealForRelay(PROVIDER_KEY, tokenFor, INTERNAL_KEY), ...fields,
+    };
+    const token = await signRelayClaim(claim, INTERNAL_KEY);
+    const options = { token, headers: { authorization: "Bearer none" }, body: JSON.stringify({ ...REQUEST, temperature: 0.3 }) };
+    return { ...s, begin: () => s.start(options), post: () => s.post(options) };
+  };
+  const call1 = { type: "function_call", call_id: "c1", namespace: "codenaya", name: "listFiles", arguments: "{}" };
+  const completed = { type: "response.completed", response: { id: "r1", created_at: 1, model: "m", status: "completed", output: [], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } };
+
+  test("goes to OpenAI with the user's token as a stream, and comes back whole, tool calls included", async () => {
+    const s = await plan();
+    const { call, response } = await s.begin();
+    expect(call.url).toBe("https://api.openai.com/v1/responses");
+    expect(call.init.headers).toEqual({ "content-type": "application/json", authorization: `Bearer ${PROVIDER_KEY}` });
+    expect(call.body).toEqual({ model: "fake/model", input: [{ role: "user", content: "Private prompt" }], store: false, stream: true });
+    call.stream();
+    const text = (await response).text();
+    await call.send(
+      { type: "response.output_item.done", output_index: 0, item: { type: "message", content: [{ type: "output_text", text: "On it." }] } },
+      { type: "response.output_item.done", output_index: 1, item: call1 },
+    );
+    // Longer than a Next function may run.
+    await vi.advanceTimersByTimeAsync(400_000);
+    expect(await s.slots()).toHaveLength(1);
+    await call.send(completed);
+    await call.end();
+    expect(JSON.parse(await text)).toMatchObject({
+      choices: [{ finish_reason: "tool_calls", message: { content: "On it.", tool_calls: [{ id: "c1", type: "function", function: { name: "listFiles", arguments: "{}" } }] } }],
+      usage: { prompt_tokens: 10, completion_tokens: 5 },
+    });
+    expect(await s.live()).toBeNull();
+    expect(await s.slots()).toEqual([]);
+  });
+
+  test("is not made with a token that was sealed for another message", async () => {
+    const response = await (await plan({ tokenFor: "other" })).post();
+    expect(response.status).toBe(RELAY_REFUSED_STATUS);
+    expect(calls).toEqual([]);
+  });
+
+  test("ends on a used-up plan, before the reply and in the middle of it, with nothing of OpenAI's words", async () => {
+    const error = { code: LIMIT_CODE, message: "Private prompt" };
+    const failed = { type: "error", error: { type: "relay_error", message: `${RELAY_FAILED}: ${LIMIT_CODE}` } };
+    const early = await (await plan()).begin();
+    early.call.answer(Response.json({ error }, { status: 429 }));
+    const answered = await early.response;
+    // 200, so Inngest doesn't try again.
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual(failed);
+
+    calls = [];
+    const late = await (await plan()).begin();
+    late.call.stream();
+    const text = (await late.response).text();
+    await late.call.send({ type: "response.failed", response: { error } });
+    expect(JSON.parse(await text)).toEqual(failed);
+  });
+
+  test("leaves what may pass to a retry, and tells the run on the last one", async () => {
+    for (const lastTry of [false, true]) {
+      calls = [];
+      const busy = await (await plan({ lastTry })).begin();
+      busy.call.answer(Response.json({ error: { code: "rate_limit_exceeded", message: "Private prompt" } }, { status: 429 }));
+      const refused = await busy.response;
+      expect(refused.status).toBe(lastTry ? 200 : 429);
+      expect(await refused.text()).toContain("rate_limit_exceeded");
+
+      calls = [];
+      const cut = await (await plan({ lastTry })).begin();
+      cut.call.stream();
+      const text = (await cut.response).text();
+      await cut.call.send({ type: "response.output_item.done", output_index: 0, item: call1 });
+      await cut.call.end();
+      const body = (await text).trim();
+      // No JSON at all is what Inngest tries again.
+      if (lastTry) expect(body).toContain(RELAY_FAILED);
+      else expect(body).toBe("");
+
+      calls = [];
+      const down = await (await plan({ lastTry })).begin();
+      down.call.fail(new Error("no route"));
+      expect((await down.response).status).toBe(lastTry ? 200 : 502);
+    }
+  });
+
+  test("hands on a token OpenAI turned down as its status alone", async () => {
+    const s = await (await plan()).begin();
+    s.call.answer(Response.json({ error: { message: "Private prompt" } }, { status: 401 }));
+    expect(await (await s.response).json()).toMatchObject({ error: { message: `${RELAY_FAILED}: 401` } });
   });
 });

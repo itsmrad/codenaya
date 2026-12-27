@@ -48,9 +48,6 @@ const fittingKits = (words: string): (readonly DesignKitName[])[] => {
   return [both, asked, suited, site ? ANY_SITE : soft ? ANY_SOFT : ANY_APP];
 };
 
-/** Every kit, those that fit the words first. */
-export const kitsByFit = (words: string) => [...new Set([...fittingKits(words).flat(), ...KITS.map(([name]) => name)])];
-
 /**
  * The one kit for a new app whose user picked none: the look they name, else the subject, else any.
  * Null when they name a look no kit has. `seed` is the project's id, so two

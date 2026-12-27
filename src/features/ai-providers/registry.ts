@@ -23,7 +23,10 @@ export const AI_PROVIDER_IDS = [
   "custom",
 ] as const;
 
-export type AiProviderId = (typeof AI_PROVIDER_IDS)[number];
+/** Signed in to, not added with a key (ADR 0025). */
+export const CHATGPT_PROVIDER = "chatgpt";
+
+export type AiProviderId = (typeof AI_PROVIDER_IDS)[number] | typeof CHATGPT_PROVIDER;
 
 export interface ProviderModel {
   id: string;
@@ -126,6 +129,12 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     label: "Custom (OpenAI-compatible)",
     models: [],
   },
+  // Each account has its own models, stored on its row (`models`).
+  chatgpt: {
+    id: "chatgpt",
+    label: "ChatGPT",
+    models: [],
+  },
 };
 
 /** The platform, used when the user has no default key. Its models are in `platform.ts`. */
@@ -138,20 +147,21 @@ export const PLATFORM_PROVIDER = { label: "Codenaya" } as const;
 export const PROVIDER_KEY_ERROR_CODE = "provider_key";
 
 export function isAiProviderId(value: unknown): value is AiProviderId {
-  return AI_PROVIDER_IDS.includes(value as AiProviderId);
+  return value === CHATGPT_PROVIDER || AI_PROVIDER_IDS.some((id) => id === value);
 }
 
-/**
- * Model ids usable with a stored key: the curated list, or the user-entered
- * ids for a custom endpoint.
- */
-export function modelIdsFor(key: {
+/** What a stored key says about its models. */
+interface KeyModels {
   provider: AiProviderId;
+  /** Custom endpoints: the ids the user entered. */
   modelIds?: readonly string[];
-}): readonly string[] {
-  return key.provider === "custom"
-    ? (key.modelIds ?? [])
-    : AI_PROVIDERS[key.provider].models.map((model) => model.id);
+  /** A ChatGPT account: the models OpenAI lists for it. */
+  models?: readonly ProviderModel[];
+}
+
+/** Model ids usable with a stored key. */
+export function modelIdsFor(key: KeyModels): readonly string[] {
+  return keyModels(key).map((model) => model.id);
 }
 
 /** The model for conversation titles on a key's provider. */
@@ -178,10 +188,8 @@ export function baseUrlFor(key: {
 }
 
 /** A key's models, labelled from the registry; custom ids label themselves. */
-export function keyModels(key: {
-  provider: AiProviderId;
-  modelIds?: readonly string[];
-}): readonly ProviderModel[] {
+export function keyModels(key: KeyModels): readonly ProviderModel[] {
+  if (key.provider === CHATGPT_PROVIDER) return key.models ?? [];
   return key.provider === "custom"
     ? (key.modelIds ?? []).map((id) => ({ id, label: id }))
     : AI_PROVIDERS[key.provider].models;
@@ -189,14 +197,14 @@ export function keyModels(key: {
 
 /**
  * Whether a model on a key can be sent attached images, from the key's curated
- * list. A custom endpoint's models cannot be looked up, so they are trusted;
- * the endpoint reports it if it can't. Platform models carry `vision` themselves.
+ * list. The models of a custom endpoint or a ChatGPT account don't say, so they
+ * are trusted; the provider reports it if one can't. Platform models carry `vision` themselves.
  */
 export function modelAcceptsImages(
   modelId: string,
   key: { provider: AiProviderId },
 ): boolean {
-  if (key.provider === "custom") return true;
+  if (key.provider === "custom" || key.provider === CHATGPT_PROVIDER) return true;
   return AI_PROVIDERS[key.provider].models.find((model) => model.id === modelId)?.vision === true;
 }
 
@@ -207,6 +215,7 @@ interface PickerKey {
   label: string;
   baseUrl?: string;
   modelIds?: readonly string[];
+  models?: readonly ProviderModel[];
   maskedPreview: string;
   fingerprint?: string;
   status: "active" | "invalid";
@@ -218,6 +227,7 @@ interface PickerKey {
  * "Anthropic · Anthropic" and its models never look like the platform's (#600).
  */
 export function keyDisplayName(key: Pick<PickerKey, "provider" | "label" | "maskedPreview">): string {
+  if (key.provider === CHATGPT_PROVIDER) return "Your plan";
   const label = key.label.trim();
   return !label || label.toLowerCase() === AI_PROVIDERS[key.provider].label.toLowerCase()
     ? `Your key ${key.maskedPreview}`
@@ -262,7 +272,7 @@ export function pickerKeys<K extends PickerKey>(keys: readonly K[], selectedKeyI
  */
 export function runModelLabel(
   model: ProviderModel | string,
-  key?: { provider: AiProviderId; label: string; modelIds?: readonly string[] },
+  key?: KeyModels & { label: string },
 ): string {
   const modelLabel =
     typeof model !== "string"

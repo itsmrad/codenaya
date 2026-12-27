@@ -8,12 +8,17 @@ import { Button } from "@/components/ui/button";
 import { SettingsLoading, SettingsRow, SettingsRows, SettingsSection } from "@/features/settings/components/settings-section";
 
 import { useAiPreferences, useAiProviderKeys } from "../hooks/use-ai-providers";
+import { CHATGPT_PROVIDER } from "../registry";
 import { AddProviderKeyDialog } from "./add-provider-key-dialog";
+import { ChatGptPlanSection } from "./chatgpt-plan-section";
 import { DefaultModelSelect } from "./default-model-select";
 import { ProviderKeyCard } from "./provider-key-card";
 
-export const AiProvidersSettings = () => {
-  const keys = useAiProviderKeys();
+/** `chatGpt`: this server can sign users in to ChatGPT. */
+export const AiProvidersSettings = ({ chatGpt }: { chatGpt: boolean }) => {
+  const allKeys = useAiProviderKeys();
+  const chatGptAccount = allKeys?.find(({ provider }) => provider === CHATGPT_PROVIDER);
+  const keys = allKeys?.filter(({ provider }) => provider !== CHATGPT_PROVIDER);
   const preferences = useAiPreferences();
   const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -39,6 +44,8 @@ export const AiProvidersSettings = () => {
           key.
         </AlertDescription>
       </Alert>
+
+      {allKeys && <ChatGptPlanSection account={chatGptAccount} available={chatGpt} />}
 
       <SettingsSection
         title="API keys"
@@ -66,11 +73,11 @@ export const AiProvidersSettings = () => {
       </SettingsSection>
 
       <SettingsSection title="Default model" description="The model new agent runs start with.">
-        {keys === undefined || preferences === undefined ? (
+        {allKeys === undefined || preferences === undefined ? (
           <SettingsLoading>Loading models...</SettingsLoading>
         ) : (
           <DefaultModelSelect
-            keys={keys}
+            keys={allKeys}
             defaultKeyId={preferences.defaultKeyId}
             defaultModelId={preferences.defaultModelId}
           />

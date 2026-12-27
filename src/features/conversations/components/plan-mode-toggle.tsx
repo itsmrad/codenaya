@@ -62,7 +62,7 @@ export const PlanModeToggle = ({
               <PromptInputButton
                 size="sm"
                 className={cn(
-                  "h-9 rounded-lg px-2.5 text-[13px]/[1.333] font-medium text-muted-foreground hover:bg-muted hover:text-foreground @max-[600px]:flex-1",
+                  "h-9 rounded-lg px-2.5 text-[13px]/[1.333] font-medium text-muted-foreground hover:bg-muted hover:text-foreground",
                   mode === value && "bg-accent text-foreground hover:bg-accent dark:hover:bg-accent",
                 )}
               >

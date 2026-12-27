@@ -1,4 +1,3 @@
-import { existsSync, statSync } from "node:fs";
 
 import { ArrowUp, ChevronRight, Moon, PanelLeft, Plus, Sun } from "lucide-react";
 import { createElement, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
@@ -11,10 +10,10 @@ import { contrastRatio as contrast } from "@/features/projects/theme";
 import { cn } from "@/lib/utils";
 
 import { bannedStyles, isPurple } from "../inngest/tools/banned-styles";
-import { DESIGN_KITS, designKitNote, designKitSection, isDesignKit, kitTheme, kitTokens, kitsByFit, pickDesignKit, type DesignKitName } from "./index";
+import { DESIGN_KITS, designKitNote, designKitSection, isDesignKit, kitTheme, kitTokens, pickDesignKit, type DesignKitName } from "./index";
 import { SIDEBAR, THEME_SWITCH, type DesignKit } from "./kit";
 import { worldNamed } from "./style";
-import { KIT_NAMES, isPickableKit, kitPicture } from "./names";
+import { KIT_NAMES, isPickableKit } from "./names";
 
 const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
 const SEEDS = Array.from({ length: 40 }, (_, index) => `project${index}`);
@@ -201,30 +200,13 @@ describe("the invitation's one drawing", () => {
   });
 });
 
-describe("the style gallery", () => {
-  // Not a failure: such a kit only stays out of the gallery. The run's output names it.
-  for (const [name] of KITS) if (!KIT_NAMES[name]) it.todo(`a picture and a name for ${name}`);
-
-  it.each(Object.entries(KIT_NAMES))("has a real kit and a small picture for %s", (name, label) => {
+describe("the names of the kits", () => {
+  it.each(Object.keys(KIT_NAMES))("has a real kit for %s", (name) => {
     expect(isDesignKit(name) && isPickableKit(name)).toBe(true);
-    // Longer ones are cut on a phone's button.
-    expect(label.length).toBeLessThanOrEqual(14);
-    const file = `public${kitPicture(name as DesignKitName)}`;
-    expect(existsSync(file), file).toBe(true);
-    expect(statSync(file).size).toBeLessThanOrEqual(45 * 1024);
   });
 
   it("gives each kit a name of its own", () => {
     expect(new Set(Object.values(KIT_NAMES)).size).toBe(Object.keys(KIT_NAMES).length);
-  });
-
-  it("puts first what the words lead to by themselves, and leaves no kit out", () => {
-    for (const words of ["", "website for a bakery", "a pixel art to-do list", "dashboard for a small gym", "a clinic app, not playful"]) {
-      const order = kitsByFit(words);
-      const own = picks(words);
-      expect(new Set(order.slice(0, own.size)), words).toEqual(own);
-      expect([...order].sort(), words).toEqual(Object.keys(DESIGN_KITS).sort());
-    }
   });
 
   it("knows its kits and nothing else", () => {

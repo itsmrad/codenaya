@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AGENT_MODELS, DEFAULT_AGENT_MODEL_ID } from "../conversations/agent-models";
 import {
   AI_PROVIDER_IDS,
+  CHATGPT_PROVIDER,
   AI_PROVIDERS,
   baseUrlFor,
   isAiProviderId,
@@ -15,8 +16,10 @@ import {
 
 describe("AI provider registry", () => {
   it("has one entry per provider id, keyed by its own id", () => {
-    expect(Object.keys(AI_PROVIDERS).sort()).toEqual([...AI_PROVIDER_IDS].sort());
-    for (const id of AI_PROVIDER_IDS) {
+    // A ChatGPT account has an entry too, but no key can be added for it.
+    const ids = [...AI_PROVIDER_IDS, CHATGPT_PROVIDER] as const;
+    expect(Object.keys(AI_PROVIDERS).sort()).toEqual([...ids].sort());
+    for (const id of ids) {
       expect(AI_PROVIDERS[id].id).toBe(id);
       expect(AI_PROVIDERS[id].label).not.toBe("");
     }
@@ -31,6 +34,12 @@ describe("AI provider registry", () => {
       expect(provider.models.map((m) => m.id)).toContain(provider.defaultModel);
       expect(new Set(provider.models.map((m) => m.id)).size).toBe(provider.models.length);
     }
+  });
+
+  it("takes a ChatGPT account's models from the account, and can't have it added as a key", () => {
+    const account = { provider: CHATGPT_PROVIDER, label: "ChatGPT", models: [{ id: "model-a", label: "Model A" }] } as const;
+    expect(modelIdsFor(account)).toEqual(["model-a"]);
+    expect(AI_PROVIDER_IDS).not.toContain(CHATGPT_PROVIDER);
   });
 
   it("reuses the agent model allowlist for OpenRouter", () => {

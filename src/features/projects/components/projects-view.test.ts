@@ -1,6 +1,5 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
-import type { DesignKitName } from "@/features/conversations/design-kits";
 import type { ProjectFramework } from "../utils/project-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -58,11 +57,10 @@ import { ProjectsView } from "./projects-view";
 import { PENDING_PROMPT_KEY, clearPendingPrompt, peekPendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
 
 type ComposerProps = {
-  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName) => Promise<boolean>;
+  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework, planFirst?: boolean) => Promise<boolean>;
   initialPrompt?: string;
   initialMode?: ComposerMode;
   initialFramework?: ProjectFramework;
-  initialDesignKit?: DesignKitName;
 };
 const findComposer = (node: ReactNode): ReactElement<{ children?: ReactNode }> | null => {
   if (!isValidElement<{ children?: ReactNode }>(node)) return null;
@@ -115,7 +113,7 @@ describe("landing prompt resume effect", () => {
     });
   });
 
-  it.each(["build", "plan", "swarm"] as const)("restores %s, framework and style after failure", async (mode) => {
+  it.each(["build", "plan", "swarm"] as const)("restores %s and framework after failure, and keeps the look of an older draft", async (mode) => {
     savePendingPrompt("A portfolio site", mode === "build" ? undefined : mode, "next", "arcade");
     harness.create.mockResolvedValue(false);
     harness.render();
@@ -124,11 +122,11 @@ describe("landing prompt resume effect", () => {
     await vi.waitFor(() => expect(getProjectHandoff().phase).toBe("idle"));
     harness.render();
     const props = composer(ProjectsView({}));
-    expect(props).toMatchObject({ initialPrompt: "A portfolio site", initialMode: mode === "build" ? undefined : mode, initialFramework: "next", initialDesignKit: "arcade" });
+    expect(props).toMatchObject({ initialPrompt: "A portfolio site", initialMode: mode === "build" ? undefined : mode, initialFramework: "next" });
     expect(harness.create).toHaveBeenCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "arcade");
     harness.create.mockResolvedValueOnce(true);
-    expect(await props!.onSubmit("A portfolio site", mode, "next", "bright-shop")).toBe(true);
-    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "bright-shop", undefined);
+    expect(await props!.onSubmit("A portfolio site", mode, "next")).toBe(true);
+    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "arcade", undefined);
     expect(getProjectHandoff().phase).toBe("navigating");
     expect(peekPendingPrompt()).toBeNull();
   });
