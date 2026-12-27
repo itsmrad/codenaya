@@ -19,6 +19,11 @@ export const RUNS_DIR = "/run/agent-machine/runs";
 const MAX_RESULT = 40_000;
 const MAX_FILE = 1_000_000;
 
+/** What a run without a prompt is for: only counts the servers Claude Code connects to, with the account's connectors let in or kept out. */
+export type ServerCheck = "connectors let in" | "connectors kept out";
+/** The connectors come about a second after the start. */
+const CHECK_MS = 10_000;
+
 /** $1: the input file. Its standard output is the runner's. */
 export const RUN_SCRIPT = String.raw`#!/bin/bash
 set -euo pipefail
@@ -109,10 +114,36 @@ const tools = [
   }, ask("edit")),
 ];
 
+/** A run of a prompt always keeps them out: the check that lets them in never sends one. */
+const letIn = input.check === "connectors let in";
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Servers that aren't ours, whatever name they have. */
+const strangers = (servers) => servers.filter(({ name, source }) => name !== "project" || source !== "sdk");
+
 let hasEnded = false;
+const end = (event) => {
+  if (!hasEnded) emit({ type: "end", ...event });
+  hasEnded = true;
+};
+let run;
+/** Ends the run when there is a server that isn't ours. One can come late, so once isn't enough. */
+const assertOnlyOurs = async (servers) => {
+  if (strangers(servers ?? await run.mcpServerStatus()).length === 0) return true;
+  end({ reason: "unexpected_server", isError: true });
+  run.close();
+  return false;
+};
+async function* prompt() {
+  if (!input.check && await assertOnlyOurs()) {
+    yield { type: "user", message: { role: "user", content: input.prompt }, parent_tool_use_id: null };
+  }
+  // With no prompt nothing is sent, and the run stays open until it is closed.
+  if (input.check) await new Promise(() => {});
+}
+
 try {
-  const run = query({
-    prompt: input.prompt,
+  run = query({
+    prompt: prompt(),
     options: {
       pathToClaudeCodeExecutable: "${MACHINE_DIR}/claude",
       cwd: process.cwd(),
@@ -120,14 +151,14 @@ try {
       // Nothing that Claude Code does by itself, as "agent", may be led by the model or by a file.
       tools: [],
       mcpServers: { project: createSdkMcpServer({ name: "project", tools }) },
-      strictMcpConfig: true,
+      strictMcpConfig: !letIn,
       allowedTools: ["mcp__project"],
       permissionMode: "dontAsk",
       // Without it "@/some/file" in a prompt puts that file into it, and "/name" runs a command.
       verbatimPrompts: true,
       // The user's own, because some ways to sign in are kept there.
       settingSources: ["user"],
-      settings: { disableAllHooks: true },
+      settings: { disableAllHooks: true, disableClaudeAiConnectors: !letIn },
       settingsDelivery: "initialize",
       // Without one Claude Code asks a model for it, on the user's plan.
       title: "Codenaya",
@@ -135,13 +166,27 @@ try {
         HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, CLAUDE_CODE_TMPDIR: process.env.TMPDIR,
         PATH: process.env.PATH, LANG: process.env.LANG, DISABLE_AUTOUPDATER: "1",
         // The mail and documents that the user connected to their Claude account are no business of a project.
-        ENABLE_CLAUDEAI_MCP_SERVERS: "false", ENABLE_TOOL_SEARCH: "false",
+        // This, strictMcpConfig and disableClaudeAiConnectors each keep them out alone.
+        ...(letIn ? {} : { ENABLE_CLAUDEAI_MCP_SERVERS: "false" }), ENABLE_TOOL_SEARCH: "false",
         CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
       },
       systemPrompt: { type: "preset", preset: "claude_code", append: "The project is in ${PROJECT_DIR}. Work on it only with the project tools." },
     },
   });
+  if (input.check) {
+    let found = [];
+    for (const until = Date.now() + ${CHECK_MS}; Date.now() < until; await sleep(250)) {
+      found = strangers(await run.mcpServerStatus());
+      if (found.some(({ source }) => !letIn || source === "claudeai")) break;
+    }
+    // Numbers only: a name says what the user has connected.
+    emit({ type: "servers", connectors: found.filter(({ source }) => source === "claudeai").length, all: found.length });
+    end({ reason: "checked", isError: false });
+    process.exit(0);
+  }
   for await (const message of run) {
+    if (message.type === "system" && message.subtype === "init" && !(await assertOnlyOurs(message.mcp_servers))) break;
+    if (message.type === "assistant" && !(await assertOnlyOurs())) break;
     if (message.type === "assistant" && message.error) {
       // One of the SDK's fixed words, like "rate_limit". The text beside it can name the account.
       emit({ type: "error", reason: message.error });
@@ -152,13 +197,12 @@ try {
       }
     }
     if (message.type === "result") {
-      hasEnded = true;
-      emit({ type: "end", reason: message.subtype, isError: message.is_error, sessionId: message.session_id });
+      end({ reason: message.subtype, isError: message.is_error, sessionId: message.session_id });
     }
   }
 } catch {
   // After a result with an error query() throws too. Not its message, for the same reason as above.
-  if (!hasEnded) emit({ type: "end", reason: "failed", isError: true });
+  end({ reason: "failed", isError: true });
 }
 process.exit(0);
 `;

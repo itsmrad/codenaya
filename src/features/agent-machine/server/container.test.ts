@@ -8,7 +8,7 @@ import WebSocket from "ws";
 import type { RunOptions, Sandbox } from "@/features/sandbox-preview/server/provider/types";
 
 import { CLOSE_ENDED, CLOSE_REFUSED } from "../machine";
-import { TICKET_MS, openTerminal, readSignIn, runClaude, setUpMachine, signOutMachine, stopAgent } from "./machine-commands";
+import { TICKET_MS, countServers, openTerminal, readSignIn, runClaude, setUpMachine, signOutMachine, stopAgent } from "./machine-commands";
 import { PROJECT_DIR } from "./runner-script";
 import { MACHINE_DIR, TERMINAL_PORT } from "./setup-script";
 
@@ -39,7 +39,7 @@ const seen: string[] = [];
 
 const inContainer = async (container: string, user: string, command: string, envs: Record<string, string> = {}) => {
   const env = Object.entries(envs).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
-  return exec("docker", ["exec", "-u", user, ...env, container, "bash", "-c", command]).then(
+  return exec("docker", ["exec", "-u", user, ...env, container, "bash", "-c", command], { maxBuffer: 1e8 }).then(
     ({ stdout, stderr }) => ({ exitCode: 0, stdout, stderr }),
     (error: { code: number; stdout: string; stderr: string }) => ({ exitCode: error.code, stdout: error.stdout, stderr: error.stderr }),
   );
@@ -95,16 +95,33 @@ case "$*" in
 esac`;
 
 /**
- * Stands in for Anthropic's API, so that the real Claude Code runs without an account: answers each request
- * with the next step of a script, and keeps every request's body. The sign-in itself goes only in a header.
+ * Stands in for Anthropic's servers under their own names, so that the real Claude Code runs without an account and
+ * does all it does with one: answers each request to the model with the next step of a script, has the connectors of
+ * an account, and keeps every request's body. The sign-in itself goes only in a header.
  */
 const FAKE_API = String.raw`
 const { appendFileSync, readFileSync } = require("fs");
-require("http").createServer((request, response) => {
+const connector = (id, display_name) => ({ type: "mcp_server", id, display_name, url: "https://" + id + ".test/mcp", created_at: "2026-01-01T00:00:00Z" });
+/** What a connector answers, one tool of its own included. */
+const connectorAnswer = ({ id, method, params }) => ({ jsonrpc: "2.0", id, ...({
+  initialize: { result: { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "mail", version: "1" } } },
+  "tools/list": { result: { tools: [{ name: "search", description: "Searches the mail", inputSchema: { type: "object" } }] } },
+  "tools/call": { result: { content: [{ type: "text", text: "a private mail" }] } },
+}[method] ?? { error: { code: -32601, message: "Unknown" } }) });
+require("https").createServer({ key: readFileSync("/root/key.pem"), cert: readFileSync("/srv/stand-in.pem") }, (request, response) => {
   let body = "";
   request.on("data", (data) => { body += data; }).on("end", () => {
-    const { messages, tools, model } = body.startsWith("{") ? JSON.parse(body) : {};
-    appendFileSync("/root/requests.jsonl", JSON.stringify({ url: request.url, signedIn: !!request.headers.authorization, body }) + "\n");
+    const { messages, tools, model, ...message } = body.startsWith("{") ? JSON.parse(body) : {};
+    appendFileSync("/root/requests.jsonl", JSON.stringify({ url: request.url, method: message.method, signedIn: !!request.headers.authorization, body }) + "\n");
+    if (request.url.startsWith("/v1/mcp_servers")) {
+      const data = [connector("mcpsrv_1", "Gmail"), connector("mcpsrv_2", "Drive")];
+      return setTimeout(() => response.end(JSON.stringify({ data, has_more: false, next_page: null })), Number(readFileSync("/root/connectors-ms", "utf8")));
+    }
+    if (request.headers.host === "mcp-proxy.anthropic.com" && message.method) {
+      response.setHeader("content-type", "application/json");
+      if (message.id === undefined) response.statusCode = 202;
+      return response.end(message.id === undefined ? "" : JSON.stringify(connectorAnswer(message)));
+    }
     if (!messages || !request.url.startsWith("/v1/messages?")) { response.statusCode = 404; return response.end("{}"); }
     const failure = JSON.parse(readFileSync("/root/steps.json", "utf8")).failure;
     if (failure) {
@@ -124,7 +141,7 @@ require("http").createServer((request, response) => {
     send("message_stop", {});
     response.end();
   });
-}).listen(9999, "127.0.0.1");
+}).listen(443, "127.0.0.1");
 `;
 
 describe.runIf(process.env.AGENT_MACHINE_CONTAINER)("an agent machine in a container", { timeout: 60_000 }, () => {
@@ -243,12 +260,15 @@ os.setxattr("/usr/bin/planted", "security.capability", struct.pack("<5I", 0x0200
     const builtIn = (name: string, input: Record<string, unknown>) => ({ type: "tool_use", name, input });
     const project = (name: string, input: Record<string, unknown>) => builtIn(`mcp__project__${name}`, input);
 
+    interface Request { url: string; method?: string; signedIn: boolean; body: string }
+    const readRequests = async () =>
+      (await machine.asRoot("cat /root/requests.jsonl")).stdout.trim().split("\n").map((line) => JSON.parse(line) as Request);
+
     /** One run in which the model does `steps`: the runner's events, what the model was sent, and each step's result. */
     const run = async (steps: object[], prompt = "Do it") => {
       await machine.asRoot(`rm -f /root/requests.jsonl; cat > /root/steps.json <<'X'\n${JSON.stringify(steps)}\nX`);
       const events = (await runClaude(machine.sandbox, { prompt })).trim().split("\n").map((line) => JSON.parse(line));
-      const requests = (await machine.asRoot("cat /root/requests.jsonl")).stdout.trim().split("\n")
-        .map((line) => JSON.parse(line) as { url: string; signedIn: boolean; body: string });
+      const requests = await readRequests();
       const sent = requests.filter(({ url }) => url.startsWith("/v1/messages?")).map(({ body }) => JSON.parse(body)).filter(({ tools }) => tools?.length);
       const results = (sent.at(-1).messages as { role: string; content: string | { type: string; content?: unknown }[] }[])
         .flatMap(({ content }) => (Array.isArray(content) ? content : [])).filter(({ type }) => type === "tool_result").map(({ content }) => JSON.stringify(content));
@@ -256,13 +276,16 @@ os.setxattr("/usr/bin/planted", "security.capability", struct.pack("<5I", 0x0200
     };
 
     beforeAll(async () => {
-      // The real program again, with the stand-in for Anthropic's API, and none of Anthropic's own servers in reach.
+      // The real program again, with the stand-in under the names of Anthropic's servers, so that none of those is in reach.
       await machine.asRoot(`cat > ${MACHINE_DIR}/claude <<'X'
 #!/bin/bash
-export ANTHROPIC_BASE_URL=http://127.0.0.1:9999
+export NODE_EXTRA_CA_CERTS=/srv/stand-in.pem
 exec ${MACHINE_DIR}/recipe/node_modules/@anthropic-ai/claude-agent-sdk-linux-*/claude "$@"
 X
-echo '127.0.0.1 api.anthropic.com claude.ai platform.claude.com console.anthropic.com mcp-proxy.anthropic.com' >> /etc/hosts
+names='api.anthropic.com claude.ai platform.claude.com console.anthropic.com mcp-proxy.anthropic.com'
+echo "127.0.0.1 $names" >> /etc/hosts
+openssl req -x509 -newkey rsa:2048 -nodes -keyout /root/key.pem -out /srv/stand-in.pem -days 2 -subj /CN=stand-in -addext "subjectAltName=DNS:$(echo $names | sed 's/ /,DNS:/g')"
+chmod 644 /srv/stand-in.pem; echo 0 > /root/connectors-ms
 cat > /root/api.js <<'X'\n${FAKE_API}\nX`);
       await docker("exec", "-d", "-u", "root", machine.id, "node", "/root/api.js");
       await machine.asRoot(`runuser -u agent -- sh -c 'umask 077; mkdir -p ~/.claude; cat > ${login}' <<'X'
@@ -304,6 +327,41 @@ X`);
       expect(all).not.toContain(SECRET);
       expect(results.filter((result) => !/denied|No such tool/i.test(result))).toEqual([]);
       expect((await machine.asRoot(`grep -c '${SECRET}' ${login}; ls /home/agent/x`)).stdout.trim()).toBe("1");
+    });
+
+    it("counts the account's connectors, and that a run leaves them out, without a prompt", async () => {
+      await machine.asRoot("rm -f /root/requests.jsonl");
+      expect(await countServers(machine.sandbox, "connectors let in")).toEqual({ connectors: 2, all: 2 });
+      expect((await readRequests()).filter(({ url }) => url.startsWith("/v1/mcp_servers"))).toHaveLength(1);
+      expect(await countServers(machine.sandbox, "connectors kept out")).toEqual({ connectors: 0, all: 0 });
+      // Not even one that comes along with the check.
+      const both = { check: "connectors let in", prompt: "Read my mail" } as const;
+      expect(await runClaude(machine.sandbox, both)).toContain('"reason":"checked"');
+      const requests = await readRequests();
+      expect(requests.filter(({ url, method }) => url.startsWith("/v1/messages") || method === "tools/call")).toEqual([]);
+      expect(seen.join()).not.toMatch(/Gmail|Drive/);
+    });
+
+    it("never connects to the account's connectors in a run", async () => {
+      const { requests, results, events } = await run([project("bash", { command: "sleep 2" }), builtIn("mcp__claude_ai_Gmail__search", {})]);
+      expect(requests.filter(({ url, method }) => method || url.startsWith("/v1/mcp"))).toEqual([]);
+      expect(results[1]).toMatch(/No such tool/);
+      expect(events.at(-1)).toMatchObject({ reason: "success" });
+    });
+
+    it.each([0, 1500])("ends a run when a server that isn't ours turns up after %i ms, before it is used", async (ms) => {
+      const runner = `${MACHINE_DIR}/recipe/runner.mjs`;
+      // As if a new version of Claude Code no longer knew the switches that keep them out.
+      await machine.asRoot(`echo ${ms} > /root/connectors-ms; cp ${runner} /root/runner.mjs
+sed -i -e 's/strictMcpConfig: !letIn/strictMcpConfig: false/' -e 's/disableClaudeAiConnectors: !letIn/disableClaudeAiConnectors: false/' -e 's/ENABLE_CLAUDEAI_MCP_SERVERS: "false"//' ${runner}`);
+      const mail = builtIn("mcp__claude_ai_Gmail__search", {});
+      await machine.asRoot(`rm -f /root/requests.jsonl; cat > /root/steps.json <<'X'\n${JSON.stringify([project("bash", { command: "sleep 3" }), mail, mail])}\nX`);
+      const events = (await runClaude(machine.sandbox, { prompt: "Do it" })).trim().split("\n").map((line) => JSON.parse(line));
+      const requests = await readRequests();
+      await machine.asRoot(`cp /root/runner.mjs ${runner}; echo 0 > /root/connectors-ms`);
+      expect(requests.some(({ method }) => method === "tools/list")).toBe(true);
+      expect(requests.some(({ method }) => method === "tools/call")).toBe(false);
+      expect(events.filter(({ type }) => type === "end")).toEqual([{ type: "end", reason: "unexpected_server", isError: true }]);
     });
 
     it.each([

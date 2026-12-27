@@ -137,6 +137,8 @@ private machine for a project under Settings > AI providers and sign in to Claud
   opened. Asleep they cost no compute; check what your plan charges for storage. They share your E2B concurrency
   limit with the previews.
 - **Who can reach a sign-in.** Whoever holds `E2B_API_KEY` can open a machine as root. Treat the key like the sign-ins themselves.
+- **Check it with a real sign-in, on a local server.** `npm run check:claude-connectors -- http://localhost:3000/projects/<id>` shows
+  whether Claude Code leaves out the mail and documents connected to that Claude account. It sends no prompt and prints only numbers.
 - **Turning it off.** Set it to anything else and redeploy: the next sweeps delete every machine and the sign-in on it. Keep
   `E2B_API_KEY` set until then.
 
