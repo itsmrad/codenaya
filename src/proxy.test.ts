@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
+const clerk = vi.hoisted(() => vi.fn());
 vi.mock("@clerk/nextjs/server", () => ({
-  clerkMiddleware: vi.fn(() => vi.fn()),
+  clerkMiddleware: vi.fn(() => clerk),
   createRouteMatcher: vi.fn(() => vi.fn()),
 }));
 vi.mock("@/features/admin/server/require-admin", () => ({ adminOrNull: vi.fn() }));
 
-import { config } from "./proxy";
+import { NextRequest } from "next/server";
+
+import proxy, { config } from "./proxy";
 
 // Next.js matches a path when ANY matcher entry matches.
 const runsMiddleware = (path: string) =>
@@ -40,5 +43,25 @@ describe("proxy matcher", () => {
   it("still skips Next internals and static files", () => {
     expect(runsMiddleware("/_next/static/chunk.js")).toBe(false);
     expect(runsMiddleware("/logo.png")).toBe(false);
+  });
+});
+
+describe("the answer to a ChatGPT sign-in on a local server", () => {
+  const visit = (url: string) => proxy(new NextRequest(url, { headers: { host: new URL(url).host } }), {} as never);
+  const path = "/api/ai-providers/chatgpt/callback?code=a%2Bb&state=s";
+
+  it("goes from 127.0.0.1, where OpenAI sends it, to the localhost the user is signed in on", async () => {
+    clerk.mockClear();
+    const response = await visit(`http://127.0.0.1:3000${path}`);
+    expect(response?.headers.get("location")).toBe(`http://localhost:3000${path}`);
+    expect(clerk).not.toHaveBeenCalled();
+  });
+
+  it("is the only thing that moves", async () => {
+    for (const url of [`http://localhost:3000${path}`, "http://127.0.0.1:3000/settings", `https://codenaya.example${path}`]) {
+      clerk.mockClear();
+      await visit(url);
+      expect(clerk, url).toHaveBeenCalledOnce();
+    }
   });
 });

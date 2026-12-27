@@ -1,4 +1,5 @@
 import { AUTO_MODEL_ID } from "../ai-providers/auto-route";
+import { CHATGPT_USAGE_URL } from "../ai-providers/chatgpt-plan";
 import { modelIdsFor } from "../ai-providers/registry";
 import { AI_PROVIDERS_SETTINGS_URL, BILLING_SETTINGS_URL } from "../billing/settings-urls";
 import { type usageView, formatResetTime } from "../billing/usage";
@@ -60,6 +61,7 @@ const ROWS: Record<RunEnding | "stopped", EndingRow> = {
   run_limit: { action: CONTINUE },
   account: { action: { kind: "link", label: "Open billing", href: BILLING_SETTINGS_URL, billing: true } },
   key: { action: { kind: "link", label: "Open AI providers", href: AI_PROVIDERS_SETTINGS_URL } },
+  plan_limit: { action: { kind: "link", label: "Manage usage", href: CHATGPT_USAGE_URL } },
   refused: { action: { kind: "model", label: "Pick another model" } },
   build_failed: {
     text: "The build check still finds errors, so the preview may not work yet.",
@@ -85,7 +87,7 @@ const splitReason = (content: string) => {
 };
 
 /** A key's failure names the page to fix it on as a Markdown link, which is the card's button. */
-const KEY_LINK = / Update it in \[[^\]]*\]\([^)]*\) and try again\./;
+const KEY_LINK = / (?:Update|Reconnect) it in \[[^\]]*\]\([^)]*\) and try again\./;
 
 /**
  * What the card says and does under this reply, and what is left of the reply's
