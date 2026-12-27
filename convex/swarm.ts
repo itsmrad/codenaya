@@ -7,6 +7,11 @@ export const MAX_SWARM_TASKS = 4;
 /** Maximum number of independently metered agents on one message, sub-orchestrators' workers included. */
 export const MAX_SWARM_AGENTS = 8;
 
+/** Bounds on what a helper and the main agent write to each other while it works (ADR 0028). Each message of a helper wakes the main agent once. */
+export const MAX_HELPER_MESSAGE_CHARS = 600;
+export const MAX_MESSAGES_FROM_HELPER = 2;
+export const MAX_MESSAGES_TO_HELPER = 3;
+
 /** Kill switch (ADR 0013): swarm mode is on unless the deployment sets SWARM_ENABLED to "false", "0" or "off". */
 const swarmEnabled = () => !["false", "0", "off"].includes((process.env.SWARM_ENABLED ?? "").trim().toLowerCase());
 

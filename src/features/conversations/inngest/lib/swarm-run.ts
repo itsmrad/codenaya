@@ -18,6 +18,7 @@ import { isRelayFailure } from "@/features/ai-providers/server/model-relay";
 import { redactSecrets } from "@/features/integrations/server/mcp/redact";
 
 import { createDelegateTasksTool } from "../tools/delegate-tasks";
+import { createHelperTools } from "../tools/helper-messages";
 import { getProjectFiles, indexProjectFiles, normalizePath } from "../tools/paths";
 import { UNFINISHED_REPLY } from "./conversation-history";
 import { FOUNDATION_REFUSAL, guardFoundation, guardHelperFiles } from "./ownership-guard";
@@ -138,7 +139,7 @@ export const swarmRun = async ({ mode, request, projectGuidance, supervised, run
       maxDepth,
       state,
       ...(split.delegate ? { soloRefusal: split.reason } : {}),
-    })],
+    }), ...createHelperTools({ internalKey, messageId })],
     promptNote: SWARM_ORCHESTRATOR_NOTE + (maxDepth >= MAX_SWARM_DEPTH ? SWARM_SUBORCH_OPTION_NOTE : ""),
     helpers,
     guard: (tool) => guardHelperFiles(() => state.atWork ?? [])(guardFoundation(open, existing)(tool)),

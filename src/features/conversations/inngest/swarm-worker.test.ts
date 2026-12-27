@@ -37,7 +37,7 @@ import { selfCheckStep } from "../swarm-sandbox";
 import { TURN_HEARTBEAT_ID } from "../agent-steps";
 import { AI_NOT_CONFIGURED_MESSAGE, NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { MAX_ORIGINAL_PROMPT_CHARS, WORKER_MAX_STEPS, capOriginalPrompt } from "../swarm";
-import { SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE, WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
+import { FROM_ORCHESTRATOR_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE, WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
 import { buildProjectInstructionsSection, buildRepositoryInstructionsSection } from "@/features/projects/instructions";
 import { swarmWorker } from "./swarm-worker";
@@ -96,6 +96,41 @@ beforeEach(() => {
 });
 
 describe("swarmWorker", () => {
+  it("reads what the main agent writes before its next turn, and keeps it in its place", async () => {
+    MUTATIONS["helperMessages:readByHelper"] = ({ turn }) => turn === 1 ? ["Make it blue."] : [];
+    try {
+      const outcome = await run([{ data: toolCall("listFiles") }, { data: toolCall("listFiles") }, { data: text("Built the home page.") }]);
+      const contents = (outcome.inferenceBodies as { messages: { role: string; content: unknown }[] }[]).map(({ messages }) => messages.slice(2).map(({ role, content }) => role === "user" ? String(content) : role));
+      const note = `${FROM_ORCHESTRATOR_NOTE}\n\nMake it blue.`;
+      expect(contents).toEqual([[], ["assistant", "tool", note], ["assistant", "tool", note, "assistant", "tool"]]);
+    } finally {
+      delete MUTATIONS["helperMessages:readByHelper"];
+    }
+  });
+
+  it("asks the main agent without waiting, and without a key in the chat", async () => {
+    MUTATIONS["helperMessages:toMain"] = () => "sent";
+    const send = vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
+    const key = `sk-ant-api03-${"a".repeat(40)}`;
+    try {
+      const outcome = await run([{ data: toolCall("messageOrchestrator", { message: `Is ${key} the key?`, question: true }) }, { data: text("Built the home page.") }]);
+      expect(outcome.data).toMatchObject({ status: "done" });
+      const [sent] = mutationArgs("helperMessages:toMain");
+      expect(sent).toMatchObject({ agentTaskId: "t1", asks: true });
+      expect(sent.text).not.toContain(key);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: "swarm/news", data: { messageId: "m1" } }));
+    } finally {
+      delete MUTATIONS["helperMessages:toMain"];
+    }
+  });
+
+  it("offers a sub-orchestrator's worker no line to the main agent, which only its lead has", async () => {
+    const tools = async (depth?: number) => ((await run([{ data: text("Built it.") }], { ...(depth ? { depth } : {}) })).inferenceBodies[0] as { tools: { function: { name: string } }[] }).tools.map((tool) => tool.function.name);
+    expect(await tools()).toContain("messageOrchestrator");
+    expect(await tools(2)).not.toContain("messageOrchestrator");
+    expect(mutationArgs("helperMessages:readByHelper")).toHaveLength(1);
+  });
+
   it("stops after two replies in a row with nothing in them, and says so", async () => {
     const empty = { choices: [{ message: { role: "assistant", content: null }, finish_reason: "length" }] };
     const outcome = await run([{ data: toolCall("listFiles") }, { data: empty }]);
@@ -258,7 +293,7 @@ describe("swarmWorker", () => {
     }>;
     // Path-based tools only: no rename, move, id-based writes, build, env or MCP.
     expect(request.tools.map((tool) => tool.function.name).sort()).toEqual(
-      ["askUser", "deleteFiles", "editFile", "listFiles", "readFiles", "searchFiles", "writeFiles"],
+      ["askUser", "deleteFiles", "editFile", "listFiles", "messageOrchestrator", "readFiles", "searchFiles", "writeFiles"],
     );
     // The shared system block is cached; the task line follows it uncached.
     const [shared, taskLine, ...more] = request.messages[0].content as SystemBlock[];

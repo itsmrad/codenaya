@@ -59,6 +59,7 @@ import type * as fileUploads from "../fileUploads.js";
 import type * as files from "../files.js";
 import type * as folderRepo from "../folderRepo.js";
 import type * as githubSync from "../githubSync.js";
+import type * as helperMessages from "../helperMessages.js";
 import type * as helperReports from "../helperReports.js";
 import type * as hosting from "../hosting.js";
 import type * as http from "../http.js";
@@ -165,6 +166,7 @@ declare const fullApi: ApiFromModules<{
   files: typeof files;
   folderRepo: typeof folderRepo;
   githubSync: typeof githubSync;
+  helperMessages: typeof helperMessages;
   helperReports: typeof helperReports;
   hosting: typeof hosting;
   http: typeof http;

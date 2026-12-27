@@ -36,7 +36,7 @@ When the run is over, open a worker and choose **Repeat or correct**. Say what s
 
 ## What you can't do here
 
-You can't choose the workers or change a task while its worker is on it. Stop that worker, or tell the first agent in the chat: it makes the change when the worker is done.
+You can't choose the workers or change a task while its worker is on it. Stop that worker, or tell the first agent in the chat: it passes your wish on.
 
 There are at most {MAX_SWARM_TASKS} tasks. For a longer list, send several messages.
 
@@ -47,3 +47,7 @@ Under **Settings**, **Workspace**, set **Workspace mode** to **Agent board**. Pr
 ## When a worker asks you
 
 A worker that can read its task in two very different ways can ask you one question. Its line then says **Needs your answer**. The question shows above the message box and in the chat of every helper, with the name of the task and the answer the worker recommends. The other workers go on. You have up to five minutes: without an answer the worker goes on with its recommendation, and its report says what it assumed.
+
+## When workers and the first agent write to each other
+
+A worker can tell or ask the first agent something while it works, and the first agent can answer or correct it. Each message is one line in the chat, such as **Menu page asks: …** or **To Menu page: …**. Click the line to open that worker. Nobody waits for an answer, so the work goes on.

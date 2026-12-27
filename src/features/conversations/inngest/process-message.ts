@@ -174,6 +174,8 @@ import { splitSuggestions } from '../suggestions';
 import { createRunCap } from './lib/run-cap';
 import { createSupervision } from './lib/supervise';
 import type { SwarmHelpers } from './lib/swarm-helpers';
+import { type AddedTurnMessage, withAddedMessages } from './lib/added-messages';
+import { HELPER_TOOLS } from './tools/helper-messages';
 import { SWARM_DELEGATE_AGENT_NAME, swarmRequest, swarmRun } from './lib/swarm-run';
 
 interface MessageEvent {
@@ -1076,15 +1078,9 @@ export const processMessage = inngest.createFunction(
       }
     };
     /** What a swarm's helpers reported to this run (ADR 0027), kept apart: none of it is the user's word. */
-    const reports: { before: number; message: TextMessage }[] = [];
+    const reports: AddedTurnMessage[] = [];
     /** This run's turns with those messages in their places, the user's last. */
-    const withSteers = (history: HistoryMessage[]) => {
-      const added = [...reports, ...steers];
-      return added.length === 0 ? history : [
-        ...history.flatMap((message, index) => [...added.filter(({ before }) => before === index).map((steer) => steer.message), message]),
-        ...added.filter(({ before }) => before >= history.length).map((steer) => steer.message),
-      ];
-    };
+    const withSteers = (history: HistoryMessage[]) => withAddedMessages(history, [...reports, ...steers]);
 
     // Forced skills show in the run block as used, like a loadSkill call.
     if (forced.length > 0) {
@@ -1413,7 +1409,9 @@ export const processMessage = inngest.createFunction(
           // Told once that it is too early, it tried again: asking on would only cost.
           const insists = results.slice(-2).every(({ toolCalls }) => toolCalls.length > 0 && toolCalls.every(({ content }) => isTooEarly(content)));
           // A turn that only talked is over. One that said nothing gets one more try, as in any run.
-          if (!over && !insists && (hasToolCalls || !hasTextResponse)) return codingAgent;
+          // It told the user while it wrote to a helper: nothing is left to say.
+          const wroteToHelpers = hasTextResponse && lastResult!.toolCalls.every(({ tool, content }) => HELPER_TOOLS.has(tool.name) && !toolResultError(content));
+          if (!over && !insists && !wroteToHelpers && (hasToolCalls || !hasTextResponse)) return codingAgent;
           await restForHelpers(helpers, results, over);
           if (outOfCredits()) creditStopped = true;
           if (emptyReplies.gaveUp) return undefined;

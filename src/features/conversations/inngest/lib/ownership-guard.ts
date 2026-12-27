@@ -55,7 +55,7 @@ export const guardHelperFiles = (atWork: () => { title: string; ownedPaths: stri
     const owner = helpers.find(({ ownedPaths }) => !paths.length || paths.some((path) => typeof path !== "string" || touchesPaths(ownedPaths, path)));
     if (!owner) return tool.handler(input, opts);
     return `${HELPERS_AT_WORK_REFUSAL} "${owner.title}" still writes ${owner.ownedPaths.join(", ")}, so nothing was changed. ` +
-      "Make this change when it has reported; tell the user so if they asked for it.";
+      "If the user asked for this change, send it to that helper with messageHelper, or make it when it has reported.";
   },
 });
 

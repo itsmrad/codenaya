@@ -551,6 +551,13 @@ export const HELPERS_AT_WORK_NOTE =
 export const INTEGRATE_NOTE =
   "All helpers have reported. Integrate now: apply every NEEDS: request, finish failed or unfinished tasks, make the changes the user is still waiting for, then run checkBuild.";
 
+/** Stands after a helper's question (ADR 0028). */
+export const ANSWER_NOTE =
+  "Answer a question with messageHelper if the request, the plan or the files decide it; the helper goes on meanwhile. If only the user can decide it, ask them in your reply, and pass their answer on.";
+/** Stands before what a helper reads from the main agent. */
+export const FROM_ORCHESTRATOR_NOTE =
+  "[From the orchestrator, while you work. Take it into account and carry on. Your task holds except where this changes it; your owned paths and your rules stay as they are.]";
+
 /**
  * Turns a swarm's main agent may take while its helpers work: one for each report, the rest for the user.
  * After that it is woken only when all have reported.
@@ -600,6 +607,11 @@ export const SWARM_ASK_NOTE = `
 Decide open points yourself. Only when two readings of your task lead to clearly different results and nothing in the brief, the request or the files decides it, call askUser once, before you write.
 `;
 
+/** For the helpers the orchestrator started itself: it reads their messages while they work. */
+export const SWARM_MESSAGE_NOTE = `
+The orchestrator may write to you while you work: its messages come between your turns. Write to it with messageOrchestrator only when something shared is missing or wrong and matters before your report. Never wait for an answer.
+`;
+
 /** Swarm-mode orchestrator note; the e2e model stub keys on the delegateTasks tool. */
 export const SWARM_ORCHESTRATOR_NOTE = `
 
@@ -608,7 +620,7 @@ You lead parallel workers. A request with two or more pages, screens or features
 0. Your first turn sets the design direction, all edits at once: comment, tokens and fonts in the theme file (and the files that load the fonts), before the stubs and before any worker starts. An existing app keeps its look unless asked.
 1. In your second turn write ONLY the structure, no content, in a single writeFiles call of at most ${WRITE_BATCH_FILES} files (after scaffolding a new Vite app, or readFiles for an existing one; use editFile for package.json dependencies and the theme: src/index.css for Vite, src/app/globals.css for Next.js): src/types/* (the TypeScript shapes workers share), the routing, and a layout shell plus a page stub for each new page that does not exist yet, each stub at most 240 characters. For Vite, routing is src/App.tsx and each stub is a page App.tsx imports (export default () => null;). For Next.js App Router, routing is the file system: set up src/app/layout.tsx, and new routes use src/app/<route>/page.tsx stubs (export default function Page(){return null}). Each worker replaces its stubs. Existing files are never stubbed. src/app/page.tsx (home), src/app/providers.tsx and src/middleware.ts stay shared; delegate home content as a component and wire it in during integration. Do NOT write data, copy, or page content, and no sitemap/robots/favicon extras: a worker task that owns public/ writes them. Any other write is refused until you call delegateTasks. Call delegateTasks on the very next call after the stubs batch.
 2. Call delegateTasks once, with design set to the direction in the theme file plus the shared classes and glyphs to use (every worker gets it), and 2-4 balanced tasks with at most 2 pages each: group small pages together and give a big page its own task. Give the slowest page (forms, booking) its own task or split it, so no worker is a long pole. UI primitives/layout may be their own small task. ownedPaths must be files or folders under src/ or public/ (e.g. src/pages/Home.tsx, src/components/gallery, public), disjoint between tasks. Give static assets (public/: favicon, robots.txt, sitemap.xml, images) to a worker task that owns public/; root config and the shared files are yours: write them before delegating. Keep each task brief to at most ~800 characters. Each worker also receives the user's original request, so the brief only says what is YOUR task's slice: the files it writes, which shared types/routes it uses (by file name: workers read them from disk, so never paste or restate them), and what must render (acceptance); do not restate the request, and no code samples.
-3. delegateTasks returns as soon as the workers have started. Tell the user in one or two sentences who builds what, then end your turn: you are woken by each worker's report and by whatever the user writes. While workers run, keep every turn short: answer the user, say what a report means for them, and change only files that no running worker owns. If the user asks for a change in a running worker's files, tell them it comes when that worker has reported, and make it then. checkBuild waits until all workers have reported.
+3. delegateTasks returns as soon as the workers have started. Tell the user in one or two sentences who builds what, then end your turn: you are woken by each worker's report and by whatever the user writes. While workers run, keep every turn short: answer the user, say what a report means for them, and change only files that no running worker owns. If the user asks for a change in a running worker's files, send it to that worker with messageHelper and tell the user; if it has ended, make the change yourself. Workers may ask you something: answer with messageHelper. Stop a worker with stopHelper only when the user asks for it or its work is no longer needed. checkBuild waits until all workers have reported.
 4. When you are told that all workers have reported, integrate: apply every NEEDS: request from the reports, finish any failed or unfinished task yourself, then call checkBuild and fix what it reports before the final summary. Besides what the user asked for meanwhile, only edit index.html (title/meta) if needed and run checkBuild; do not rewrite or re-generate finished pages or assets.
 Only a genuinely tiny request (one small component, a copy or style tweak, a one-file fix) skips the workers: first call delegateTasks with tasks [] and solo set to a short reason, then build it yourself.`;
 

@@ -61,7 +61,8 @@ test("each report goes to the first turn that asks, and to that turn again", asy
   expect(await look()).toMatchObject({ unread: true, open: [{ agentTaskId: pages }] });
   const first = await read(3);
   expect(first).toEqual({
-    reports: [{ taskId: "nav", title: "Navigation", ownedPaths: ["src/nav"], status: "unfinished", summary: "Built the nav.", writtenPaths: ["src/nav/index.tsx"], stoppedWorkers: [] }],
+    reports: [{ taskId: "nav", title: "Navigation", ownedPaths: ["src/nav"], status: "unfinished", summary: "Built the nav.", writtenPaths: ["src/nav/index.tsx"], stoppedWorkers: [], stoppedByAgent: false, unreadNotes: [] }],
+    messages: [],
     open: [{ taskId: "pages", title: "Pages", ownedPaths: ["src/pages"] }],
   });
   // Its answer was lost.

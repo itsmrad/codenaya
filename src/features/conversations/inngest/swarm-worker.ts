@@ -21,13 +21,14 @@ import {
   SUBORCH_MAX_STEPS, SUBORCH_TIMEOUT_MS, WORKER_MAX_STEPS, WORKER_TIMEOUT_MS,
 } from "../swarm";
 import { selfCheckStep, selfCheckWorker } from "../swarm-sandbox";
-import { CODING_AGENT_PROMPT_NO_SCAFFOLD, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_ASK_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
+import { CODING_AGENT_PROMPT_NO_SCAFFOLD, FROM_ORCHESTRATOR_NOTE, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_ASK_NOTE, SWARM_MESSAGE_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
 import { directionSection } from "../design-style";
 import { wakeSwarm } from "../server/swarm-news";
 import { NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { splitSuggestions } from "../suggestions";
 import { createRunCap } from "./lib/run-cap";
 import { runCreditLimit as readCreditLimit } from "./lib/run-credit-limit";
+import { type AddedTurnMessage, withAddedMessages } from "./lib/added-messages";
 import { createEmptyReplies } from "./lib/empty-reply";
 import { decodeJsonArgs, decodeToolCalls } from "./lib/json-args";
 import { guardOwnedPaths } from "./lib/ownership-guard";
@@ -39,6 +40,7 @@ import { createAskUserTool, WORK_AFTER_ANSWER_MS } from "./tools/ask-user-helper
 import { createDelegateTasksTool } from "./tools/delegate-tasks";
 import { createDeleteFilesTool } from "./tools/delete-files";
 import { createEditFileTool } from "./tools/edit-file";
+import { createMessageOrchestratorTool } from "./tools/helper-messages";
 import { createListFilesTool } from "./tools/list-files";
 import { buildProjectTreePromptSection, getProjectFiles } from "./tools/paths";
 import { createRegistryCheck } from "./tools/post-write-checks";
@@ -204,19 +206,24 @@ export const swarmWorker = inngest.createFunction(
       buildProjectTreePromptSection(await getProjectFiles(internalKey, projectId)));
 
     const recorded = new Map<string, AgentStep>();
-    // Also beats the parent's heartbeat (throttled), so the stalled-run reaper sees the orchestrator alive.
+    /** Beats the parent's heartbeat (throttled), so the stalled-run reaper sees the orchestrator alive. */
+    const beat = async () => {
+      const now = Date.now();
+      if (now - (lastHeartbeat.get(agentTaskId) ?? 0) < WORKER_HEARTBEAT_MS) return;
+      lastHeartbeat.set(agentTaskId, now);
+      await convex.mutation(api.system.upsertMessageSteps, {
+        internalKey, messageId: parentMessageId, steps: [turnHeartbeat(now)],
+      });
+    };
     const recordSteps = async (id: string, steps: AgentStep[]) => {
       for (const row of steps) recorded.set(row.id, { ...recorded.get(row.id), ...row });
       await step.run(id, async () => {
         if (steps.length) await convex.mutation(api.agentTasks.upsertTaskSteps, { internalKey, agentTaskId, steps });
-        const now = Date.now();
-        if (now - (lastHeartbeat.get(agentTaskId) ?? 0) < WORKER_HEARTBEAT_MS) return;
-        lastHeartbeat.set(agentTaskId, now);
-        await convex.mutation(api.system.upsertMessageSteps, {
-          internalKey, messageId: parentMessageId, steps: [turnHeartbeat(now)],
-        });
+        await beat();
       });
     };
+    /** What the main agent wrote to this helper, in the places where its turns read it (ADR 0028). */
+    const notes: AddedTurnMessage[] = [];
 
     // Running totals, rebuilt on replay, as in processMessage (ADR 0011).
     const usage: Required<Omit<TokenUsage, "fullPriceCacheTokens">> & TokenUsage & { costUsd: number } =
@@ -231,7 +238,7 @@ export const swarmWorker = inngest.createFunction(
     const options = { internalKey, projectId, messageId: parentMessageId, registry: createRegistryCheck() };
     const subOrchestrator = task.role === "sub-orchestrator" && depth < MAX_SWARM_DEPTH;
     // Shared by every worker of the run, so they share its cache; the task line goes after it.
-    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + SWARM_ASK_NOTE + (supervised ? SUPERVISED_WORKER_NOTE : "") + projectGuidance, tree, planOverview, directionSection(design),
+    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + SWARM_ASK_NOTE + (depth === 1 ? SWARM_MESSAGE_NOTE : "") + (supervised ? SUPERVISED_WORKER_NOTE : "") + projectGuidance, tree, planOverview, directionSection(design),
       ...(originalPrompt ? [`## The user's original request (context, build only your task)\n${originalPrompt}`] : []), ""].join("\n\n");
     const uncachedModel = runModel.coding(0.3);
     const cachedModel = withPromptCache(uncachedModel, sharedSystem);
@@ -293,14 +300,25 @@ export const swarmWorker = inngest.createFunction(
           parent: { taskId: task.taskId, agentTaskId, ownedPaths: task.ownedPaths, depth }, writtenPaths: childWrites, runCap,
         })] : []),
         askUser.tool,
+        ...(depth === 1 ? [createMessageOrchestratorTool({ internalKey, messageId: parentMessageId, agentTaskId })] : []),
       ].map(refuseCutOffCalls).map(decodeJsonArgs),
       lifecycle: {
         onStart: async ({ agent, prompt, history }) => {
-          await recordSteps("worker-turn-start", []);
+          // A summary can't act on a message: it stays unread, and the main agent is told so.
+          const reads = depth === 1 && agent.name !== SUMMARY_AGENT_NAME;
+          const read = await step.run("worker-turn-start", async () => {
+            await beat();
+            return reads ? await convex.mutation(api.helperMessages.readByHelper, { internalKey, agentTaskId, turn }) : [];
+          });
+          const turns = history ?? [];
+          // Null in a turn that began before there were any.
+          for (const text of read ?? []) {
+            notes.push({ before: turns.length, message: { type: "text", role: "user", content: `${FROM_ORCHESTRATOR_NOTE}\n\n${text}` } });
+          }
           const note = agent.name === SUMMARY_AGENT_NAME ? [{ type: "text" as const, role: "user" as const, content: creditStopped ? (capReached() ? runCap.texts.note : OUT_OF_CREDITS_NOTE) : STEP_BUDGET_NOTE }] : [];
           const fix = staticFixNote ? [{ type: "text" as const, role: "user" as const, content: staticFixNote }] : [];
           staticFixNote = "";
-          return { prompt, history: [...trimFileHistory(history ?? []), ...note, ...fix], stop: false };
+          return { prompt, history: [...trimFileHistory(withAddedMessages(turns, notes)), ...note, ...fix], stop: false };
         },
         onResponse: async ({ agent, result }) => {
           renameInvalidCalls(result.output, agent.tools.keys());
