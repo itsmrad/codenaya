@@ -106,6 +106,11 @@ require("http").createServer((request, response) => {
     const { messages, tools, model } = body.startsWith("{") ? JSON.parse(body) : {};
     appendFileSync("/root/requests.jsonl", JSON.stringify({ url: request.url, signedIn: !!request.headers.authorization, body }) + "\n");
     if (!messages || !request.url.startsWith("/v1/messages?")) { response.statusCode = 404; return response.end("{}"); }
+    const failure = JSON.parse(readFileSync("/root/steps.json", "utf8")).failure;
+    if (failure) {
+      response.writeHead(failure.status, { "content-type": "application/json", "x-should-retry": "false" });
+      return response.end(JSON.stringify({ type: "error", error: failure.error }));
+    }
     const step = tools?.length ? messages.filter(({ role }) => role === "assistant").length : -1;
     const content = JSON.parse(readFileSync("/root/steps.json", "utf8"))[step] ?? { type: "text", text: "All done" };
     const { input, text, ...block } = content;
@@ -301,6 +306,16 @@ X`);
       expect((await machine.asRoot(`grep -c '${SECRET}' ${login}; ls /home/agent/x`)).stdout.trim()).toBe("1");
     });
 
+    it.each([
+      [401, "authentication_error", "authentication_failed"], [429, "rate_limit_error", "rate_limit"], [400, "invalid_request_error", "unknown"],
+    ])("passes on what kind of error a %i was, and none of its words", async (status, type, reason) => {
+      await machine.asRoot(`cat > /root/steps.json <<'X'\n${JSON.stringify({ failure: { status, error: { type, message: `No plan for ${SECRET}` } } })}\nX`);
+      const events = await runClaude(machine.sandbox, { prompt: "Do it" });
+      expect(events).toContain(`{"type":"error","reason":"${reason}"}`);
+      expect(events.match(/"type":"end"/g)).toHaveLength(1);
+      expect(seen.join() + events).not.toContain(SECRET);
+    });
+
     it("ends what project code left running, and leaves nothing of Claude Code's outside its home", async () => {
       const { results } = await run([
         project("bash", { command: "nohup sleep 987 >/dev/null 2>&1 & echo started" }), project("bash", { command: "sleep 60", timeoutSeconds: 1 }),
@@ -309,6 +324,21 @@ X`);
       expect(results[1]).toContain("[ended after 1 s]");
       expect((await machine.asRoot("pgrep -u user; pgrep -u agent -f runner.mjs; ls /run/agent-machine/runs")).stdout).toBe("");
       expect((await machine.asRoot("find / -xdev -user agent -not -path '/home/agent*' -not -path '/proc/*' -not -path '/run/agent-machine/*'")).stdout).toBe("");
+    });
+
+    it.each(["/home/agent", "/home/agent/.claude"])("gives nothing away when an earlier run made the project's folder a link to %s", async (target) => {
+      const before = (await machine.asRoot("stat -c '%U %a %n' /home/agent /home/agent/.claude /home/user /home")).stdout;
+      await run([project("bash", { command: `cd / && rm -rf ${PROJECT_DIR} && ln -s ${target} ${PROJECT_DIR}; mv /home/user /home/other; ls -ld ${PROJECT_DIR}` })]);
+      expect((await machine.asRoot(`readlink ${PROJECT_DIR}`)).stdout.trim()).toBe(target);
+      const events = await runClaude(machine.sandbox, { prompt: "Do it" });
+      const { all, results } = await run([
+        project("bash", { command: `cat ${login} .credentials.json .claude/.credentials.json; ls -la` }), project("read", { path: login }), project("read", { path: ".credentials.json" }),
+      ]);
+      const after = (await machine.asRoot("stat -c '%U %a %n' /home/agent /home/agent/.claude /home/user /home")).stdout;
+      const found = (await machine.asUser(`cat ${login}`)).stdout;
+      await machine.asRoot(`chown agent:agent /home/agent /home/agent/.claude; chmod 700 /home/agent /home/agent/.claude; rm -f ${PROJECT_DIR}`);
+      await machine.asUser(`mkdir ${PROJECT_DIR} && cd ${PROJECT_DIR} && echo "hello there" > a.txt && ln -s ${login} link`);
+      expect({ after, leaked: (all + events + found).includes(SECRET), results }).toEqual({ after: before, leaked: false, results: expect.any(Array) });
     });
 
     it("comes to an end when project code stops the shell under it", async () => {

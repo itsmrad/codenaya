@@ -159,6 +159,11 @@ or a link in the project, could lead one of them there. Three programs joined by
   so it checks none itself. Project code is the same user and could answer for it, so the runner takes an answer only as
   text for the model, of limited length.
 - `run.sh` starts both as root, passes the prompt in a file that `user` can't read, and at the end kills all that `user` still runs.
+  Root itself does nothing in a folder that `user` or `agent` can write to: a link left there by an earlier run would lead it
+  elsewhere. Each user makes and enters its own folder, after root has changed to that user.
+
+None of the three listens on a port. What the runner passes on is Claude's text, its tool calls, and for an error only the SDK's
+fixed word for it (`rate_limit`, `authentication_failed`), because the text of an error can name the account.
 
 Claude Code also reads things without a tool. With the first protection off, the planted login did go to the model, and with hooks on, a
 planted one ran. The connectors could not be tried without a real account:
@@ -197,7 +202,8 @@ Installs and previews also stay in the preview's sandbox, in all parts. What par
 **Part 1 (this PR).** The switch, the machine, the recipe, the terminal, sign-out, delete, the state and a
 settings section.
 
-**Part 2: chat runs.** Proposed as four PRs.
+**Part 2: chat runs.** Four PRs. Before a chat may use the runner, a run with a real sign-in has to show that the
+connectors of the user's Claude account stay out.
 
 1. *Runner and isolation* (built, nothing calls it yet). See "A run" above.
 2. *Events and files.* The machine sends events to a Convex HTTP action with a token for one run, which can write only that
@@ -243,6 +249,6 @@ acceptance of the Commercial Terms.
 
 Checked on real E2B sandboxes on 2026-12-27: the setup and the check of `envd` pass on E2B's own image, a browser reaches
 the terminal through E2B's proxy, a file where the sign-in would be survives a pause, and a paused machine isn't woken by a
-request. E2B's docs say that only running sandboxes are billed and paused ones are kept until they are deleted. Still
+request. The runner passes the same attempts there, with a planted login and the stand-in for the API. E2B's docs say that only running sandboxes are billed and paused ones are kept until they are deleted. Still
 open: a real sign-in, whether a run then really leaves the account's connectors out (Claude Code doesn't look for them when it
 talks to a stand-in for the API), and what the account's own usage page shows for a paused machine.

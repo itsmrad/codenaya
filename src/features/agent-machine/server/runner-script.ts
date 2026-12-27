@@ -24,22 +24,22 @@ export const RUN_SCRIPT = String.raw`#!/bin/bash
 set -euo pipefail
 input=$1
 trap 'rm -f "$input"; pkill -KILL -u user || true' EXIT
-install -d -o user -g user ${PROJECT_DIR}
-install -d -o agent -g agent -m 700 /home/agent/work
 path=/usr/local/bin:/usr/bin:/bin
+as="--clear-groups --no-new-privs env -i LANG=C.UTF-8 PATH=$path"
+cd /
 
+# Root does nothing in either user's folders: a link that project code left there would lead it elsewhere.
+# So each makes and enters its own, as itself.
 coproc TOOLS {
-  cd ${PROJECT_DIR}
-  exec setpriv --reuid user --regid user --clear-groups --no-new-privs \
-    env -i HOME=/home/user LANG=C.UTF-8 PATH=$path node ${MACHINE_DIR}/recipe/tools.mjs 2>/dev/null
+  exec setpriv --reuid user --regid user $as HOME=/home/user \
+    bash -c 'mkdir -p ${PROJECT_DIR} && cd ${PROJECT_DIR} && exec node ${MACHINE_DIR}/recipe/tools.mjs' 2>/dev/null
 }
 # Opened again, because bash closes a coprocess's own ends in every program it starts.
 exec 3<"/dev/fd/${"$"}{TOOLS[0]}" 4>"/dev/fd/${"$"}{TOOLS[1]}"
 
 # Not in the project: Claude Code itself reads files of the folder it is started in.
-cd /home/agent/work
-setpriv --reuid agent --regid agent --clear-groups --no-new-privs \
-  env -i HOME=/home/agent TMPDIR=/home/agent/tmp LANG=C.UTF-8 PATH=$path node ${MACHINE_DIR}/recipe/runner.mjs <"$input"
+setpriv --reuid agent --regid agent $as HOME=/home/agent TMPDIR=/home/agent/tmp \
+  bash -c 'umask 077 && mkdir -p ~/work ~/tmp && cd ~/work && exec node ${MACHINE_DIR}/recipe/runner.mjs' <"$input"
 `;
 
 export const RUNNER_SCRIPT = String.raw`
@@ -109,6 +109,7 @@ const tools = [
   }, ask("edit")),
 ];
 
+let hasEnded = false;
 try {
   const run = query({
     prompt: input.prompt,
@@ -141,17 +142,23 @@ try {
     },
   });
   for await (const message of run) {
-    if (message.type === "assistant") {
+    if (message.type === "assistant" && message.error) {
+      // One of the SDK's fixed words, like "rate_limit". The text beside it can name the account.
+      emit({ type: "error", reason: message.error });
+    } else if (message.type === "assistant") {
       for (const block of message.message.content) {
         if (block.type === "text") emit({ type: "text", text: block.text });
         if (block.type === "tool_use") emit({ type: "tool", name: block.name.replace("mcp__project__", ""), input: block.input });
       }
     }
-    if (message.type === "result") emit({ type: "end", reason: message.subtype, isError: message.is_error, sessionId: message.session_id });
+    if (message.type === "result") {
+      hasEnded = true;
+      emit({ type: "end", reason: message.subtype, isError: message.is_error, sessionId: message.session_id });
+    }
   }
 } catch {
-  // Not its message: Claude Code's errors can name the account.
-  emit({ type: "end", reason: "failed", isError: true });
+  // After a result with an error query() throws too. Not its message, for the same reason as above.
+  if (!hasEnded) emit({ type: "end", reason: "failed", isError: true });
 }
 process.exit(0);
 `;
