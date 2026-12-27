@@ -13,3 +13,13 @@ test("a ChatGPT sign-in's answer goes from 127.0.0.1 to localhost once", async (
   const second = await request.get(first.headers().location, { maxRedirects: 0 });
   expect(await second.text()).toContain("Your session expired");
 });
+
+// A forwarder may reach the server over 127.0.0.1 while the browser is on localhost.
+test("a ChatGPT sign-in on localhost isn't redirected when it comes in over 127.0.0.1", async ({ request, baseURL }) => {
+  const url = new URL(PATH, baseURL);
+  const { host } = url;
+  url.hostname = "127.0.0.1";
+  const response = await request.get(url.href, { headers: { host }, maxRedirects: 0 });
+  expect(response.headers().location).toBeUndefined();
+  expect(await response.text()).toContain("Your session expired");
+});
