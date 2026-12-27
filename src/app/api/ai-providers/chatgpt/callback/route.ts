@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 
+import { ownCallbackUrl } from "@/features/ai-providers/chatgpt-plan";
 import { CHATGPT_PROVIDER } from "@/features/ai-providers/registry";
 import { CHATGPT_OFF_MESSAGE, sealTokens } from "@/features/ai-providers/server/chatgpt/access";
 import { chatGptConfig } from "@/features/ai-providers/server/chatgpt/config";
@@ -20,6 +21,10 @@ import { api } from "../../../../../../convex/_generated/api";
 const fail = (message: string) => resultPage("error", message);
 
 export async function GET(request: Request) {
+  // First: `proxy.ts` ran no Clerk for this one, so `auth()` would throw.
+  const ownCallback = ownCallbackUrl(request);
+  if (ownCallback) return Response.redirect(ownCallback, 307);
+
   const { userId } = await auth();
   if (!userId) return fail("Your session expired. Sign in and try connecting again.");
 

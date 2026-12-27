@@ -14,7 +14,7 @@ export default defineConfig({
   ...base,
   globalSetup: undefined,
   testMatch: [
-    "auth-routes", "branding", "console-clean", "docs-help", "footer-legal", "landing", "landing-prompt",
+    "auth-routes", "branding", "chatgpt-callback", "console-clean", "docs-help", "footer-legal", "landing", "landing-prompt",
     "marketing-navbar", "not-found", "pricing", "text-contrast",
   ].map((name) => `${name}.spec.ts`),
   // Left out by name, not skipped: the check in CI refuses a skipped test.
@@ -37,6 +37,6 @@ export default defineConfig({
     url: `${baseURL}/logo.svg`,
     timeout: 60_000,
     // Clerk's proxy wants a key to say "signed out". This one opens nothing.
-    env: { CLERK_SECRET_KEY: "placeholder" },
+    env: { CLERK_SECRET_KEY: "placeholder", NEXT_PUBLIC_APP_URL: baseURL },
   },
 });

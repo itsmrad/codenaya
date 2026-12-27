@@ -80,7 +80,7 @@ export function chatGptConfig(): ChatGptConfig | null {
     };
   }
   if (process.env.VERCEL || !isLoopback(site)) return null;
-  // OpenAI takes 127.0.0.1 here and not localhost; `proxy.ts` brings the browser back to the site's own host.
+  // OpenAI takes 127.0.0.1 here and not localhost; the callback route brings the browser back to the site's own host.
   return {
     ...shared, mode: "local", hostId: hostId(internalKey),
     redirectUri: `http://127.0.0.1:${site.port || "80"}${CHATGPT_CALLBACK_PATH}`,
