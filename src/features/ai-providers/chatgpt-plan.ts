@@ -11,9 +11,8 @@ export const CHATGPT_CALLBACK_PATH = "/api/ai-providers/chatgpt/callback";
  * server OpenAI only answers to 127.0.0.1, where someone using the app on localhost isn't signed
  * in. Only ever the configured localhost, so the answer stays on this computer.
  */
-export function ownCallbackUrl({ nextUrl: { pathname, search }, headers }: {
-  nextUrl: { pathname: string; search: string }; headers: Headers;
-}): string | null {
+export function ownCallbackUrl({ url, headers }: Request): string | null {
+  const { pathname, search } = new URL(url);
   if (pathname !== CHATGPT_CALLBACK_PATH || !headers.get("host")?.startsWith("127.0.0.1")) return null;
   const site = new URL(appUrl);
   return site.hostname === "localhost" ? `${site.origin}${pathname}${search}` : null;

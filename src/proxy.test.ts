@@ -50,14 +50,16 @@ describe("the answer to a ChatGPT sign-in on a local server", () => {
   const visit = (url: string) => proxy(new NextRequest(url, { headers: { host: new URL(url).host } }), {} as never);
   const path = "/api/ai-providers/chatgpt/callback?code=a%2Bb&state=s";
 
-  it("goes from 127.0.0.1, where OpenAI sends it, to the localhost the user is signed in on", async () => {
+  // Next.js turns a proxy's redirect to its own address into a path, which leads back to 127.0.0.1.
+  it("is left to its route on 127.0.0.1, without Clerk and without a redirect of the proxy", async () => {
     clerk.mockClear();
     const response = await visit(`http://127.0.0.1:3000${path}`);
-    expect(response?.headers.get("location")).toBe(`http://localhost:3000${path}`);
+    expect(response?.headers.get("x-middleware-next")).toBe("1");
+    expect(response?.headers.get("location")).toBeNull();
     expect(clerk).not.toHaveBeenCalled();
   });
 
-  it("is the only thing that moves", async () => {
+  it("is the only thing that goes past Clerk", async () => {
     for (const url of [`http://localhost:3000${path}`, "http://127.0.0.1:3000/settings", `https://codenaya.example${path}`]) {
       clerk.mockClear();
       await visit(url);

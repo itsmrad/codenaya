@@ -30,6 +30,13 @@ from an API key in three ways:
 - **Sign-in** uses PKCE, a nonce and a one-time `oauthFlowStates` row that belongs to
   the Codenaya user. The ID token is checked with `jose` against OpenAI's keys:
   signature, issuer, audience, expiry, nonce. Reconnecting takes the same account only.
+- **The way back on a local server.** OpenAI answers to `127.0.0.1`, but the user is
+  signed in on `localhost`. The callback route sends the browser there before it asks Clerk
+  who it is. `proxy.ts` can't do it: Next.js shortens a proxy's redirect to its own address
+  to a path, and the browser goes round in circles. So the server has to answer on
+  `127.0.0.1` too. Plain `npm run dev` does; `next dev -H localhost` may listen on `::1` only,
+  and then OpenAI's answer reaches nothing. On another port than 3000,
+  `NEXT_PUBLIC_APP_URL` names it.
 - **Refresh** happens under a lease on the row (`server/chatgpt/access.ts`). The run
   that doesn't get it waits and reads the row again. Only OpenAI's own word that the
   session is over marks the row invalid; a failed request never does.
