@@ -23,6 +23,7 @@ import {
 import { selfCheckStep, selfCheckWorker } from "../swarm-sandbox";
 import { CODING_AGENT_PROMPT_NO_SCAFFOLD, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_ASK_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
 import { directionSection } from "../design-style";
+import { wakeSwarm } from "../server/swarm-news";
 import { NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { splitSuggestions } from "../suggestions";
 import { createRunCap } from "./lib/run-cap";
@@ -86,9 +87,12 @@ export const WORKER_HEARTBEAT_MS = 20_000;
 // ponytail: a cold instance beats once more; the write is idempotent.
 const lastHeartbeat = new Map<string, number>();
 
+/** Inside the step that ends a task, so its report is stored before the main agent is told (ADR 0027). A sub-orchestrator awaits its workers. */
+const tellMainAgent = ({ depth = 1, parentMessageId }: SwarmWorkerEvent) => depth === 1 ? wakeSwarm(parentMessageId) : undefined;
+
 /**
- * One swarm task on its own model and step budget, invoked by the orchestrator
- * with `step.invoke`. Writes only the task's owned paths and runs no build:
+ * One swarm task on its own model and step budget, started by the orchestrator
+ * with an event, or by a sub-orchestrator with `step.invoke`. Writes only the task's owned paths and runs no build:
  * the orchestrator integrates and checks the whole tree afterwards.
  */
 export const swarmWorker = inngest.createFunction(
@@ -101,7 +105,7 @@ export const swarmWorker = inngest.createFunction(
     concurrency: [{ key: "event.data.ownerId", limit: Math.min(2 * MAX_SWARM_AGENTS, INNGEST_PLAN_CONCURRENCY_LIMIT) }],
     // `event` is this run's trigger, `async` the cancel event. A cancel skips
     // onFailure; the board shows the task cancelled from its parent message.
-    // `agent-task/cancel`: the orchestrator stops a worker whose step.invoke timed out.
+    // `agent-task/cancel`: the orchestrator stops a worker that ran out of time.
     cancelOn: [
       { event: "message/cancel", if: "event.data.parentMessageId == async.data.messageId" },
       // One entry per event: the task itself, or a depth-2 child of that sub-orchestrator.
@@ -112,12 +116,15 @@ export const swarmWorker = inngest.createFunction(
     ],
     triggers: [{ event: "agent-task/run" }],
     onFailure: async ({ event, step }) => {
-      const { agentTaskId } = event.data.event.data as SwarmWorkerEvent;
+      const task = event.data.event.data as SwarmWorkerEvent;
       const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
       if (!internalKey) return;
-      await step.run("fail-worker", () => convex.mutation(api.agentTasks.finishTask, {
-        internalKey, agentTaskId, status: "error", error: "The worker could not finish this task.",
-      }));
+      await step.run("fail-worker", async () => {
+        await convex.mutation(api.agentTasks.finishTask, {
+          internalKey, agentTaskId: task.agentTaskId, status: "error", error: "The worker could not finish this task.",
+        });
+        await tellMainAgent(task);
+      });
     },
   },
   async ({ event, step, runId, attempt }): Promise<SwarmWorkerResult> => {
@@ -153,6 +160,11 @@ export const swarmWorker = inngest.createFunction(
         summary, writtenPaths: [...new Set([...runWrittenPaths(steps), ...repairedPaths])], ...(selfCheck ? { selfCheck } : {}) };
     }
     if ((admission && !admission.allowed) || (!admission && (task.status === "done" || task.status === "error"))) {
+      // Stopped before it began: it holds no files.
+      await step.run("confirm-stop", async () => {
+        await convex.mutation(api.agentTasks.confirmStop, { internalKey, agentTaskId });
+        await tellMainAgent(event.data as SwarmWorkerEvent);
+      });
       return { status: "error", summary: "The swarm or task has ended.", writtenPaths: [] };
     }
     // Model closures can hold decrypted BYOK keys: resolve in the body, never in a step.
@@ -174,7 +186,10 @@ export const swarmWorker = inngest.createFunction(
     if (runCap.limit) runCap.note(await step.run("read-run-credits", runCap.read));
     if (runCap.reached()) {
       const summary = `Unfinished: ${runCap.texts.reply}`;
-      await step.run("finish-worker", () => convex.mutation(api.agentTasks.finishTask, { internalKey, agentTaskId, status: "done", summary }));
+      await step.run("finish-worker", async () => {
+        await convex.mutation(api.agentTasks.finishTask, { internalKey, agentTaskId, status: "done", summary, writtenPaths: [], unfinished: true });
+        await tellMainAgent(event.data as SwarmWorkerEvent);
+      });
       return { status: "unfinished", summary, writtenPaths: [] };
     }
     const capReached = () => runCap.reached(creditsForCost(usage.costUsd));
@@ -257,7 +272,7 @@ export const swarmWorker = inngest.createFunction(
     };
     // Rebuilt on replay with the memoized invoke results, like `recorded`.
     const childWrites: string[] = [];
-    // step.invoke's timeout runs from this event; read only inside a memoized step.
+    // The task's timeout runs from this event; read only inside a memoized step.
     const invokedAt = event.ts ?? Date.now();
     const timeoutMs = depth >= MAX_SWARM_DEPTH ? CHILD_WORKER_TIMEOUT_MS : subOrchestrator ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS;
     const askUser = createAskUserTool({
@@ -430,10 +445,13 @@ export const swarmWorker = inngest.createFunction(
     // Stored as done: what it wrote is real; the orchestrator reads the prefix.
     const summary = refused ? `Unfinished: ${refused}` : noAnswer ? `Unfinished: ${reply}` : creditStopped ? `${capReached() ? runCap.texts.reply : OUT_OF_CREDITS_REPLY}\n\n${reply}` : unfinished ? `Unfinished (step or cost cap): ${reply}` : reply;
     lastHeartbeat.delete(agentTaskId);
-    await step.run("finish-worker", () => convex.mutation(api.agentTasks.finishTask, {
-      internalKey, agentTaskId, status: "done", summary, selfCheck: check?.selfCheck,
-    }));
     const writtenPaths = [...new Set([...childWrites, ...runWrittenPaths([...recorded.values()]), ...(check?.filesChanged ?? [])])];
+    await step.run("finish-worker", async () => {
+      await convex.mutation(api.agentTasks.finishTask, {
+        internalKey, agentTaskId, status: "done", summary, selfCheck: check?.selfCheck, writtenPaths, ...(unfinished ? { unfinished } : {}),
+      });
+      await tellMainAgent(event.data as SwarmWorkerEvent);
+    });
     return {
       status: unfinished ? "unfinished" : "done", summary, writtenPaths, ...(check ? { selfCheck: check.selfCheck } : {}),
     };

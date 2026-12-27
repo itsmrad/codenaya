@@ -20,8 +20,9 @@ import { redactSecrets } from "@/features/integrations/server/mcp/redact";
 import { createDelegateTasksTool } from "../tools/delegate-tasks";
 import { getProjectFiles, indexProjectFiles, normalizePath } from "../tools/paths";
 import { UNFINISHED_REPLY } from "./conversation-history";
-import { FOUNDATION_REFUSAL, guardFoundation } from "./ownership-guard";
+import { FOUNDATION_REFUSAL, guardFoundation, guardHelperFiles } from "./ownership-guard";
 import type { RunCap } from "./run-cap";
+import { type SwarmHelpers, type SwarmState, createSwarmHelpers } from "./swarm-helpers";
 import { AdmittedMcpUnavailableError } from "./unknown-tools";
 
 /** The orchestrator's forced turn: the same agent with tool_choice set to delegateTasks. */
@@ -50,7 +51,9 @@ export const swarmRequest = (earlierTurns: readonly TextMessage[], request: stri
 export interface SwarmRun {
   tools: Tool.Any[];
   promptNote: string;
-  /** Wraps every orchestrator tool: before delegation, writes stay in the foundation. */
+  /** The helpers it started and doesn't wait for; undefined in a run without any. */
+  helpers?: SwarmHelpers;
+  /** Wraps every orchestrator tool: before delegation, writes stay in the foundation; then off its helpers' files. */
   guard: (tool: Tool.Any) => Tool.Any;
   /** Whether the router's next call must be the forced delegateTasks turn. */
   forceDelegation: (results: AgentResult[], callCount: number) => boolean;
@@ -116,7 +119,8 @@ export const swarmRun = async ({ mode, request, projectGuidance, supervised, run
   };
 
   // Rebuilt on every replay: tool handlers and the router re-run in order.
-  const state = { delegated: false, workersWrote: false };
+  const state: SwarmState = { delegated: false };
+  const helpers = createSwarmHelpers({ internalKey, messageId, state, runCap, step });
   let fellBack = false;
   const open = () => !split.delegate || state.delegated || fellBack;
   return {
@@ -136,9 +140,12 @@ export const swarmRun = async ({ mode, request, projectGuidance, supervised, run
       ...(split.delegate ? { soloRefusal: split.reason } : {}),
     })],
     promptNote: SWARM_ORCHESTRATOR_NOTE + (maxDepth >= MAX_SWARM_DEPTH ? SWARM_SUBORCH_OPTION_NOTE : ""),
-    guard: guardFoundation(open, existing),
+    helpers,
+    guard: (tool) => guardHelperFiles(() => state.atWork ?? [])(guardFoundation(open, existing)(tool)),
     // Only a split run delegates early; a late, voluntary delegation must keep turns to integrate.
-    maxSteps: () => split.delegate && !fellBack && state.workersWrote ? MAX_SWARM_ORCHESTRATOR_STEPS : MAX_AGENT_STEPS,
+    // What it said while they worked is no work of its own.
+    maxSteps: () => split.delegate && !fellBack && state.workersWrote
+      ? Math.min(MAX_SWARM_ORCHESTRATOR_STEPS + helpers.talkTurns(), MAX_AGENT_STEPS) : MAX_AGENT_STEPS,
     catchDelegation: (agent) => {
       const run = agent.run.bind(agent);
       agent.run = async (...args) => {

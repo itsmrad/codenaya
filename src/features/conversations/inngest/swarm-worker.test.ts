@@ -952,6 +952,8 @@ it("cannot reconstruct an old done task from a fresh start in a second execution
       expect(args.legacyStarted).toBe(false);
       return { allowed: false, continuation: false };
     }
+    // Only for a task that the user stopped.
+    if (getFunctionName(ref) === "agentTasks:confirmStop") return null;
     throw new Error("Unexpected terminal task write");
   });
   const outcome = await run([]);

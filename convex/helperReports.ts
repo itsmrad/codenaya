@@ -64,8 +64,10 @@ export const read = mutation({
   returns: v.object({
     reports: v.array(v.object({
       taskId: v.string(), title: v.string(), ownedPaths: v.array(v.string()),
-      status: v.union(v.literal("done"), v.literal("unfinished"), v.literal("error")),
+      status: v.union(v.literal("done"), v.literal("unfinished"), v.literal("error"), v.literal("stopped")),
       summary: v.string(), writtenPaths: v.array(v.string()), selfCheck: v.optional(v.string()),
+      /** Titles of its own workers that the user stopped. */
+      stoppedWorkers: v.array(v.string()),
     })),
     open: v.array(v.object({ taskId: v.string(), title: v.string(), ownedPaths: v.array(v.string()) })),
   }),
@@ -76,16 +78,20 @@ export const read = mutation({
     for (const task of news) {
       if (task.readInTurn === undefined) await ctx.db.patch("agentTasks", task._id, { readInTurn: turn });
     }
-    return {
-      reports: news.map((task) => ({
+    const report = (task: Doc<"agentTasks">) => {
+      const workers = all.filter(({ parentTaskId }) => parentTaskId === task.taskId);
+      return {
         taskId: task.taskId, title: task.title, ownedPaths: task.ownedPaths,
-        status: task.status === "error" ? "error" as const : task.unfinished ? "unfinished" as const : "done" as const,
+        status: task.stoppedByUser ? "stopped" as const : task.status === "error" ? "error" as const : task.unfinished ? "unfinished" as const : "done" as const,
         summary: task.summary ?? task.error ?? "",
         // A worker that failed or ran out of time named none.
-        writtenPaths: task.writtenPaths
-          ?? runWrittenPaths([task, ...all.filter(({ parentTaskId }) => parentTaskId === task.taskId)].flatMap(({ steps }) => steps)),
+        writtenPaths: task.writtenPaths ?? runWrittenPaths([task, ...workers].flatMap(({ steps }) => steps)),
         ...(task.selfCheck ? { selfCheck: task.selfCheck } : {}),
-      })),
+        stoppedWorkers: workers.filter(({ stoppedByUser }) => stoppedByUser).map(({ title }) => title),
+      };
+    };
+    return {
+      reports: news.map(report),
       open: own.filter((task) => !isOver(task)).map(({ taskId, title, ownedPaths }) => ({ taskId, title, ownedPaths })),
     };
   },

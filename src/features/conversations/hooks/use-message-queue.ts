@@ -15,12 +15,17 @@ export type QueuedMessage = FunctionReturnType<typeof api.messageQueue.list>[num
 export const useQueuedMessages = (conversationId: Id<"conversations"> | null) =>
   useQuery(api.messageQueue.list, conversationId ? { conversationId } : "skip");
 
-/** What Enter does during a run, remembered in this browser. */
-export const useDelivery = createStoredChoice<Delivery>(
-  "codenaya:delivery",
-  (value): value is Delivery => DELIVERIES.includes(value as Delivery),
-  "after",
-);
+const isDelivery = (value: unknown): value is Delivery => DELIVERIES.includes(value as Delivery);
+const useUsualDelivery = createStoredChoice<Delivery>("codenaya:delivery", isDelivery, "after");
+/** A swarm's main agent answers while its helpers work (ADR 0027), so there it goes straight to it. */
+const useSwarmDelivery = createStoredChoice<Delivery>("codenaya:delivery-swarm", isDelivery, "steer");
+
+/** What Enter does during a run, remembered in this browser, apart for a swarm. */
+export const useDelivery = (swarm: boolean) => {
+  const usual = useUsualDelivery();
+  const inSwarm = useSwarmDelivery();
+  return swarm ? inSwarm : usual;
+};
 
 export const useQueueActions = () => ({
   update: useMutation(api.messageQueue.update),

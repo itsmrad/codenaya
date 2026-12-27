@@ -10,6 +10,7 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation) } };
 });
 
+import { inngest } from "@/inngest/client";
 import { designKitNote } from "../design-kits";
 import { parseStyle, worldNamed, worldsFor } from "../design-kits/style";
 import { PROOF_SYSTEM_PROMPT } from "./lib/proof-points";
@@ -165,17 +166,20 @@ describe("processMessage reads the person", () => {
 
   it("gives a swarm's helpers the feeling, the colour and what to avoid", async () => {
     mocks.mutation.mockImplementation(async (ref, args) => getFunctionName(ref) === "agentTasks:createTasks"
-      ? args.tasks.map((_: unknown, index: number) => `task_${index}`) : null);
-    const { invocations } = await drive(MODEL, [
+      ? args.tasks.map((_: unknown, index: number) => `task_${index}`)
+      : getFunctionName(ref) === "helperReports:read" ? { reports: [], open: [] } : null);
+    const send = vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
+    await drive(MODEL, [
       { data: toolCall("delegateTasks", { design: "warm", tasks: [
         { id: "a", title: "Hives", brief: "Build the hive page", ownedPaths: ["src/pages/hives/"] },
         { id: "b", title: "Honey", brief: "Build the honey page", ownedPaths: ["src/pages/honey/"] },
       ] }) }, ...BUILT,
     ], "Build a beekeeping site with home, hives, honey and contact pages", { mode: "swarm", ownerId: "user_1" }, {
-      reading: answer(), invokeResults: [1, 2].map(() => ({ status: "done", summary: "Done", writtenPaths: [] })),
+      reading: answer(),
     });
-    expect(invocations).toHaveLength(2);
-    for (const invocation of invocations) for (const words of ["calm and quick", "The tokens below already hold the colours", "tiny text"]) expect(JSON.stringify(invocation)).toContain(words);
+    const started = send.mock.calls.flatMap(([events]) => events as unknown as { name: string }[]).filter(({ name }) => name === "agent-task/run");
+    expect(started).toHaveLength(2);
+    for (const invocation of started) for (const words of ["calm and quick", "The tokens below already hold the colours", "tiny text"]) expect(JSON.stringify(invocation)).toContain(words);
   });
 
   it("writes the points to prove from the wishes, so the request is read once", async () => {

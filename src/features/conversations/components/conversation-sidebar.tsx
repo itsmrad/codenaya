@@ -193,7 +193,6 @@ export const ConversationSidebar = ({
   const allMessages = useMessages(activeConversationId);
   // Those sent into a run show inside its reply, so everything else here sees requests and replies in turn.
   const conversationMessages = useMemo(() => allMessages?.filter(({ steeredInto }) => !steeredInto), [allMessages]);
-  const [delivery, setDelivery] = useDelivery();
   // List still loading, or an existing conversation's messages not in yet: a send
   // would open a new conversation. An empty loaded list (`[]`)
   // has nothing to wait for. A failed query throws rather than staying undefined.
@@ -275,6 +274,7 @@ export const ConversationSidebar = ({
     (msg) => msg.status === "processing" && !msg.aside
   );
   const isProcessing = Boolean(processingMessage);
+  const [delivery, setDelivery] = useDelivery(processingMessage?.mode === "swarm");
   const stoppable = processingMessage ?? conversationMessages?.findLast((msg) => msg.status === "processing");
   const canStop = Boolean(stoppable);
 

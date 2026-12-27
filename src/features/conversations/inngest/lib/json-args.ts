@@ -92,11 +92,20 @@ export const INVALID_ARGS_ERROR =
 /** Every refusal of a supervised run starts with this (`supervise.ts`). */
 export const SUPERVISION_REFUSAL = "Error: Not done.";
 
-/** Whether a call was refused before it ran, for its arguments, a cut-off reply or supervision: it changed nothing. */
+/** Every refusal while a swarm's helpers work starts with this (`ownership-guard.ts`). */
+export const HELPERS_AT_WORK_REFUSAL = "Error: Helpers are at work:";
+
+/** Whether a call only came too early: a helper still works on what it needs. */
+export const isTooEarly = (content: unknown) => {
+  const data = (content as { data?: unknown } | null)?.data;
+  return typeof data === "string" && data.startsWith(HELPERS_AT_WORK_REFUSAL);
+};
+
+/** Whether a call was refused before it ran, for its arguments, a cut-off reply, supervision or running helpers: it changed nothing. */
 export const isRefusedCall = (content: unknown) => {
   const data = (content as { data?: unknown } | null)?.data;
   return data === INVALID_ARGS_ERROR || data === OUTPUT_LIMIT_ERROR ||
-    (typeof data === "string" && data.startsWith(SUPERVISION_REFUSAL));
+    isTooEarly(content) || (typeof data === "string" && data.startsWith(SUPERVISION_REFUSAL));
 };
 
 /** Stands in for a scalar input, or the text AgentKit gives for broken JSON. Handlers refuse it by identity; it serializes as `{}`. */

@@ -1,4 +1,4 @@
-import { createAgent, createNetwork, type TextMessage, type Tool } from '@inngest/agent-kit';
+import { type AgentResult, createAgent, createNetwork, type TextMessage, type Tool } from '@inngest/agent-kit';
 
 import { inngest } from "@/inngest/client";
 import { Doc, Id } from "../../../../convex/_generated/dataModel";
@@ -151,7 +151,7 @@ import {
   refuseCutOffCalls,
 } from './lib/output-limit';
 import { createEmptyReplies } from './lib/empty-reply';
-import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
+import { decodeJsonArgs, decodeToolCalls, isTooEarly } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
 import { AI_NOT_CONFIGURED_MESSAGE, AI_UNAVAILABLE_UNCHANGED_MESSAGE, NO_ANSWER_MESSAGE, refusedRunReply } from '../failed-run-reply';
 import { type RunEnding, refusalEnding } from '../run-ending';
@@ -170,6 +170,7 @@ import { LEAD_LIMIT_NOTE, LEAD_LIMIT_REPLY } from '../lead-chat';
 import { splitSuggestions } from '../suggestions';
 import { createRunCap } from './lib/run-cap';
 import { createSupervision } from './lib/supervise';
+import type { SwarmHelpers } from './lib/swarm-helpers';
 import { SWARM_DELEGATE_AGENT_NAME, swarmRequest, swarmRun } from './lib/swarm-run';
 
 interface MessageEvent {
@@ -1058,11 +1059,16 @@ export const processMessage = inngest.createFunction(
         return [];
       }
     };
-    /** This run's turns with those messages in their places. */
-    const withSteers = (history: HistoryMessage[]) => steers.length === 0 ? history : [
-      ...history.flatMap((message, index) => [...steers.filter(({ before }) => before === index).map((steer) => steer.message), message]),
-      ...steers.filter(({ before }) => before >= history.length).map((steer) => steer.message),
-    ];
+    /** What a swarm's helpers reported to this run (ADR 0027), kept apart: none of it is the user's word. */
+    const reports: { before: number; message: TextMessage }[] = [];
+    /** This run's turns with those messages in their places, the user's last. */
+    const withSteers = (history: HistoryMessage[]) => {
+      const added = [...reports, ...steers];
+      return added.length === 0 ? history : [
+        ...history.flatMap((message, index) => [...added.filter(({ before }) => before === index).map((steer) => steer.message), message]),
+        ...added.filter(({ before }) => before >= history.length).map((steer) => steer.message),
+      ];
+    };
 
     // Forced skills show in the run block as used, like a loadSkill call.
     if (forced.length > 0) {
@@ -1224,7 +1230,7 @@ export const processMessage = inngest.createFunction(
           // The turn before may have ended in words and been sent back: they stay in the chat too.
           const before = network?.state.results.at(-1);
           const sentBack = (pathOf?: (fileId: string) => string | undefined) =>
-            before ? wordsSentBack(before, turn - 1, Date.now(), pathOf) : [];
+            before && saidTurn !== turn - 1 ? wordsSentBack(before, turn - 1, Date.now(), pathOf) : [];
           const hasWords = sentBack().length > 0;
           // Progress is otherwise recorded only after a turn, so a long turn
           // would read as a stall (#493).
@@ -1238,6 +1244,8 @@ export const processMessage = inngest.createFunction(
             return policy || aside || agent.name === SUMMARY_AGENT_NAME ? [] : await readSteers();
           });
           const turns = history ?? [];
+          const news = await swarm.helpers?.readNews(turn, network?.state.results ?? []);
+          if (news) reports.push({ before: turns.length, message: { type: "text", role: "user", content: news } });
           // Null in a run whose turn started before there were any.
           for (const { content, imageUrls = [], elements, sentAt } of added ?? []) {
             const text = withMentionNote(withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements), content);
@@ -1354,11 +1362,24 @@ export const processMessage = inngest.createFunction(
       model: forceToolCall(turnModel, "delegateTasks"),
     }), admittedMcpNames));
 
+    // The turn whose words are in the chat before the next one starts.
+    let saidTurn = -1;
+    /** Shows what the last turn said, then waits for the helpers without a model call (ADR 0027). */
+    const restForHelpers = async (helpers: SwarmHelpers, results: AgentResult[], untilAllReported: boolean) => {
+      const turn = results.length - 1;
+      const words = (pathOf?: (fileId: string) => string | undefined) => wordsSentBack(results[turn], turn, Date.now(), pathOf);
+      if (words().length > 0) {
+        await recordSteps("record-words", words, true, turn);
+        saidTurn = turn;
+      }
+      await helpers.rest({ untilAllReported, images: runModel.acceptsImages, ...(steers.length ? { after: steers.at(-1)!.sentAt } : {}) });
+    };
+
     const network = createNetwork({
       name: "codenaya-network",
       agents: [codingAgent, summaryAgent, delegateAgent],
       maxIter: MAX_AGENT_STEPS,
-      router: ({ network, callCount }) => {
+      router: async ({ network, callCount }) => {
         const { results } = network.state;
         const lastResult = results.at(-1);
         const hasTextResponse = lastResult?.output.some(
@@ -1369,6 +1390,19 @@ export const processMessage = inngest.createFunction(
         );
 
         if (lastResult?.agentName === SUMMARY_AGENT_NAME) return undefined;
+        const { helpers } = swarm;
+        if (helpers?.running()) {
+          const over = outOfCredits() || callCount >= swarm.maxSteps() - 1 || gate.steps() >= MAX_RUN_INNGEST_STEPS
+            || emptyReplies.gaveUp || Boolean(hasToolCalls && loopGuard.check(results));
+          // Told once that it is too early, it tried again: asking on would only cost.
+          const insists = results.slice(-2).every(({ toolCalls }) => toolCalls.length > 0 && toolCalls.every(({ content }) => isTooEarly(content)));
+          // A turn that only talked is over. One that said nothing gets one more try, as in any run.
+          if (!over && !insists && (hasToolCalls || !hasTextResponse)) return codingAgent;
+          await restForHelpers(helpers, results, over);
+          if (outOfCredits()) creditStopped = true;
+          if (emptyReplies.gaveUp) return undefined;
+          return over || creditStopped ? summaryAgent : codingAgent;
+        }
         if (outOfCredits()) {
           creditStopped = true;
           return hasTextResponse && !hasToolCalls ? undefined : summaryAgent;

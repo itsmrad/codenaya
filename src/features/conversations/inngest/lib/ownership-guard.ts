@@ -1,5 +1,6 @@
 import type { Tool } from "@inngest/agent-kit";
-import { FOUNDATION_PLACEHOLDER_MAX_CHARS, isFoundationPath, ownsPath } from "../../swarm";
+import { FOUNDATION_PLACEHOLDER_MAX_CHARS, isFoundationPath, ownsPath, touchesPaths } from "../../swarm";
+import { HELPERS_AT_WORK_REFUSAL } from "./json-args";
 
 /** The paths a path-based write acts on; undefined for a tool that writes no file paths. */
 const writePaths = (name: string, params: Record<string, unknown> | undefined): unknown[] | undefined => {
@@ -29,6 +30,34 @@ export const guardOwnedPaths = (ownedPaths: readonly string[]) => (tool: Tool.An
 export const FOUNDATION_REFUSAL = "Error: Swarm mode:";
 /** Writes that name files by id or folder, which the foundation guard cannot judge. */
 const ID_WRITE_TOOLS = new Set(["createFiles", "renameFile"]);
+
+/** Tools that act on the whole project, or name files by id: none may run beside a helper that still writes. */
+const WHOLE_PROJECT_TOOLS = new Set([...ID_WRITE_TOOLS, "scaffoldViteApp", "scaffoldExpoApp"]);
+
+/**
+ * A swarm orchestrator while helpers work (ADR 0027): their files are theirs until they have reported,
+ * and a build of half-written files says nothing. `atWork` gives the helpers that have not reported.
+ */
+export const guardHelperFiles = (atWork: () => { title: string; ownedPaths: string[] }[]) => (tool: Tool.Any): Tool.Any => ({
+  ...tool,
+  handler: (input, opts) => {
+    const helpers = atWork();
+    if (!helpers.length) return tool.handler(input, opts);
+    if (tool.name === "checkBuild") {
+      return `${HELPERS_AT_WORK_REFUSAL} the build is checked once, when all have reported. End your turn; you are woken then.`;
+    }
+    if (WHOLE_PROJECT_TOOLS.has(tool.name)) {
+      return `${HELPERS_AT_WORK_REFUSAL} ${tool.name} has to wait until all have reported. Use writeFiles or editFile for files that no helper owns.`;
+    }
+    const params = input as Record<string, unknown>;
+    const paths = tool.name === "createImage" ? [params?.path] : writePaths(tool.name, params);
+    if (!paths) return tool.handler(input, opts);
+    const owner = helpers.find(({ ownedPaths }) => !paths.length || paths.some((path) => typeof path !== "string" || touchesPaths(ownedPaths, path)));
+    if (!owner) return tool.handler(input, opts);
+    return `${HELPERS_AT_WORK_REFUSAL} "${owner.title}" still writes ${owner.ownedPaths.join(", ")}, so nothing was changed. ` +
+      "Make this change when it has reported; tell the user so if they asked for it.";
+  },
+});
 
 /**
  * A swarm orchestrator before delegation (`open` false): it writes only the shared foundation

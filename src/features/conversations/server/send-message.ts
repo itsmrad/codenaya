@@ -24,6 +24,7 @@ import { ANSWERING_CODE, ANSWERING_ERROR, type Delivery, QUEUE_FULL_ERROR } from
 import { type MessageMode, PLAN_MODE } from "../plan-mode";
 import { RERUN_REFUSALS } from "../rerun";
 import type { SelectedElement } from "../selected-elements";
+import { wakeSwarm } from "./swarm-news";
 import { swarmOffResponse } from "./swarm-off";
 
 /** The waiting message a send starts, as it was read; `asked`: its owner pressed "Send now" (ADR 0020). */
@@ -184,7 +185,10 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
     });
 
   // Before anything is taken for a run: this message may only have to wait.
-  const waits = notStarted(await send());
+  const first = await send();
+  // Its main agent may be waiting for its helpers: it answers now, not when one of them reports (ADR 0027).
+  if (first.state === "queued" && first.wakes) await wakeSwarm(first.wakes);
+  const waits = notStarted(first);
   if (waits) {
     return waits;
   }

@@ -131,6 +131,13 @@ export const ownsPath = (ownedPaths: readonly string[], raw: string): boolean =>
   });
 };
 
+/** Whether a write or (recursive) delete of `raw` would touch one of the owned paths. */
+export const touchesPaths = (ownedPaths: readonly string[], raw: string): boolean => {
+  const path = normalizePath(raw);
+  // The project's root, or no path at all.
+  return !path || ownedPaths.some((owned) => within(owned, path) || within(path, owned));
+};
+
 /**
  * Tool-facing validation errors let the orchestrator repair its plan.
  * `withinPaths`: a sub-orchestrator's plan, whose workers split its own owned paths.

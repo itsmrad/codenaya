@@ -1,6 +1,7 @@
 import { serve } from "inngest/next";
 
 import { inngest } from "@/inngest/client";
+import { seedSwarm } from "@/features/conversations/inngest/seed-swarm";
 import { swarmWorker } from "@/features/conversations/inngest/swarm-worker";
 import { startBotOnEvent } from "@/features/bots/inngest/start-bot-on-event";
 import { startDueBots } from "@/features/bots/inngest/start-due-bots";
@@ -31,6 +32,7 @@ export const { GET, POST, PUT } = serve({
     ...(genesisEnabled() ? [generateSketch] : []),
     stopRepairSandboxes,
     swarmWorker,
+    seedSwarm,
     importGithubRepo,
     exportToGithub,
     pushToGithub,
