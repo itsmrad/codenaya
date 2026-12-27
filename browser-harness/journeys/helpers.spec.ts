@@ -201,7 +201,7 @@ test("a helper that asks says so in the chat, and is answered in either place", 
   await expect(line(app, "Page sections")).toHaveAccessibleName("Open Page sections, 2 workers, Needs your answer");
 });
 
-test("another chat leaves the helper's window, and a phone has room to touch", async ({ app }) => {
+test("another chat leaves the helper's window, and a phone has room to touch", async ({ app, browserName }) => {
   const { page } = app;
   await seed(app);
   await app.open();
@@ -220,7 +220,7 @@ test("another chat leaves the helper's window, and a phone has room to touch", a
     await app.look("helpers-window-320");
   }
   // The palette makes a new chat from anywhere.
-  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.press(browserName === "webkit" ? "Meta+k" : "Control+k");
   await page.getByRole("option", { name: /New (conversation|chat)/ }).first().click();
   await expect(menu).toHaveCount(0);
   await expect(app.box).toBeVisible();
