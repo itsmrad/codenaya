@@ -32,15 +32,33 @@ const otherPlatformSwarmRunning = async (ctx: QueryCtx, ownerId: string, message
 
 export const RUN_ENDED_TASK_ERROR = "The run ended before this worker finished.";
 export const STOPPED_TASK_ERROR = "You stopped this helper.";
+const STOPPED_BY_AGENT_ERROR = "The main agent stopped this helper.";
 const stoppedFields = (now: number) => ({ status: "error" as const, stoppedByUser: true, error: STOPPED_TASK_ERROR, endedAt: now, updatedAt: now });
 
-/** Says in the running reply what became of a helper the main agent started. Its workers' ends are its own to tell. */
-const sayInChat = async (ctx: MutationCtx, { _id, messageId, parentTaskId, title }: Doc<"agentTasks">, what: string) => {
+/** Says in the running reply what a helper that the main agent started came to, or what the two wrote. Its workers are its own to tell of. */
+export const sayInChat = async (ctx: MutationCtx, { _id, messageId, parentTaskId }: Doc<"agentTasks">, text: string, key = "") => {
   const message = parentTaskId === undefined ? await ctx.db.get("messages", messageId) : null;
   if (message?.status !== "processing") return;
   await recordProgress(ctx, message, [{
-    id: `helper-${_id}`, kind: "thinking", words: true, text: `${title} ${what}`, agentTaskId: _id, status: "done", startedAt: Date.now(),
+    id: `helper-${_id}${key}`, kind: "thinking", words: true, text, agentTaskId: _id, status: "done", startedAt: Date.now(),
   }]);
+};
+
+/** Stops a task, and with a sub-orchestrator its workers. Each still finishes the step it is on. */
+export const stopWithWorkers = async (ctx: MutationCtx, task: Doc<"agentTasks">, { byAgent = false } = {}) => {
+  const rows = await ctx.db.query("agentTasks")
+    .withIndex("by_message", (q) => q.eq("messageId", task.messageId))
+    .take(MAX_SWARM_AGENTS);
+  const now = Date.now();
+  for (const row of rows) {
+    if (row._id !== task._id && row.parentTaskId !== task.taskId) continue;
+    if (row.status === "done" || row.status === "error") continue;
+    await ctx.db.patch("agentTasks", row._id, {
+      ...stoppedFields(now), startedAt: row.startedAt ?? now,
+      ...(byAgent ? { stoppedByAgent: true, error: STOPPED_BY_AGENT_ERROR } : {}),
+    });
+  }
+  await sayInChat(ctx, task, `${task.title} stopped`);
 };
 
 /** A stopped worker ended for good, so its files are no longer its own. Its first word stands. */
@@ -214,7 +232,7 @@ export const finishTask = mutation({
       endedAt: now,
       updatedAt: now,
     });
-    await sayInChat(ctx, task, args.status === "error" ? "failed" : args.unfinished ? "stopped before all of it was done" : "finished");
+    await sayInChat(ctx, task, `${task.title} ${args.status === "error" ? "failed" : args.unfinished ? "stopped before all of it was done" : "finished"}`);
     // A failed sub-orchestrator's workers can't report to anyone.
     if (args.status === "error" && task.role === "sub-orchestrator") {
       const children = await ctx.db.query("agentTasks")
@@ -262,16 +280,7 @@ export const stopTask = mutation({
     // It finished, or its run ended, before the click arrived.
     if (task.status === "done" || task.status === "error") return null;
     if ((await ctx.db.get("messages", task.messageId))?.status !== "processing") return null;
-    const rows = await ctx.db.query("agentTasks")
-      .withIndex("by_message", (q) => q.eq("messageId", task.messageId))
-      .take(MAX_SWARM_AGENTS);
-    const now = Date.now();
-    for (const row of rows) {
-      if (row._id !== task._id && row.parentTaskId !== task.taskId) continue;
-      if (row.status === "done" || row.status === "error") continue;
-      await ctx.db.patch("agentTasks", row._id, { ...stoppedFields(now), startedAt: row.startedAt ?? now });
-    }
-    await sayInChat(ctx, task, "stopped");
+    await stopWithWorkers(ctx, task);
     return null;
   },
 });

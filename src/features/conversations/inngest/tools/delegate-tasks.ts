@@ -184,7 +184,7 @@ export const createDelegateTasksTool = ({
 
       if (!Array.isArray(created)) {
         await step.run("start-helpers", () => startHelpers({ projectId, messageId, events: plan.tasks.map((task, i) => eventOf(created.started[i], task)) }));
-        state.atWork = plan.tasks.map(({ title, ownedPaths }) => ({ title, ownedPaths }));
+        state.atWork = plan.tasks.map(({ id, title, ownedPaths }) => ({ taskId: id, title, ownedPaths }));
         return `Started ${plan.tasks.length} helpers: ${plan.tasks.map(({ title }) => title).join(", ")}. They work on their own and report to you as they finish. ` +
           "Tell the user in one or two sentences what you started, then end your turn. Don't write their files, and don't run checkBuild until all have reported.";
       }

@@ -4,6 +4,7 @@ import { runWrittenPaths } from "../src/features/conversations/agent-steps";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { validateInternalKey } from "./internalKey";
+import { readMail } from "./helperMessages";
 import { hasUnreadSteers } from "./messageQueue";
 import { MAX_SWARM_AGENTS } from "./swarm";
 
@@ -48,7 +49,7 @@ export const look = query({
     const { own } = await tasksOf(ctx, messageId);
     return {
       ended: false,
-      unread: own.some((task) => isOver(task) && task.readInTurn === undefined) || await hasUnreadSteers(ctx, reply, { after, images }),
+      unread: own.some((task) => (isOver(task) && task.readInTurn === undefined) || task.mail?.some(({ from, readInTurn }) => from === "helper" && readInTurn === undefined)) || await hasUnreadSteers(ctx, reply, { after, images }),
       open: own.filter((task) => !isOver(task))
         .map(({ _id, role, _creationTime }) => ({ agentTaskId: _id, role, createdAt: _creationTime })),
     };
@@ -56,7 +57,7 @@ export const look = query({
 });
 
 /**
- * How the helpers ended that no turn has read yet, for the main agent's `turn`.
+ * How the helpers ended and what they wrote that no turn has read yet, for the main agent's `turn`.
  * A repeated read of the same turn gets the same ones again, so a lost answer loses none.
  */
 export const read = mutation({
@@ -68,12 +69,21 @@ export const read = mutation({
       summary: v.string(), writtenPaths: v.array(v.string()), selfCheck: v.optional(v.string()),
       /** Titles of its own workers that the user stopped. */
       stoppedWorkers: v.array(v.string()),
+      /** The main agent stopped it, not the user. */
+      stoppedByAgent: v.boolean(),
+      /** What the main agent wrote to it that it ended without reading. */
+      unreadNotes: v.array(v.string()),
     })),
+    messages: v.array(v.object({ taskId: v.string(), title: v.string(), text: v.string(), asks: v.boolean() })),
     open: v.array(v.object({ taskId: v.string(), title: v.string(), ownedPaths: v.array(v.string()) })),
   }),
   handler: async (ctx, { internalKey, messageId, turn }) => {
     validateInternalKey(internalKey);
     const { all, own } = await tasksOf(ctx, messageId);
+    const messages = [];
+    for (const task of own) {
+      for (const { text, asks = false } of await readMail(ctx, task, "helper", turn)) messages.push({ taskId: task.taskId, title: task.title, text, asks });
+    }
     const news = own.filter((task) => isOver(task) && (task.readInTurn ?? turn) === turn);
     for (const task of news) {
       if (task.readInTurn === undefined) await ctx.db.patch("agentTasks", task._id, { readInTurn: turn });
@@ -88,10 +98,13 @@ export const read = mutation({
         writtenPaths: task.writtenPaths ?? runWrittenPaths([task, ...workers].flatMap(({ steps }) => steps)),
         ...(task.selfCheck ? { selfCheck: task.selfCheck } : {}),
         stoppedWorkers: workers.filter(({ stoppedByUser }) => stoppedByUser).map(({ title }) => title),
+        stoppedByAgent: task.stoppedByAgent ?? false,
+        unreadNotes: (task.mail ?? []).filter(({ from, readInTurn }) => from === "main" && readInTurn === undefined).map(({ text }) => text),
       };
     };
     return {
       reports: news.map(report),
+      messages,
       open: own.filter((task) => !isOver(task)).map(({ taskId, title, ownedPaths }) => ({ taskId, title, ownedPaths })),
     };
   },

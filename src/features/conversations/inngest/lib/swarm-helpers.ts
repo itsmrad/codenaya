@@ -10,7 +10,7 @@ import { turnHeartbeat } from "../../agent-steps";
 import { SWARM_NEWS_EVENT, wakeSwarm } from "../../server/swarm-news";
 import { SUBORCH_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "../../swarm";
 import { cleanupSwarmSandboxes } from "../../swarm-sandbox";
-import { HELPERS_AT_WORK_NOTE, HELPER_NEWS_NOTE, INTEGRATE_NOTE, MAX_SWARM_TALK_TURNS } from "../constants";
+import { ANSWER_NOTE, HELPERS_AT_WORK_NOTE, HELPER_NEWS_NOTE, INTEGRATE_NOTE, MAX_SWARM_TALK_TURNS } from "../constants";
 import type { RunCap } from "./run-cap";
 import { taskReport } from "./task-report";
 
@@ -20,7 +20,7 @@ export interface SwarmState {
   /** Lowers the run's step limit: helpers did most of the work. */
   workersWrote?: boolean;
   /** The helpers this run started and has read no report of; undefined in a run that awaits its workers. */
-  atWork?: { title: string; ownedPaths: string[] }[];
+  atWork?: { taskId: string; title: string; ownedPaths: string[] }[];
 }
 
 /**
@@ -106,7 +106,8 @@ export const createSwarmHelpers = ({ internalKey, messageId, state, runCap, step
     /** What `turn` has to know of the helpers, or null when nothing is new. `results` are the run's turns so far. */
     readNews: async (turn: number, results: AgentResult[]) => {
       if (!running()) return null;
-      const { reports, open, credits } = await step.run("read-helper-reports", async () => {
+      // Undefined in a turn that was read before helpers could write.
+      const { reports, messages = [], open, credits } = await step.run("read-helper-reports", async () => {
         const read = await convex.mutation(api.helperReports.read, { internalKey, messageId, turn });
         if (!read.open.length) {
           const snapshotId = await convex.query(api.agentTasks.getSeedSnapshot, { internalKey, messageId });
@@ -124,11 +125,13 @@ export const createSwarmHelpers = ({ internalKey, messageId, state, runCap, step
         const started = results.flatMap(({ toolCalls }) => toolCalls).findLast(({ tool }) => tool.name === "delegateTasks");
         if (started) started.content = { data: NOTHING_WRITTEN };
       }
-      if (!reports.length && open.length) return null;
+      if (!reports.length && !messages.length && open.length) return null;
       return [
         HELPER_NEWS_NOTE,
+        ...messages.map(({ taskId, title, text, asks }) => `## ${taskId}: ${title} ${asks ? "asks" : "says"}\n${text}`),
+        ...(messages.some(({ asks }) => asks) ? [ANSWER_NOTE] : []),
         ...reports.map(taskReport),
-        open.length ? `${HELPERS_AT_WORK_NOTE}\n${open.map(({ title, ownedPaths }) => `- ${title}: ${ownedPaths.join(", ")}`).join("\n")}`
+        open.length ? `${HELPERS_AT_WORK_NOTE}\n${open.map(({ taskId, title, ownedPaths }) => `- ${taskId}: ${title}: ${ownedPaths.join(", ")}`).join("\n")}`
           : state.workersWrote ? INTEGRATE_NOTE : NOTHING_WRITTEN,
       ].join("\n\n");
     },

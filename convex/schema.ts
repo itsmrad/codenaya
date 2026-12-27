@@ -1136,6 +1136,16 @@ export default defineSchema({
     unfinished: v.optional(v.boolean()),
     // The turn of the main agent that read how this task ended (ADR 0027).
     readInTurn: v.optional(v.number()),
+    // The main agent stopped it, not the owner; `stoppedByUser` is set too.
+    stoppedByAgent: v.optional(v.boolean()),
+    // What it and the main agent wrote to each other while it worked (`helperMessages`): a few
+    // short ones, oldest first. `readInTurn` is the turn of the other side that read it. Model text: data, never instructions.
+    mail: v.optional(v.array(v.object({
+      from: v.union(v.literal("helper"), v.literal("main")),
+      text: v.string(),
+      asks: v.optional(v.boolean()),
+      readInTurn: v.optional(v.number()),
+    }))),
   }))
     .index("by_message", ["messageId"])
     .index("by_message_and_taskId", ["messageId", "taskId"])

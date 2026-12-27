@@ -16,7 +16,6 @@ vi.mock("./constants", async (original) => ({ ...(await original<object>()), MAX
 import { PRICED_CATALOG } from "@/features/ai-providers/server/active-platform.mock";
 import { inngest } from "@/inngest/client";
 import { api, internal } from "../../../../convex/_generated/api";
-import type { Id } from "../../../../convex/_generated/dataModel";
 import schema from "../../../../convex/schema";
 import { SWARM_NEWS_EVENT, wakeSwarm } from "../server/swarm-news";
 import { SUBORCH_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "../swarm";
@@ -81,6 +80,12 @@ const setup = async (settings: { platformMaxDepth?: number } = {}) => {
     });
     await wakeSwarm(ids.messageId);
   };
+  /** A helper asks the main agent, as `messageOrchestrator` does it. */
+  const fromHelper = async (id: string, words: string) => {
+    const sentAs = await t.mutation(api.helperMessages.toMain, { internalKey, agentTaskId: await taskId(id), text: words, asks: true });
+    if (sentAs === "sent") await wakeSwarm(ids.messageId);
+    return sentAs;
+  };
   /** The user writes into the run, as `sendMessage` does it. */
   const write = async (content: string) => {
     const result = await t.mutation(api.messageQueue.send, {
@@ -98,7 +103,7 @@ const setup = async (settings: { platformMaxDepth?: number } = {}) => {
     drive({ modelId: "x-ai/grok-4.7" }, inferences, REQUEST, { ...ids, mode: "swarm", ownerId: OWNER }, {
       waits: { sent, idle: async () => { await (idle[idles++] ?? minute)(); } }, ...options,
     });
-  return { t, ids, asOwner, sent, eventsOf, tasks, taskId, finish, write, reply, items, run, idles: () => idles };
+  return { t, ids, asOwner, sent, eventsOf, tasks, taskId, finish, fromHelper, write, reply, items, run, idles: () => idles };
 };
 
 interface ChatBody { messages: Array<{ role: string; content: unknown }> }
@@ -145,7 +150,7 @@ describe("a swarm's main agent while its helpers work", { timeout: 30_000 }, () 
     expect(news[2]).toBe(`${STEER_NOTE}\n\nWill it have a dark mode?`);
     expect(openAtAnswer).toBe(2);
     expect(news[3]).toContain("## pages: Pages (done)");
-    expect(news[3]).toContain("- Navigation: src/components/nav.tsx");
+    expect(news[3]).toContain("- nav: Navigation: src/components/nav.tsx");
     expect(news[4]).toContain("## nav: Navigation (done)");
     expect(news[4]).toContain(INTEGRATE_NOTE);
     // What each turn said and what became of each helper are in the chat, in their order.
@@ -243,10 +248,87 @@ describe("a swarm's main agent while its helpers work", { timeout: 30_000 }, () 
 
     expect(outcome.finalType).toBe("function-resolved");
     const news = asked(outcome.inferenceBodies);
-    expect(news[2]).toContain("- Navigation: src/components/nav.tsx");
+    expect(news[2]).toContain("- nav: Navigation: src/components/nav.tsx");
     expect(results(outcome.inferenceBodies)[1]).toMatch(new RegExp(`^${HELPERS_AT_WORK_REFUSAL} "Navigation" still writes`));
     expect(news[5]).toContain("## nav: Navigation (stopped by the user)\nFiles written: src/components/nav.tsx\n");
     expect(await swarm.items()).toContain("Navigation stopped");
+  });
+
+  it("answers a helper's question while it works, and says it in one turn", async () => {
+    const swarm = await setup();
+    const answer = { choices: [{ message: { ...toolCall("messageHelper", { helper: "nav", message: "No, set the name in type." }).choices[0].message, content: "I told the navigation to set the name in type." } }], usage };
+    const outcome = await swarm.run([...START, { data: answer }, say("The pages are done."), ...END], [
+      () => swarm.fromHelper("nav", "Is there a logo?"),
+      async () => {
+        // The question cost one turn: the main agent waits again.
+        expect(await swarm.t.mutation(api.helperMessages.readByHelper, { internalKey, agentTaskId: await swarm.taskId("nav"), turn: 3 })).toEqual(["No, set the name in type."]);
+        await swarm.finish("pages");
+      },
+      () => swarm.finish("nav"),
+    ]);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    const news = asked(outcome.inferenceBodies);
+    expect(news[2]).toMatch(new RegExp(`^${HELPER_NEWS_NOTE.replace(/[[\]().]/g, "\\$&")}\n\n## nav: Navigation asks\nIs there a logo\\?\n\n`));
+    expect(news[3]).toContain("## pages: Pages (done)");
+    expect(outcome.inferenceBodies).toHaveLength(6);
+    expect(await swarm.items()).toEqual(expect.arrayContaining(["Navigation asks: Is there a logo?", "To Navigation: No, set the name in type.", "I told the navigation to set the name in type."]));
+  });
+
+  it("takes one turn for all that helpers wrote meanwhile, however often they try", async () => {
+    const swarm = await setup();
+    const sentAs: string[] = [];
+    const outcome = await swarm.run([...START, say("Blue, and no logo."), ...END], [
+      async () => {
+        for (const id of ["pages", "nav"]) {
+          for (const words of ["Which blue?", "Is there a logo?", "Is there a logo?", "And a footer?", "Hello?"]) sentAs.push(await swarm.fromHelper(id, words));
+        }
+      },
+      async () => {
+        await swarm.finish("pages");
+        await swarm.finish("nav");
+      },
+    ]);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    // The third is a repeat of the second, and is stored once.
+    expect(sentAs).toEqual(["pages", "nav"].flatMap(() => ["sent", "sent", "sent", "full", "full"]));
+    expect(asked(outcome.inferenceBodies)[2].match(/^## .* asks$/gm)).toEqual([
+      "## pages: Pages asks", "## pages: Pages asks", "## nav: Navigation asks", "## nav: Navigation asks",
+    ]);
+    expect(outcome.inferenceBodies).toHaveLength(START.length + 1 + END.length);
+  });
+
+  it("does what a helper no longer read itself, and is told when a helper can't be reached", async () => {
+    const swarm = await setup();
+    const outcome = await swarm.run([
+      ...START,
+      call("messageHelper", { helper: "nav", message: "Make it blue." }), say("The navigation gets blue."),
+      call("messageHelper", { helper: "nav", message: "And round." }), call("messageHelper", { helper: "menu", message: "Hi" }), say("I do it myself."),
+      ...END,
+    ], [() => swarm.write("A blue navigation, please"), () => swarm.finish("nav"), () => swarm.finish("pages")]);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(asked(outcome.inferenceBodies)[4]).toContain("It ended before it read what you wrote to it, so do this yourself:\n- Make it blue.");
+    const answers = results(outcome.inferenceBodies);
+    expect(answers[1]).toMatch(/^Sent\./);
+    expect(answers[2]).toMatch(/^Error: nav works no more/);
+    expect(answers[3]).toMatch(/^Error: No helper has the id "menu"/);
+  });
+
+  it("stops a helper itself, and has its files once it has ended", async () => {
+    const swarm = await setup();
+    const outcome = await swarm.run([
+      ...START, call("stopHelper", { helper: "nav" }), write("src/components/nav.tsx"), say("I stopped the navigation."),
+      write("src/components/nav.tsx"), say("I wrote a small one."), ...END,
+    ], [() => swarm.write("No navigation, just a title"), () => swarm.finish("nav", { summary: "Unfinished", writtenPaths: [] }), () => swarm.finish("pages")]);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    const answers = results(outcome.inferenceBodies);
+    expect(answers[1]).toMatch(/^Stopping nav\./);
+    expect(answers[2]).toMatch(new RegExp(`^${HELPERS_AT_WORK_REFUSAL}`));
+    expect(asked(outcome.inferenceBodies)[5]).toContain("## nav: Navigation (stopped by you)\n");
+    expect(answers[3]).not.toMatch(/^Error/);
   });
 
   it("writes no file of a helper at work, and builds nothing, until it has reported", async () => {
@@ -352,5 +434,37 @@ describe("a swarm's main agent while its helpers work", { timeout: 30_000 }, () 
     expect(last).toContain("## pages: Pages (done)");
     expect(last).toContain(INTEGRATE_NOTE);
     expect(outcome.inferenceBodies).toHaveLength(MAX_SWARM_TALK_TURNS + 3);
+  });
+
+  it("counts the turns that helpers' messages cost towards the same limit, and loses none after it", async () => {
+    const swarm = await setup();
+    const chat = ["pages", "nav"].flatMap((id) => [1, 2].map((n) => () => swarm.fromHelper(id, `Question ${n} of ${id}`)));
+    expect(chat).toHaveLength(MAX_SWARM_TALK_TURNS);
+    const outcome = await swarm.run([
+      ...START, ...chat.slice(1).map(() => say("An answer.")), ...END,
+    ], [...chat, () => swarm.finish("pages"), () => swarm.finish("nav")]);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(outcome.inferenceBodies).toHaveLength(MAX_SWARM_TALK_TURNS + 3);
+    const last = asked(outcome.inferenceBodies)[MAX_SWARM_TALK_TURNS + 1];
+    expect(last).toContain("Question 2 of nav");
+    expect(last).toContain("## pages: Pages (done)");
+  });
+
+  it("records what the provider read from its cache in the turns after a wait, on the run's own row", async () => {
+    const swarm = await setup();
+    /** As OpenRouter answers for a Claude model. */
+    const cached = (inference: Inference, cached_tokens: number, cache_write_tokens: number): Inference => ({
+      data: { ...("data" in inference ? inference.data as object : {}), model: "anthropic/claude-sonnet-5.5", usage: { ...usage, prompt_tokens_details: { cached_tokens, cache_write_tokens } } },
+    });
+    await swarm.run([
+      cached(START[0], 0, 1_000), cached(START[1], 900, 100),
+      // The first wait was short, the second outlasted the cache.
+      cached(say("No logo."), 800, 200), cached(say("The pages are done."), 0, 1_000),
+      cached(END[0], 900, 100), cached(END[1], 900, 100),
+    ], [() => swarm.fromHelper("nav", "Is there a logo?"), () => swarm.finish("pages"), () => swarm.finish("nav")]);
+
+    expect(await swarm.t.run((ctx) => ctx.db.query("creditLedger").collect()))
+      .toMatchObject([{ inputTokens: 6_000, cacheReadTokens: 3_500, cacheWriteTokens: 2_500 }]);
   });
 });

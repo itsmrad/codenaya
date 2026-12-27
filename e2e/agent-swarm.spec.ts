@@ -24,6 +24,8 @@ const ORCHESTRATOR_REPLY = "The pizzeria site is ready.";
 const STARTED_REPLY = "I started two helpers.";
 const QUESTION = "Will it have a dark mode?";
 const ANSWER = "Yes, both pages get one.";
+const HELPER_QUESTION = "Are prices in euros?";
+const HELPER_ANSWER = "Yes, in euros.";
 
 const DELEGATE = {
   name: "delegateTasks",
@@ -36,6 +38,11 @@ const DELEGATE = {
 const ownedPath = (request: StubChatRequest) =>
   systemPrompt(request).match(/## Your task: .+\nOwned paths: (.+)/)?.[1] ?? "";
 
+const writeOwnFile = (request: StubChatRequest) => {
+  const path = ownedPath(request);
+  return { name: "writeFiles", arguments: { files: [{ path, content: `export const page = "${path}";\n` }] } };
+};
+
 /** Calls and results lie after what the orchestrator is asked now. */
 const lastAsked = (request: StubChatRequest) =>
   JSON.stringify(request.messages.findLast(({ role }) => role === "user")?.content ?? "");
@@ -43,7 +50,8 @@ const allReported = (request: StubChatRequest) => JSON.stringify(request.message
 const calledCheckBuild = (request: StubChatRequest) =>
   JSON.stringify(request.messages).includes('"name":"checkBuild"');
 const orchestratorReply = (request: StubChatRequest) =>
-  allReported(request) ? ORCHESTRATOR_REPLY : lastAsked(request).includes(QUESTION) ? ANSWER : STARTED_REPLY;
+  allReported(request) ? ORCHESTRATOR_REPLY : lastAsked(request).includes(QUESTION) ? ANSWER
+    : lastAsked(request).includes(HELPER_QUESTION) ? "I answered the menu page." : STARTED_REPLY;
 
 test.describe.serial("agent swarm run", () => {
   test.skip(!hasClerkCredentials(), "Needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
@@ -56,22 +64,28 @@ test.describe.serial("agent swarm run", () => {
   let projectId: Id<"projects"> | undefined;
   /** Set while a test needs busy workers: their model calls wait on it. */
   let workerGate: Promise<void> | undefined;
+  /** Set while a test needs the menu's worker to ask the orchestrator first. */
+  let menuAsks = false;
 
   test.beforeAll(async ({ browser }) => {
     stub = await startStubProvider(apiKey, {
       toolCall: (request) => {
         const role = stubRole(request);
         if (role === "orchestrator") return DELEGATE;
-        const path = ownedPath(request);
-        return { name: "writeFiles", arguments: { files: [{ path, content: `export const page = "${path}";\n` }] } };
+        if (menuAsks && ownedPath(request) === TASKS[1].path) return { name: "messageOrchestrator", arguments: { message: HELPER_QUESTION, question: true } };
+        return writeOwnFile(request);
       },
-      // The orchestrator checks the build once, when both have reported; all else is a reply.
-      followUp: (request) =>
-        stubRole(request) === "orchestrator" && allReported(request) && !calledCheckBuild(request)
-          ? { name: "checkBuild", arguments: {} }
-          : undefined,
+      // The orchestrator answers a helper, and checks the build once, when both have reported; all else is a reply.
+      followUp: (request) => {
+        // The worker that asked first still has its file to write.
+        if (stubRole(request) !== "orchestrator") return JSON.stringify(request.messages).includes('"name":"writeFiles"') ? undefined : writeOwnFile(request);
+        if (allReported(request)) return calledCheckBuild(request) ? undefined : { name: "checkBuild", arguments: {} };
+        const asked = lastAsked(request).includes(HELPER_QUESTION) && request.messages.at(-1)?.role === "user";
+        return asked ? { name: "messageHelper", arguments: { helper: TASKS[1].id, message: HELPER_ANSWER } } : undefined;
+      },
       reply: (request) => (stubRole(request) === "worker" ? `Wrote ${ownedPath(request)}.` : orchestratorReply(request)),
-      hold: (request) => (stubRole(request) === "worker" ? workerGate : undefined),
+      // The one that asks is held after its question.
+      hold: (request) => (stubRole(request) === "worker" && !(menuAsks && request.messages.length <= 2) ? workerGate : undefined),
     });
     page = await browser.newPage();
     await signIn(page);
@@ -199,6 +213,28 @@ test.describe.serial("agent swarm run", () => {
         await windowOf(title).getByRole("button", { name: "Back to orchestrator" }).click();
       }
     });
+  });
+
+  test("a helper asks the orchestrator, and has the answer while it works", async () => {
+    test.setTimeout(240_000);
+    menuAsks = true;
+    try {
+      await withBusyWorkers(async (release) => {
+        const said = (words: string) => page.getByRole("button", { name: words, exact: true });
+        await expect(said(`${TASKS[1].title} asks: ${HELPER_QUESTION}`)).toBeVisible({ timeout: 60_000 });
+        await expect(said(`To ${TASKS[1].title}: ${HELPER_ANSWER}`)).toBeVisible({ timeout: 60_000 });
+        for (const { title } of TASKS) {
+          await expect(line(title, "Running")).toBeVisible();
+        }
+        release();
+        await expect(page.getByText(ORCHESTRATOR_REPLY)).toBeVisible({ timeout: 120_000 });
+        // The answer reached the helper that asked, and no other.
+        const heard = stub.requests.filter((request) => stubRole(request) === "worker" && JSON.stringify(request.messages).includes(HELPER_ANSWER));
+        expect([...new Set(heard.map(ownedPath))]).toEqual([TASKS[1].path]);
+      });
+    } finally {
+      menuAsks = false;
+    }
   });
 
   test("Stop ends a waiting orchestrator and its workers", async () => {

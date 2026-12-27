@@ -199,7 +199,7 @@ flowchart TB
   gate -- "fail" --> integ
 ```
 
-Each worker is its own Inngest function run, with its own step budget (20), cost cap ($0.50 at catalog price) and cancellation. A message has at most 8 agents. Swarm can be turned off with the Convex env var `SWARM_ENABLED`. The orchestrator starts its workers with events and then waits without a model call until one reports or the user writes. Details and tradeoffs: [ADR 0013](docs/adr/0013-agent-swarm.md) and [ADR 0027](docs/adr/0027-main-agent-waits-without-blocking.md).
+Each worker is its own Inngest function run, with its own step budget (20), cost cap ($0.50 at catalog price) and cancellation. A message has at most 8 agents. Swarm can be turned off with the Convex env var `SWARM_ENABLED`. The orchestrator starts its workers with events and then waits without a model call until one reports or asks something, or the user writes. It can answer, correct or stop a running worker ([ADR 0028](docs/adr/0028-helpers-and-main-agent-write-to-each-other.md)). Details and tradeoffs: [ADR 0013](docs/adr/0013-agent-swarm.md) and [ADR 0027](docs/adr/0027-main-agent-waits-without-blocking.md).
 
 ## Engineering facts
 
