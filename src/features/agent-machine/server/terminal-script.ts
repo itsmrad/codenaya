@@ -14,7 +14,7 @@ const SESSION_MS = 10 * 60_000;
 export const TERMINAL_SCRIPT = String.raw`
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, rename, rm, stat } from "node:fs/promises";
+import { readFile, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { WebSocketServer } from "ws";
 
@@ -71,7 +71,7 @@ const redeem = async (ticket, origin) => {
   } catch {
     return null;
   } finally {
-    await rm(taken, { force: true });
+    await unlink(taken).catch(() => {});
   }
 };
 
