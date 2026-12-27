@@ -9,10 +9,10 @@ import { userConvexClient } from "./convex-client";
 import { STUB_MODEL, type StubChatRequest, startStubProvider, stubRole, systemPrompt } from "./stub-provider";
 
 /**
- * A whole swarm run (ADR 0013) on a stubbed BYOK key: the orchestrator
- * delegates two pages, each worker writes its own file, and the orchestrator
- * checks the build and replies. Needs the Inngest dev server serving this app,
- * as in `byok-agent-run.spec.ts`.
+ * A whole swarm run (ADR 0013, 0027) on a stubbed BYOK key: the orchestrator
+ * delegates two pages and says so, each worker writes its own file, and once
+ * both have reported the orchestrator checks the build and replies. Needs the
+ * Inngest dev server serving this app, as in `byok-agent-run.spec.ts`.
  */
 
 const PROMPT = "Build a pizzeria site with home and menu pages";
@@ -21,7 +21,9 @@ const TASKS = [
   { id: "menu", title: "Menu page", path: "src/pages/menu.ts" },
 ];
 const ORCHESTRATOR_REPLY = "The pizzeria site is ready.";
-const AGENT_REPLY = "Listed the files.";
+const STARTED_REPLY = "I started two helpers.";
+const QUESTION = "Will it have a dark mode?";
+const ANSWER = "Yes, both pages get one.";
 
 const DELEGATE = {
   name: "delegateTasks",
@@ -34,8 +36,14 @@ const DELEGATE = {
 const ownedPath = (request: StubChatRequest) =>
   systemPrompt(request).match(/## Your task: .+\nOwned paths: (.+)/)?.[1] ?? "";
 
+/** Calls and results lie after what the orchestrator is asked now. */
+const lastAsked = (request: StubChatRequest) =>
+  JSON.stringify(request.messages.findLast(({ role }) => role === "user")?.content ?? "");
+const allReported = (request: StubChatRequest) => JSON.stringify(request.messages).includes("All helpers have reported.");
 const calledCheckBuild = (request: StubChatRequest) =>
   JSON.stringify(request.messages).includes('"name":"checkBuild"');
+const orchestratorReply = (request: StubChatRequest) =>
+  allReported(request) ? ORCHESTRATOR_REPLY : lastAsked(request).includes(QUESTION) ? ANSWER : STARTED_REPLY;
 
 test.describe.serial("agent swarm run", () => {
   test.skip(!hasClerkCredentials(), "Needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
@@ -46,7 +54,7 @@ test.describe.serial("agent swarm run", () => {
   let page: Page;
   let keyId: Id<"aiProviderKeys"> | undefined;
   let projectId: Id<"projects"> | undefined;
-  /** Set by the cancel test: workers' model calls wait on it. */
+  /** Set while a test needs busy workers: their model calls wait on it. */
   let workerGate: Promise<void> | undefined;
 
   test.beforeAll(async ({ browser }) => {
@@ -54,19 +62,15 @@ test.describe.serial("agent swarm run", () => {
       toolCall: (request) => {
         const role = stubRole(request);
         if (role === "orchestrator") return DELEGATE;
-        if (role === "worker") {
-          const path = ownedPath(request);
-          return { name: "writeFiles", arguments: { files: [{ path, content: `export const page = "${path}";\n` }] } };
-        }
-        return { name: "listFiles", arguments: {} };
+        const path = ownedPath(request);
+        return { name: "writeFiles", arguments: { files: [{ path, content: `export const page = "${path}";\n` }] } };
       },
-      // The orchestrator checks the build once after delegating; the rest reply.
+      // The orchestrator checks the build once, when both have reported; all else is a reply.
       followUp: (request) =>
-        stubRole(request) === "orchestrator" && !calledCheckBuild(request) ? { name: "checkBuild", arguments: {} } : undefined,
-      reply: (request) => {
-        const role = stubRole(request);
-        return role === "worker" ? `Wrote ${ownedPath(request)}.` : role === "orchestrator" ? ORCHESTRATOR_REPLY : AGENT_REPLY;
-      },
+        stubRole(request) === "orchestrator" && allReported(request) && !calledCheckBuild(request)
+          ? { name: "checkBuild", arguments: {} }
+          : undefined,
+      reply: (request) => (stubRole(request) === "worker" ? `Wrote ${ownedPath(request)}.` : orchestratorReply(request)),
       hold: (request) => (stubRole(request) === "worker" ? workerGate : undefined),
     });
     page = await browser.newPage();
@@ -138,33 +142,54 @@ test.describe.serial("agent swarm run", () => {
     expect(errors.filter((error) => !error.includes("webcontainer-api.io"))).toEqual([]);
   });
 
-  test("a new message cancels a running swarm", async () => {
-    test.setTimeout(240_000);
+  /** Sends a swarm whose workers are held at their first model call until `test` lets them go. */
+  const withBusyWorkers = async (check: (release: () => void) => Promise<void>) => {
     let release!: () => void;
     workerGate = new Promise<void>((resolve) => {
       release = resolve;
     });
     try {
-      const { conversationId, model } = await sendSwarm();
+      await sendSwarm();
       for (const { title } of TASKS) {
         await expect(row(`Worker: ${title}, Running`)).toBeVisible({ timeout: 120_000 });
       }
-
-      // The composer is disabled mid-run, so this posts the next message the way it sends one.
-      const next = `swarm e2e follow-up ${Date.now()}`;
-      const response = await page.request.post("/api/messages", { data: { conversationId, message: next, model } });
-      expect(response.ok()).toBe(true);
-
-      await expect(row("Orchestrator: Coordinate the build, Cancelled")).toBeVisible({ timeout: 60_000 });
-      for (const { title } of TASKS) {
-        await expect(row(`Worker: ${title}, Cancelled`)).toBeVisible();
-      }
-      // The new message runs as a normal build.
-      await expect(page.getByText(AGENT_REPLY)).toBeVisible({ timeout: 120_000 });
+      await expect(page.getByText(STARTED_REPLY)).toBeVisible({ timeout: 60_000 });
+      await check(release);
     } finally {
       workerGate = undefined;
       release();
     }
+  };
+
+  test("the orchestrator answers a question while both workers are busy", async () => {
+    test.setTimeout(240_000);
+    await withBusyWorkers(async (release) => {
+      // Enter sends it straight to a swarm's orchestrator, without a choice first.
+      const input = page.getByRole("textbox", { name: "Message" });
+      await input.fill(QUESTION);
+      await input.press("Enter");
+      await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 60_000 });
+      for (const { title } of TASKS) {
+        await expect(row(`Worker: ${title}, Running`)).toBeVisible();
+      }
+
+      release();
+      await expect(page.getByText(ORCHESTRATOR_REPLY)).toBeVisible({ timeout: 120_000 });
+      for (const { title } of TASKS) {
+        await expect(page.getByText(`${title} finished`)).toBeVisible();
+      }
+    });
+  });
+
+  test("Stop ends a waiting orchestrator and its workers", async () => {
+    test.setTimeout(240_000);
+    await withBusyWorkers(async () => {
+      await page.getByRole("button", { name: "Stop", exact: true }).click();
+      await expect(row("Orchestrator: Coordinate the build, Cancelled")).toBeVisible({ timeout: 60_000 });
+      for (const { title } of TASKS) {
+        await expect(row(`Worker: ${title}, Cancelled`)).toBeVisible();
+      }
+    });
   });
 
   // ponytail: the kill switch (`SWARM_ENABLED`) is a Convex env var the e2e run can't flip; unit tests cover it.
