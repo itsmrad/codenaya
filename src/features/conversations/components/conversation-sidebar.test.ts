@@ -67,6 +67,7 @@ const toast = vi.hoisted(() =>
   Object.assign(vi.fn(), { error: vi.fn(), warning: vi.fn(), info: vi.fn(), success: vi.fn(), dismiss: vi.fn() }),
 );
 vi.mock("sonner", () => ({ toast }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 
 vi.mock("./chat-message", () => {
   const Message = ({ onRemember }: { onRemember?: () => void }) => {

@@ -77,10 +77,16 @@ Constraints from the code:
 - **Liveness.** Each worker turn upserts the parent's `turn-heartbeat` step, so the stalled
   and lost-run timers and the reaper work unchanged. Running tasks under a cancelled or
   finished parent show as cancelled; no extra row writes.
-- **UI.** A swarm message's run block shows an agent board: the orchestrator (the parent run)
-  plus one row per `agentTasks` row from `listForMessage`, each with its role, model, task,
-  status and elapsed time, the files it touched (from its steps) and an expandable log. The
-  composer toggles Build / Plan / Swarm.
+- **UI.** The orchestrator's run reads like any other run. Where it called `delegateTasks`, it has
+  one line per helper (`agentTasks` rows from `listForMessage`): title, status, elapsed time. A
+  sub-orchestrator's line has the number of its workers, which are listed in its own window. A line
+  opens the helper's window in the chat's place: the brief as the first message, the same run
+  component on the task's steps, then its report or error, and Stop or Repeat where the message box
+  would be. The open helper is in the address (`?helper=<message>.<task>`), so the browser's Back
+  leaves it. The chat stays mounted underneath, which keeps its scroll position and draft. The
+  lines take their place in the run as `AgentRun`'s `added` messages, open to other short items.
+  The Board workspace mode lists the same lines and opens the same window. The composer toggles
+  Build / Plan / Swarm.
 - **e2e.** `e2e/stub-provider.ts` tells roles apart with `stubRole`: a worker's system prompt
   contains `SWARM_WORKER_MARKER` (`"[swarm-worker]"`, which `SWARM_WORKER_NOTE` must include),
   and the orchestrator is offered `delegateTasks`. Tool-call ids are random so concurrent

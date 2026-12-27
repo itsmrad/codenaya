@@ -144,7 +144,7 @@ export const listOwnPending = query({
   args: {},
   returns: v.array(
     rowValidator
-      .pick("projectId", "conversationId", "messageId", "question", "detail", "options", "allowText", "envVarName", "expiresAt")
+      .pick("projectId", "conversationId", "messageId", "agentTaskId", "question", "detail", "options", "allowText", "envVarName", "expiresAt")
       .extend({ _id: v.id("runQuestions"), projectName: v.string() }),
   ),
   handler: async (ctx) => {
@@ -156,13 +156,14 @@ export const listOwnPending = query({
 
     const listed = await Promise.all(
       pending.map(async (row) => {
-        const { _id, projectId, conversationId, messageId, question, detail, options, allowText, envVarName, expiresAt } = row;
+        const { _id, projectId, conversationId, messageId, agentTaskId, question, detail, options, allowText, envVarName, expiresAt } = row;
         const project = await ctx.db.get("projects", projectId);
         if (!project || project.deletingAt !== undefined || project.ownerId !== subject) return null;
         if (await askerEnded(ctx, row)) return null;
         return {
           _id, projectId, projectName: project.name, conversationId, messageId,
           question, detail, options, allowText, expiresAt,
+          ...(agentTaskId === undefined ? {} : { agentTaskId }),
           ...(envVarName === undefined ? {} : { envVarName }),
         };
       }),

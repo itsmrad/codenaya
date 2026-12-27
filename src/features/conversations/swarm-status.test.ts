@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { AgentStep } from "./agent-steps";
 import { FOUNDATION_MAX_STEPS } from "./constants";
-import { groupSwarmTasks, type SwarmTask, swarmElapsed, swarmHeader, swarmRowStart, swarmSelfCheckStatus, swarmSoloReason, swarmTaskStatus } from "./swarm-status";
+import { groupSwarmTasks, handedOutAt, helperPath, helperStatus, type SwarmTask, swarmElapsed, swarmHeader, swarmRowStart, swarmSelfCheckStatus, swarmSoloReason, swarmTaskStatus } from "./swarm-status";
 
 describe("swarmTaskStatus", () => {
   it.each(["completed", "cancelled"] as const)("cancels unfinished tasks under a %s parent", (parent) => {
@@ -20,7 +20,7 @@ describe("swarmTaskStatus", () => {
 
 describe("swarm header", () => {
   const task = (status: SwarmTask["status"], role: SwarmTask["role"] = "worker"): SwarmTask => ({
-    _id: "row" as Id<"agentTasks">, brief: "", ownedPaths: [], taskId: "task", role, title: "Build navigation", model: "Haiku 5.5", status, steps: [], updatedAt: 0,
+    _id: "row" as Id<"agentTasks">, _creationTime: 0, brief: "", ownedPaths: [], taskId: "task", role, title: "Build navigation", model: "Haiku 5.5", status, steps: [], updatedAt: 0,
   });
 
   it("counts workers and finished tasks, excluding the parent run", () => {
@@ -96,7 +96,7 @@ describe("swarmRowStart", () => {
 
 describe("groupSwarmTasks", () => {
   const task = (taskId: string, role: SwarmTask["role"] = "worker", parentTaskId?: string): SwarmTask => ({
-    _id: taskId as Id<"agentTasks">, brief: "", ownedPaths: [], taskId, role, parentTaskId, title: taskId, model: "Haiku 5.5", status: "queued", steps: [], updatedAt: 0,
+    _id: taskId as Id<"agentTasks">, _creationTime: 0, brief: "", ownedPaths: [], taskId, role, parentTaskId, title: taskId, model: "Haiku 5.5", status: "queued", steps: [], updatedAt: 0,
   });
 
   it("groups children arriving after other roots under their lead, preserving sibling order", () => {
@@ -117,6 +117,33 @@ describe("groupSwarmTasks", () => {
       { task: orphan, children: [] }, { task: lead, children: [child] },
     ]);
     expect(groupSwarmTasks([])).toEqual([]);
+  });
+});
+
+describe("a helper's window", () => {
+  const task = (id: string, more: Partial<SwarmTask> = {}): SwarmTask => ({
+    _id: id as Id<"agentTasks">, _creationTime: 7, brief: "", ownedPaths: [], taskId: id, role: "worker", title: id, model: "Haiku 5.5", status: "running", steps: [], updatedAt: 0, ...more,
+  });
+
+  it("opens over its lead's, and alone without one", () => {
+    const lead = task("lead", { role: "sub-orchestrator" });
+    const child = task("child", { parentTaskId: "lead" });
+    const direct = task("direct");
+    expect(helperPath([lead, child, direct], "child")).toEqual([lead, child]);
+    expect(helperPath([lead, child, direct], "lead")).toEqual([lead]);
+    expect(helperPath([lead, child, direct], "direct")).toEqual([direct]);
+    expect(helperPath([lead, child, direct], "gone")).toEqual([]);
+  });
+
+  it("calls a helper the user stopped stopped, and one its run left open cancelled", () => {
+    expect(helperStatus({ status: "error", stoppedByUser: true }, "processing")).toBe("stopped");
+    expect(helperStatus({ status: "running" }, "cancelled")).toBe("cancelled");
+  });
+
+  it("stands right after the step that called it, not after one that was refused", () => {
+    const step = (id: string, status: AgentStep["status"], startedAt: number): AgentStep => ({ id, kind: "tool", tool: "delegateTasks", status, startedAt });
+    expect(handedOutAt([step("a", "done", 10), step("b", "error", 20)], [task("t")])).toBe(11);
+    expect(handedOutAt([step("b", "error", 20)], [task("t")])).toBe(7);
   });
 });
 

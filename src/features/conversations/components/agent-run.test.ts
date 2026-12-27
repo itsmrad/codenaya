@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type AgentStep, BUILD_VERIFIED, FIRST_STEP_HINT_MS, SLOW_RUN_MS, turnHeartbeat } from "../agent-steps";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { rows as runRows } from "../run-rows";
 import { AgentRun, AgentRunLog } from "./agent-run";
 import { ProofPointList } from "./proof-point-list";
 import { RunTodoList } from "./run-todo-list";
@@ -173,7 +174,7 @@ describe("AgentRun while live", () => {
 describe("delegateTasks row", () => {
   const log = (status: AgentStep["status"]) =>
     renderToStaticMarkup(
-      createElement(AgentRunLog, { steps: [step("d", "delegateTasks", status, { targets: ["Hero section", "Pricing table", "Footer"] })], live: true }),
+      createElement(AgentRunLog, { list: runRows({ steps: [step("d", "delegateTasks", status, { targets: ["Hero section", "Pricing table", "Footer"] })] }, true), live: true }),
     );
 
   it("counts tasks while delegating and once delegated", () => {
@@ -191,7 +192,7 @@ describe("an unfinished step in an ended run", () => {
     header: renderToStaticMarkup(
       createElement(AgentRun, { steps, status: "cancelled", startedAt: 0, completedAt: 1_000, ...props }),
     ),
-    rows: renderToStaticMarkup(createElement(AgentRunLog, { steps, live: false, failed: props.failed })),
+    rows: renderToStaticMarkup(createElement(AgentRunLog, { list: runRows({ steps, failed: props.failed }, false), live: false })),
   });
 
   it("reads as stopped when the run was stopped, including in old messages", () => {

@@ -1,11 +1,11 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
 import type { AgentStep } from "./agent-steps";
 
-/** The agentTasks fields the board reads. */
+/** The agentTasks fields the chat and the board read. */
 export type SwarmTask = Pick<
   Doc<"agentTasks">,
   "taskId" | "parentTaskId" | "role" | "title" | "model" | "status" | "steps" | "summary" | "error" | "startedAt" | "endedAt" | "updatedAt" | "selfCheck"
-  | "_id" | "brief" | "ownedPaths" | "stoppedByUser"
+  | "_id" | "_creationTime" | "brief" | "ownedPaths" | "stoppedByUser"
 >;
 
 /** Depth-2 children follow their lead; incomplete subscriptions never hide orphan rows. */
@@ -31,6 +31,41 @@ export const swarmTaskStatus = (status: SwarmTask["status"] | "cancelled", paren
   parent !== "processing" && (status === "running" || status === "queued")
     ? "cancelled"
     : status;
+
+/** Where a helper stands. Its run's end ends it too, and one the user stopped alone is no failure. */
+export const helperStatus = (task: Pick<SwarmTask, "status" | "stoppedByUser">, parent: SwarmParentStatus) =>
+  task.stoppedByUser ? ("stopped" as const) : swarmTaskStatus(task.status, parent);
+
+export const HELPER_STATUS_LABELS: Record<ReturnType<typeof helperStatus>, string> = {
+  queued: "Queued",
+  running: "Running",
+  done: "Done",
+  error: "Failed",
+  stopped: "Stopped",
+  cancelled: "Cancelled",
+};
+
+/** How long a helper has worked, as a clock; undefined when it never started. */
+export const helperElapsed = (task: SwarmTask, message: Doc<"messages">, now: number) => {
+  const status = helperStatus(task, message.status ?? "completed");
+  const startedAt = swarmRowStart(task, status);
+  const live = status === "running" || status === "queued";
+  return startedAt === undefined ? undefined : swarmElapsed(startedAt, task.endedAt ?? (live ? now : message.completedAt ?? task.updatedAt));
+};
+
+/** From a lead down to the helper with this row id, or that helper alone; empty when there is none. */
+export const helperPath = (tasks: SwarmTask[], id: string | undefined): SwarmTask[] => {
+  const task = tasks.find(({ _id }) => _id === id);
+  if (!task) return [];
+  const lead = groupSwarmTasks(tasks).find(({ children }) => children.includes(task))?.task;
+  return lead ? [lead, task] : [task];
+};
+
+/** When a run handed out its work: the helpers' links stand right after that step. */
+export const handedOutAt = (steps: AgentStep[], tasks: SwarmTask[]) => {
+  const step = steps.findLast(({ tool, status }) => tool === "delegateTasks" && status !== "error");
+  return step ? step.startedAt + 1 : Math.min(...tasks.map(({ _creationTime }) => _creationTime));
+};
 
 /** A clock rather than prose keeps the board header compact. */
 export const swarmElapsed = (startedAt: number, endedAt: number) => {

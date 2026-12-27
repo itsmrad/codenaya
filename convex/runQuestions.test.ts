@@ -218,7 +218,7 @@ describe("the end of the run", () => {
     await askFor(one);
     const id = (await s.pending())[0]._id;
     await askFor(two);
-    expect(await s.pending()).toHaveLength(2);
+    expect((await s.pending()).map(({ agentTaskId }) => agentTaskId), "who asks").toEqual([one, two]);
 
     await s.t.run((ctx) => ctx.db.patch("agentTasks", one, { status }));
     expect(await s.pending()).toHaveLength(1);

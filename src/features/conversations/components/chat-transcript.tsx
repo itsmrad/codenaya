@@ -75,6 +75,8 @@ interface ChatTranscriptProps {
   /** Unset in a lead chat, which builds nothing itself. */
   onBuildPlan?: (message: string) => Promise<boolean>;
   onPlanMode: () => void;
+  /** A helper's window covers the chat. */
+  covered: boolean;
 }
 
 /** The chat's messages, and the note one of them can become. */
@@ -100,6 +102,7 @@ export const ChatTranscript = ({
   onRerun,
   onBuildPlan,
   onPlanMode,
+  covered,
 }: ChatTranscriptProps) => {
   const { openIntegrations } = useProjectIntegrations();
   // A next-step chip's IDE action; false when this page doesn't offer it, so
@@ -256,7 +259,7 @@ export const ChatTranscript = ({
               />
             )}
           </ConversationContent>
-          <TranscriptTools key={conversationId} conversationId={conversationId} messages={messages} panelRef={panelRef} />
+          <TranscriptTools key={conversationId} conversationId={conversationId} messages={messages} panelRef={panelRef} active={!covered} />
         </Conversation>
       )}
       {!botChat && <QuoteSelection panelRef={panelRef} draftKey={draftKey} />}

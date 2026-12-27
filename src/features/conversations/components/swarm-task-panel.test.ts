@@ -13,14 +13,14 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useMutation: () => stopTask }));
 
-import { SwarmTaskActions, SwarmTaskBrief } from "./swarm-task-panel";
+import { SwarmTaskActions } from "./swarm-task-panel";
 
 const message: Doc<"messages"> = {
   _id: "message" as Id<"messages">, _creationTime: 0, projectId: "p1" as Id<"projects">,
   conversationId: "c2" as Id<"conversations">, role: "assistant", content: "", status: "processing", mode: "swarm",
 };
 const task: SwarmTask = {
-  _id: "row" as Id<"agentTasks">, taskId: "hero", role: "worker", title: "Hero section", model: "Haiku", status: "running",
+  _id: "row" as Id<"agentTasks">, _creationTime: 0, taskId: "hero", role: "worker", title: "Hero section", model: "Haiku", status: "running",
   brief: "Build the hero. ".repeat(20), ownedPaths: ["src/hero.tsx", "src/hero"], steps: [], updatedAt: 0,
 };
 
@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   stopTask.mockReset().mockResolvedValue(null);
   toast.error.mockClear();
-  useChatStore.setState({ queuedMessage: null, sendPending: false, selectedConversations: { p1: "c1" as Id<"conversations"> } });
+  useChatStore.setState({ queuedMessage: null, sendPending: false });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -56,7 +56,7 @@ it("stops only the clicked helper, and says why when it can't", async () => {
   expect(button("Stop this helper").disabled).toBe(false);
 });
 
-it("sends a correction to the run's own chat, and keeps the text until it is sent", async () => {
+it("sends a correction, and keeps the text until it is sent", async () => {
   await render(createElement(SwarmTaskActions, { task: { ...task, status: "done" }, message: { ...message, status: "completed" } }));
   await click("Repeat or correct");
   const box = document.querySelector("textarea")!;
@@ -66,8 +66,7 @@ it("sends a correction to the run's own chat, and keeps the text until it is sen
   });
   await click("Send correction");
 
-  const { queuedMessage, selectedConversations, finishQueuedMessage } = useChatStore.getState();
-  expect(selectedConversations.p1).toBe("c2");
+  const { queuedMessage, finishQueuedMessage } = useChatStore.getState();
   expect(queuedMessage).toMatchObject({ projectId: "p1", text: expect.stringContaining("What should change:\nUse a dark photo") });
   expect(document.querySelector("textarea")).toBeNull();
   // One at a time: this message is still on its way.
@@ -78,13 +77,16 @@ it("sends a correction to the run's own chat, and keeps the text until it is sen
   expect(document.querySelector("textarea")!.value).toBe("Use a dark photo");
 });
 
-it("unfolds a long task, and opens files but not folders", async () => {
-  const onOpenFile = vi.fn();
-  await render(createElement(SwarmTaskBrief, { task, onOpenFile }));
-  expect(button("Show the whole task").getAttribute("aria-expanded")).toBe("false");
-  await click("Show the whole task");
-  expect(button("Show less").getAttribute("aria-expanded")).toBe("true");
-  await click("src/hero.tsx");
-  expect(onOpenFile.mock.calls).toEqual([["src/hero.tsx"]]);
-  expect(button("src/hero")).toBeUndefined();
+it.each([
+  ["running", "processing", "Stop this helper"], ["queued", "processing", "Stop this helper"], ["done", "processing", undefined],
+  ["error", "processing", undefined], ["done", "completed", "Repeat or correct"], ["error", "cancelled", "Repeat or correct"],
+] as const)("offers a %s helper of a %s run: %s", async (status, parent, action) => {
+  await render(createElement(SwarmTaskActions, { task: { ...task, status }, message: { ...message, status: parent } }));
+  expect([...document.querySelectorAll("button")].map((element) => element.textContent?.trim())).toEqual(action ? [action] : []);
+  expect(host.textContent?.includes("when the whole run is over")).toBe(!action);
+});
+
+it("says that a stopped helper still finishes its step", async () => {
+  await render(createElement(SwarmTaskActions, { task: { ...task, status: "error", stoppedByUser: true }, message }));
+  expect(host.textContent).toContain("Its current step still finishes.");
 });

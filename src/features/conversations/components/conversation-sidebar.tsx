@@ -3,15 +3,13 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ClockArrowUpIcon, HistoryIcon, ListXIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ClockArrowUpIcon, HistoryIcon, PlusIcon } from "lucide-react";
 import type { FileUIPart } from "ai";
 
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
 import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Button } from "@/components/ui/button";
 import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
-import { useIsMac } from "@/lib/hooks/use-is-mac";
-import { formatShortcutKey } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
 import { detectCredential } from "@/features/integrations/credential-guard";
@@ -30,6 +28,7 @@ import {
   useMessages,
   useRunState,
 } from "../hooks/use-conversations";
+import { closeHelper, useOpenHelper } from "../hooks/use-open-helper";
 import { useQuietChat } from "../hooks/use-quiet-chat";
 import { useOpenChat } from "../hooks/use-open-chat";
 import { useResend } from "../hooks/use-resend";
@@ -59,7 +58,9 @@ import { ChatComposer } from "./chat-composer";
 import { GoalRow } from "./chat-goal";
 import { ChatNotices } from "./chat-notices";
 import { ChatTranscript, type PendingMessage } from "./chat-transcript";
+import { ChatViewButtons } from "./chat-view-buttons";
 import { BotChatNote, RunRow, SendFailureRow } from "./composer-tray";
+import { HelperWindows, useHelperFocus } from "./helper-window";
 import { MessageQueueList } from "./message-queue-list";
 import type { ComposerMode } from "./plan-mode-toggle";
 import type { MessageMode } from "../plan-mode";
@@ -348,8 +349,15 @@ export const ConversationSidebar = ({
   // only when focus isn't elsewhere (a dialog or the editor), where Esc means
   // something else.
   const panelRef = useRef<HTMLDivElement>(null);
+  const helper = useOpenHelper(conversationMessages);
+  const covered = helper !== null;
+  useHelperFocus(panelRef, helper?.path.at(-1)?._id);
+  // Coming back, the chat moves in from the other side. Not when it first shows.
+  const [wasCovered, setWasCovered] = useState(covered);
+  if (covered && !wasCovered) setWasCovered(true);
   useEffect(() => {
-    if (!canStop || stopping) return;
+    // In a helper's window Esc goes back.
+    if (!canStop || stopping || covered) return;
     const pressEscape = escapeToStop();
     const onKeyDown = (event: KeyboardEvent) => {
       const active = document.activeElement;
@@ -374,7 +382,7 @@ export const ConversationSidebar = ({
     };
     // handleCancel only depends on projectId and the message it stops.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canStop, stopping, stoppable?._id, projectId]);
+  }, [canStop, stopping, covered, stoppable?._id, projectId]);
 
   /** Puts a picked task in the message box of a new chat, to read and edit before it is sent. */
   const startFromTask = async (request: string) => {
@@ -388,9 +396,7 @@ export const ConversationSidebar = ({
     requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
   };
 
-  const { quiet, toggleQuiet } = useQuietChat();
-  const openFind = useChatStore((state) => state.openFind);
-  const isMac = useIsMac();
+  const { toggleQuiet } = useQuietChat();
   useProjectCommands({
     "new-conversation": () => {
       if (!creating.current) void handleCreateConversation();
@@ -531,6 +537,8 @@ export const ConversationSidebar = ({
           appendChatDraftText(draftKey, text);
           updateChatDraft(draftKey, { unconfirmed: true });
         }
+        // It is in the chat now. One that was refused leaves the user where they can send it again.
+        if (result === "sent" || result === "failed") closeHelper();
         return result;
       } finally {
         setPending(null);
@@ -747,7 +755,16 @@ export const ConversationSidebar = ({
         onRun={runAgain}
       />
       <LiveStepsPreload projectId={projectId} />
-      <div ref={panelRef} data-testid="chat-panel" className="@container flex flex-col h-full bg-sidebar">
+      <div data-testid="chat-panel" className="@container relative h-full overflow-hidden bg-sidebar">
+      {/* Stays in place under a helper's window, so its scroll position and the draft do too. */}
+      <div
+        ref={panelRef}
+        className={cn(
+          // Without a transition it is visible at once, so it can take the focus back.
+          "flex h-full flex-col transition-none",
+          covered ? "invisible" : wasCovered && "animate-in fade-in-0 slide-in-from-left-3 duration-200 motion-reduce:animate-none",
+        )}
+      >
         {/* As high as the top bar beside it, so one line runs under both. */}
         <div className={cn("flex shrink-0 items-center border-b pl-4 pr-2", actionsInSheet ? "h-10" : "h-13")}>
           {!actionsInSheet && (
@@ -759,29 +776,7 @@ export const ConversationSidebar = ({
             {activeConversation?.title ?? DEFAULT_CONVERSATION_TITLE}
           </div>
           <div className={actionsInSheet ? "hidden @3xl/ide:flex items-center" : "flex items-center"}>
-            {openFind && (
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Find in this chat"
-                title={`Find in this chat (${["mod", "f"].map((key) => formatShortcutKey(key, isMac)).join(isMac ? "" : "+")})`}
-                className="rounded-sm text-muted-foreground hover:text-foreground"
-                onClick={openFind}
-              >
-                <SearchIcon className="size-4" />
-              </Button>
-            )}
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Hide technical steps"
-              aria-pressed={quiet}
-              title={quiet ? "Show technical steps" : "Hide technical steps"}
-              className="rounded-sm text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
-              onClick={toggleQuiet}
-            >
-              <ListXIcon className="size-4" />
-            </Button>
+            <ChatViewButtons />
             <Button
               size="icon-sm"
               variant="ghost"
@@ -872,6 +867,7 @@ export const ConversationSidebar = ({
           }}
           // A lead chat always plans, and shows no switch for the mode the other chats use.
           onPlanMode={() => !isLead && setMode("plan")}
+          covered={covered}
         />
         {botChat ? (
           <BotChatNote onLeave={leaveBotChat}>{runRow}</BotChatNote>
@@ -902,6 +898,7 @@ export const ConversationSidebar = ({
               model={agentModel}
               mode={mode}
               continuingSwarm={processingMessage?.creditAdmission?.swarm === true}
+              covered={covered}
             />
           }
         >
@@ -953,6 +950,8 @@ export const ConversationSidebar = ({
           />
         </ChatComposer>
         )}
+      </div>
+      {helper && <HelperWindows helper={helper} draftKey={draftKey} onOpenFile={handleOpenFile} />}
       </div>
     </>
   );
