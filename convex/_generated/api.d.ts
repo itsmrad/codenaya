@@ -10,6 +10,7 @@
 
 import type * as activationEvents from "../activationEvents.js";
 import type * as admin from "../admin.js";
+import type * as agentMachines from "../agentMachines.js";
 import type * as agentTasks from "../agentTasks.js";
 import type * as aiProviders from "../aiProviders.js";
 import type * as auth from "../auth.js";
@@ -115,6 +116,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   activationEvents: typeof activationEvents;
   admin: typeof admin;
+  agentMachines: typeof agentMachines;
   agentTasks: typeof agentTasks;
   aiProviders: typeof aiProviders;
   auth: typeof auth;

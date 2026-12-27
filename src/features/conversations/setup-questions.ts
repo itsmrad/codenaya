@@ -2,13 +2,13 @@ import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "@/features/projects/instruction
 import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
 
 /**
- * Questions before the first build of an empty project (#344), for people who
+ * One question before the first build of an empty project (#344), for people who
  * have never heard of a database: what the app should do for them, never which
  * service does it. An answer that needs a service names it to the agent only
  * (`means`). Asked in the client before the first prompt is sent. Pure, so the
  * rules are unit-tested.
  * shortcut: keyword matching, not a model; misses unusual wording and most
- * languages, which then only get asked for the style. An `askUser` agent tool
+ * languages, which are then asked nothing. An `askUser` agent tool
  * can replace it later (#344, option A).
  */
 
@@ -38,18 +38,6 @@ const PURPOSE: SetupQuestion = {
   options: ["My shop or business", "To show my work", "A party or an event", "A club or a group", "Just for me"],
   ownWords: "My bakery, with prices and opening hours",
 };
-
-/** Its options are style worlds, which the window draws; the picked one is the answer `world`. */
-const STYLE: SetupQuestion = {
-  id: "style",
-  label: "Which of these feels like you?",
-  topic: "How it should feel",
-  options: [],
-  ownWords: "Like an old cookbook, with warm colors",
-};
-
-/** The run leaves out the line that starts with this topic when it looks for colours they asked for. */
-const WORLD = { id: "world", topic: "Style", means: undefined };
 
 const STORAGE = /\b(supabase|convex|firebase|neon|postgres\w*|mysql|sqlite|mongo\w*|airtable|google sheets?|local ?storage|in (the|my) browser)\b/i;
 
@@ -117,8 +105,8 @@ const NEEDS: readonly (SetupQuestion & { match: RegExp; settled: RegExp })[] = [
 ];
 
 /**
- * Words that say how it should look or feel. Common colours in a few languages; one that is
- * missed costs a question that can be left empty.
+ * Words that say how it should look or feel, and not what it is for. Common colours in a few
+ * languages; one that is missed only leaves out the question what it is for.
  */
 const LOOK = new RegExp(`(?<!\\p{L})(?:${[
   "look(?:s|ing)? like|styled?|theme|aesthetic|feel(?:s|ing)?|eyes|flashy|fancy",
@@ -129,8 +117,6 @@ const LOOK = new RegExp(`(?<!\\p{L})(?:${[
   "rouge|bleue?|verte?|jaune|violette?|noire?|blanche?|doux|douce|mignonn?e?|sobre",
   "gulabi|neela|hara|laal|safed|kaala|pyara|pyari|sundar|गुलाबी|नीला|हरा|लाल|सफेद|काला|प्यारा",
 ].join("|")})(?![\\p{L}\\p{M}])`, "iu");
-
-export const MAX_SETUP_QUESTIONS = 3;
 
 /** Whoever writes this many words has said what matters to them, and is asked nothing. */
 export const ENOUGH_WORDS = 40;
@@ -147,26 +133,22 @@ const FILLER = new RegExp(`^(?:${[
 const wordsOf = (prompt: string) => prompt.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
 /**
- * The questions for a first prompt, one after the other and at most 3: what it is for, only when
- * they named nothing at all; which style, unless they said so or picked one (`hasLook`); and the
- * one thing the app needs to know. Empty means build straight away.
+ * The question for a first prompt: what it is for, when they named nothing at all, else the one
+ * thing the app needs to know. Never how it should look: that is read from their words. None
+ * means build straight away.
  */
-export function setupQuestionsFor(prompt: string, hasLook = false): SetupQuestion[] {
+export function setupQuestionFor(prompt: string): SetupQuestion | undefined {
   const words = wordsOf(prompt);
-  if (!words.length || words.length >= ENOUGH_WORDS) return [];
-  const need = NEEDS.find(({ match, settled }) => match.test(prompt) && !settled.test(prompt));
-  return [
-    ...(words.every((word) => FILLER.test(word) || LOOK.test(word)) ? [PURPOSE] : []),
-    ...(hasLook || LOOK.test(prompt) ? [] : [STYLE]),
-    ...(need ? [need] : []),
-  ];
+  if (!words.length || words.length >= ENOUGH_WORDS) return undefined;
+  if (words.every((word) => FILLER.test(word) || LOOK.test(word))) return PURPOSE;
+  return NEEDS.find(({ match, settled }) => match.test(prompt) && !settled.test(prompt));
 }
 
-/** Question id → chosen option or their own words, and `world` → the picked style. Unanswered questions are left out. */
+/** Question id → chosen option or their own words. An unanswered question is left out. */
 export type SetupAnswers = Record<string, string>;
 
 const decisionLines = (answers: SetupAnswers) =>
-  [PURPOSE, WORLD, STYLE, ...NEEDS].flatMap(({ id, topic, means }) => {
+  [PURPOSE, ...NEEDS].flatMap(({ id, topic, means }) => {
     const answer = answers[id]?.replace(/\s+/g, " ").trim().slice(0, MAX_OWN_WORDS);
     return answer ? [`- ${topic}: ${means?.[answer] ?? answer}`] : [];
   });

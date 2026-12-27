@@ -1,9 +1,8 @@
 import type { DesignKitName } from "./index";
 
 /**
- * What people call a kit in the style gallery. A kit is in the gallery once it has a
- * name here and a picture at `kitPicture`. Apart from the kits, whose code is far too
- * large for the page that shows the prompt box.
+ * What people call a kit. Apart from the kits, whose code is far too large for the page that
+ * shows the prompt box.
  */
 export const KIT_NAMES: Partial<Record<DesignKitName, string>> = {
   "warm-dashboard": "Warm dashboard",
@@ -42,8 +41,6 @@ export const KIT_NAMES: Partial<Record<DesignKitName, string>> = {
   "action-tiles": "Action tiles",
 };
 
-export const kitPicture = (name: DesignKitName) => `/design-kits/${name}.webp`;
-
-/** A kit people can pick; a saved draft may hold any text. */
+/** A kit with a name; a draft saved when kits could be picked may hold any text. */
 export const isPickableKit = (name: unknown): name is DesignKitName =>
   typeof name === "string" && Object.hasOwn(KIT_NAMES, name);

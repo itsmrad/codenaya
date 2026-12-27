@@ -31,6 +31,8 @@ export interface RunOptions extends RequestOptions {
   timeoutMs?: number;
   onStdout?: (data: string) => void;
   onStderr?: (data: string) => void;
+  /** The provider's default user when absent. Only E2B's differs from root. */
+  user?: "root";
 }
 
 export interface RunResult {
@@ -74,7 +76,7 @@ export interface Sandbox extends AccountRef {
    */
   start(command: string, opts?: Omit<RunOptions, "timeoutMs">): Promise<{ pid: number }>;
   /** Writes every file in one batch where the provider can; parent directories are created. */
-  writeFiles(files: { path: string; data: string | ArrayBuffer }[], opts?: RequestOptions): Promise<void>;
+  writeFiles(files: { path: string; data: string | ArrayBuffer }[], opts?: RequestOptions & Pick<RunOptions, "user">): Promise<void>;
   readFile(path: string, format: "text", opts?: RequestOptions): Promise<string>;
   readFile(path: string, format: "bytes", opts?: RequestOptions): Promise<Uint8Array>;
   /** Public https URL of `port` that the preview iframe can load, WebSocket upgrades included. */
@@ -95,6 +97,13 @@ export interface CreateOptions extends RequestOptions {
   metadata: SandboxMeta;
   /** Requests forwarded to a port carry `Host: localhost:<port>`, as the dev servers expect. */
   localHostHeader?: boolean;
+  /** At the end of its time it is paused, as by `pause`, not killed. Only for a provider with `pause`. */
+  pauseOnTimeout?: boolean;
+  /**
+   * Its ports answer without the provider's own access token, whatever the account's default. Not
+   * the provider's control port, through which commands run: that always asks for its token.
+   */
+  publicPorts?: boolean;
 }
 
 export interface SandboxProvider {
@@ -119,6 +128,8 @@ export interface SandboxProvider {
   pause?(id: string, opts?: RequestOptions): Promise<void>;
   /** A sandbox's tags, running or paused, without waking it. A provider with `pause` has it. */
   readMetadata?(id: string, opts?: RequestOptions): Promise<SandboxMeta>;
+  /** Like `list`, but every page, and paused sandboxes too. A provider with `pause` has it. */
+  listEvery?(metadata: SandboxMeta, opts?: RequestOptions): Promise<ListedSandbox[]>;
   // Swarm worker sandboxes only. A provider without them leaves all three out.
   snapshot?(sandbox: Sandbox, opts?: RequestOptions): Promise<string>;
   createFromSnapshot?(snapshotId: string, opts: Omit<CreateOptions, "image">): Promise<Sandbox>;

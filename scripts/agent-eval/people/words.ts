@@ -1,5 +1,5 @@
 import { openingPalette, pickDesignKit } from "../../../src/features/conversations/design-kits";
-import { setupQuestionsFor } from "../../../src/features/conversations/setup-questions";
+import { setupQuestionFor } from "../../../src/features/conversations/setup-questions";
 import type { Person } from "./people";
 
 /** Kits and palettes also depend on the project's id, so a person is tried as several projects. */
@@ -15,7 +15,7 @@ const hsl = (hex: string) => {
   return { hue: (sector * 60 + 360) % 360, saturation: range / (1 - Math.abs(2 * lightness - 1)), lightness };
 };
 
-/** What a person's words alone get wrong today: kit, colours and questions. */
+/** What a person's words alone get wrong today: kit, colours and question. */
 export const misses = ({ first, words = {} }: Person): string[] => {
   const found = new Set<string>();
   for (const seed of SEEDS) {
@@ -29,6 +29,7 @@ export const misses = ({ first, words = {} }: Person): string[] => {
     if (hue && !colours.some((colour) => colour.saturation > 0.2 && [0, 360].some((turn) => colour.hue + turn >= hue[0] && colour.hue + turn <= hue[1]))) found.add("not their colour");
     if (soft && colours.some(({ saturation, lightness }) => saturation > 0.8 && lightness > 0.35 && lightness < 0.68)) found.add("not soft");
   }
-  for (const { id } of setupQuestionsFor(first)) if (words.notAsked?.includes(id)) found.add(`asks about ${id}`);
+  const asked = setupQuestionFor(first)?.id;
+  if (asked && words.notAsked?.includes(asked)) found.add(`asks about ${asked}`);
   return [...found];
 };
