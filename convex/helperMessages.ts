@@ -23,8 +23,8 @@ const send = async (ctx: MutationCtx, task: Doc<"agentTasks">, message: { from: 
   if (!message.text.trim() || message.text.length > MAX_HELPER_MESSAGE_CHARS) throw appError("INVALID_ARGUMENT", "A message needs 1 to 600 characters");
   if (!await isWorking(ctx, task)) return "ended" as const;
   const mail = task.mail ?? [];
-  // The step that sends can run twice.
-  if (mail.some(({ from, text }) => from === message.from && text === message.text)) return "sent" as const;
+  // The step that sends can run twice. Once read, the same words are a new message: a second "Yes." answers a second question.
+  if (mail.some(({ from, text, readInTurn }) => from === message.from && text === message.text && readInTurn === undefined)) return "sent" as const;
   const limit = message.from === "helper" ? MAX_MESSAGES_FROM_HELPER : MAX_MESSAGES_TO_HELPER;
   if (mail.filter(({ from }) => from === message.from).length >= limit) return "full" as const;
   await ctx.db.patch("agentTasks", task._id, { mail: [...mail, message] });

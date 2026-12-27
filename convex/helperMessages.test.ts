@@ -82,6 +82,23 @@ test("the main agent's correction goes to one turn of that helper", async () => 
   expect(await items()).toEqual([["To Navigation: Make it blue.", nav]]);
 });
 
+test("the same words again are delivered once the first ones were read", async () => {
+  const { toMain, toHelper, byHelper, read, items, nav } = await setup();
+  await toHelper("nav", "Yes.");
+  expect(await byHelper(nav, 1)).toEqual(["Yes."]);
+  expect(await toHelper("nav", "Yes.")).toBe("sent");
+  // The step ran twice.
+  expect(await toHelper("nav", "Yes.")).toBe("sent");
+  expect(await byHelper(nav, 2)).toEqual(["Yes."]);
+  expect(await byHelper(nav, 3)).toEqual([]);
+  expect(await items()).toEqual([["To Navigation: Yes.", nav], ["To Navigation: Yes.", nav]]);
+
+  await toMain(nav, "Done?", true);
+  await read(4);
+  await toMain(nav, "Done?", true);
+  expect((await read(5)).messages).toMatchObject([{ text: "Done?" }]);
+});
+
 test("a correction that a helper ended without reading is in its report", async () => {
   const { toHelper, byHelper, finish, read, nav } = await setup();
   await toHelper("nav", "Make it blue.");

@@ -36,7 +36,8 @@ helper had finished the part it was about.
 ### Limits
 
 - **Per helper.** Two messages from each, three to each, 600 characters each. A third one is
-  refused in the helper's own turn and doesn't wake the main agent. A repeated one is stored once.
+  refused in the helper's own turn and doesn't wake the main agent. The same words again
+  are stored once while the first are unread, because the step that sends can run twice.
 - **Talk turns.** A helper that writes often doesn't multiply them, because three things bound them:
   - All news that is there is read in one turn, whatever number of helpers and events sent it. So
     messages that arrive during a turn cost one more turn together.
