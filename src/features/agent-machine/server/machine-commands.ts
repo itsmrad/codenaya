@@ -6,6 +6,7 @@ import type { Sandbox } from "@/features/sandbox-preview/server/provider/types";
 import type { MachineCommand } from "../machine";
 import packageJson from "../recipe/package.json";
 import packageLock from "../recipe/package-lock.json";
+import { RUNNER_SCRIPT, RUNS_DIR, RUN_SCRIPT, TOOLS_SCRIPT } from "./runner-script";
 import { MACHINE_DIR, SETUP_SCRIPT, TERMINAL_PORT } from "./setup-script";
 import { TERMINAL_SCRIPT } from "./terminal-script";
 
@@ -22,6 +23,9 @@ const FILES = [
   { path: `${MACHINE_DIR}/recipe/package.json`, data: JSON.stringify(packageJson, null, 2) },
   { path: `${MACHINE_DIR}/recipe/package-lock.json`, data: JSON.stringify(packageLock, null, 2) },
   { path: `${MACHINE_DIR}/recipe/terminal.mjs`, data: TERMINAL_SCRIPT },
+  { path: `${MACHINE_DIR}/recipe/run.sh`, data: RUN_SCRIPT },
+  { path: `${MACHINE_DIR}/recipe/runner.mjs`, data: RUNNER_SCRIPT },
+  { path: `${MACHINE_DIR}/recipe/tools.mjs`, data: TOOLS_SCRIPT },
   { path: `${MACHINE_DIR}/setup.sh`, data: SETUP_SCRIPT },
 ];
 /** Any change to the recipe is a new version, and an older machine is brought up to it. */
@@ -67,6 +71,17 @@ export const openTerminal = async (sandbox: Sandbox, { origin, command }: { orig
     await runOrThrow(sandbox, `bash -c 'for i in $(seq 100); do ${IS_LISTENING} && exit 0; sleep 0.1; done; exit 1'`, root(15_000));
   }
   return { ticket, url: (await sandbox.previewUrl(TERMINAL_PORT)).replace(/^http/, "ws") };
+};
+
+/**
+ * Runs one prompt with Claude Code and gives back its events, one JSON object a line. Nothing calls it yet:
+ * the next step sends the events to the chat instead of waiting for the end.
+ */
+export const runClaude = async (sandbox: Sandbox, input: { prompt: string; model?: string }, { timeoutMs = 120_000 } = {}) => {
+  const file = `${RUNS_DIR}/${randomBytes(12).toString("hex")}`;
+  await runOrThrow(sandbox, `install -d -m 700 ${RUNS_DIR}`, root(10_000));
+  await sandbox.writeFiles([{ path: file, data: JSON.stringify(input) }], { user: "root" });
+  return (await sandbox.run(`bash ${MACHINE_DIR}/recipe/run.sh ${file}`, root(timeoutMs))).stdout;
 };
 
 /** Null when Claude Code gave no clear answer. */

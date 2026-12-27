@@ -47,8 +47,8 @@ flock 9
 [ "$(cat version 2>/dev/null)" != "$VERSION" ] || exit 0
 rm -f version
 
-# An older version's terminal, before its files go.
-pkill -KILL -u agent || true
+# An older version's terminal, before its files go. And project code, which could swap a file for a link while root walks the disk.
+pkill -KILL -u agent,user || true
 
 # Project code runs as "user", Claude Code as "agent".
 id -u user >/dev/null 2>&1 || useradd -m -s /bin/bash user
@@ -86,7 +86,8 @@ case "$(uname -m)" in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) echo "no Cla
 ln -sfn "recipe/node_modules/@anthropic-ai/claude-agent-sdk-linux-$arch/claude" claude
 test -x claude
 
-install -d -o agent -g agent -m 700 /home/agent /home/agent/tmp
+install -d -o agent -g agent -m 700 /home/agent
+runuser -u agent -- mkdir -p -m 700 /home/agent/tmp
 
 # Everything below must fail for project code. One that works means this machine can't keep a login.
 runuser -u agent -- sh -c 'umask 077; echo check > /home/agent/.check'
