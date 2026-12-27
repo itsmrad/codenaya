@@ -74,6 +74,8 @@ pkill -KILL -x sshd || true
 rm -f /usr/sbin/sshd
 chown -R root:root /usr/local ${MACHINE_DIR}
 chmod -R go-w /usr/local ${MACHINE_DIR}
+# E2B's image leaves some of root's files, /etc/inittab for one, open to all.
+find / -xdev -type f -user root -perm /022 -exec chmod go-w {} +
 mkdir -p /etc/sysctl.d
 echo 'net.ipv4.ip_unprivileged_port_start=1024' > /etc/sysctl.d/90-agent-machine.conf
 sysctl -qw net.ipv4.ip_unprivileged_port_start=1024 2>/dev/null || true

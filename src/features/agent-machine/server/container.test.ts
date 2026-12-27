@@ -22,6 +22,7 @@ FROM node:22
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends sudo openssh-server sshpass >/dev/null
 RUN passwd -d root && useradd -m -s /bin/bash user && usermod -aG sudo user && passwd -d user \
  && echo "user ALL=(ALL:ALL) NOPASSWD: ALL" >> /etc/sudoers && chmod -R 777 /usr/local && mkdir -p /run/sshd /code && chmod 777 /code \
+ && touch /etc/inittab && chmod 666 /etc/inittab \\
  && printf 'PermitRootLogin yes\\nPermitEmptyPasswords yes\\nPasswordAuthentication yes\\n' > /etc/ssh/sshd_config.d/00-e2b.conf
 CMD ["sh", "-c", "/usr/sbin/sshd; exec sleep infinity"]
 `;
@@ -157,7 +158,7 @@ os.setxattr("/usr/bin/planted", "security.capability", struct.pack("<5I", 0x0200
       "ls /run/agent-machine/tickets", "touch /run/agent-machine/tickets/mine",
       `p=$(pgrep -u agent -f terminal.mjs) && cat /proc/$p/environ`, `p=$(pgrep -u agent -f terminal.mjs) && ls /proc/$p/cwd/`,
       `p=$(pgrep -u agent -f terminal.mjs) && kill -9 $p`,
-      `echo x > ${MACHINE_DIR}/recipe/terminal.mjs`, "echo x > /usr/local/bin/node", `mv ${MACHINE_DIR} /tmp/`,
+      `echo x > ${MACHINE_DIR}/recipe/terminal.mjs`, "echo x > /usr/local/bin/node", "echo x >> /etc/inittab", `mv ${MACHINE_DIR} /tmp/`,
       `find / -xdev -perm /6000 -type f 2>/dev/null | grep .`,
       `node -e 'require("net").createServer().on("error",()=>process.exit(1)).listen(${TERMINAL_PORT - 1},()=>process.exit(0))'`,
     ];
