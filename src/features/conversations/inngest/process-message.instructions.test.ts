@@ -17,7 +17,7 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
-import { CODING_AGENT_SYSTEM_PROMPT } from "./constants";
+import { CODING_AGENT_SYSTEM_PROMPT, codingPromptFor } from "./constants";
 import { drive, text } from "./process-message.driver";
 
 let project: { ownerId: string; instructions?: string };
@@ -82,7 +82,7 @@ describe("processMessage project instructions", () => {
     const prompt = await systemPrompt();
 
     expect(prompt).toContain(
-      `${CODING_AGENT_SYSTEM_PROMPT}\n\n## Project instructions (from the user)`,
+      `${codingPromptFor("<design_kit ", true)}\n\n## Project instructions (from the user)`,
     );
     expect(prompt).toContain(
       "<project_instructions>\nKeep the green brand colour.\n</project_instructions>",
