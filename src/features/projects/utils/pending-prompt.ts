@@ -17,6 +17,7 @@ export interface PendingPrompt {
   /** Omitted means build. */
   mode?: MessageMode;
   framework?: ProjectFramework;
+  /** Only in a draft from when a look could be picked. */
   designKit?: DesignKitName;
 }
 
@@ -24,7 +25,7 @@ let draftRevision = 0;
 
 const isMode = (value: unknown): value is MessageMode => value === PLAN_MODE || value === SWARM_MODE;
 
-/** Keep the mode and the style with the draft; a re-save (a failed retry) renews its one-hour window. */
+/** Keep the mode with the draft, and the look of an old one; a re-save (a failed retry) renews its one-hour window. */
 export const savePendingPrompt = (prompt: string, mode?: MessageMode, framework?: ProjectFramework, designKit?: DesignKitName) => {
   try {
     savePendingStart(PENDING_PROMPT_KEY, prompt, { mode, framework, designKit });

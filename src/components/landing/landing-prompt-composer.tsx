@@ -9,7 +9,6 @@ import type { PromptInputFile } from "@/components/ai-elements/prompt-input";
 import { SIGN_IN_URL } from "@/features/auth/constants";
 import type { ProjectFramework } from "@/features/projects/utils/project-framework";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
-import type { DesignKitName } from "@/features/conversations/design-kits";
 import { START_DRAFT_KEY, storedChatDraftKeys } from "@/features/conversations/store/clear-chat-drafts";
 import { PromptComposer } from "@/features/projects/components/prompt-composer";
 import { useLinkedPrompt } from "@/features/projects/hooks/use-linked-prompt";
@@ -39,7 +38,7 @@ const keepPictures = async (files: File[]) => {
 /**
  * The dashboard's prompt box for signed-out visitors: the prompt is kept
  * across the login screen and the dashboard creates its project afterwards,
- * with the picked model, mode, style and pictures. The dashboard's model chip and Enhance need an
+ * with the picked model, mode and pictures. The dashboard's model chip and Enhance need an
  * account, so this box has its own signed-out model picker instead.
  */
 export const LandingPromptComposer = ({
@@ -61,14 +60,14 @@ export const LandingPromptComposer = ({
     if (hasKeptPictures()) pictureStore().then((store) => store.loadDraftImages(START_DRAFT_KEY), () => {});
   }, []);
 
-  const handleSubmit = async (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName) => {
+  const handleSubmit = async (prompt: string, mode: ComposerMode, framework?: ProjectFramework) => {
     if (!(await keepPictures(pictures.flatMap(({ file }) => file ?? [])))) {
       toast.error("This browser can't keep your picture while you sign in. Remove it to go on, then attach it on your dashboard.");
       return false;
     }
     // Started here, so the dashboard must not fill it in as well.
     takePendingLinkedPrompt();
-    savePendingPrompt(prompt, mode === "build" ? undefined : mode, framework, designKit);
+    savePendingPrompt(prompt, mode === "build" ? undefined : mode, framework);
     router.push(SIGN_IN_URL);
     return true;
   };

@@ -19,6 +19,7 @@ import {
   releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
+import { expireAgentMachine } from "./agentMachines";
 import { profileOf } from "./creatorProfiles";
 import { markBillingDeleted } from "./billingDeletion";
 import { stopOwnerBotRuns, stopProjectBotRuns } from "./botRuns";
@@ -221,6 +222,7 @@ async function hideProjects(
     if (project.deletingAt === undefined) {
       await ctx.db.patch("projects", project._id, { deletingAt: now });
       await bumpEnvGeneration(ctx, project._id);
+      await expireAgentMachine(ctx, project._id);
       // `markDeleted` stopped the owner's runs, but one may have started here since.
       await stopProjectBotRuns(ctx, project._id);
       await stopProjectReplies(ctx, project._id);
@@ -235,7 +237,8 @@ async function hideProjects(
  * itself until nothing is left. Tables that store user-owned data must be
  * added here (project-scoped tables belong in `projectCascade.ts`). Not here on
  * purpose: `sandboxConnections`, whose rows `markDeleted` marks for removal and
- * which must outlive this purge until their sandboxes are stopped.
+ * which must outlive this purge until their sandboxes are stopped. `agentMachines`
+ * neither: `hideProjects` makes them due, and the sweep deletes each with its sandbox.
  */
 export const purgeUserData = internalMutation({
   // `cursor` is set while the projects are still being hidden (see `hideProjects`).

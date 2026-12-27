@@ -15,7 +15,7 @@ const write = (path: string, status: "done" | "running" = "done") => ({
   id: `write-${path}`, kind: "tool" as const, tool: "writeFiles", targets: [path], status, startedAt: Date.now(), endedAt: status === "done" ? Date.now() : undefined,
 });
 
-/** A running swarm: a lead with two workers, one that is done, one that failed and one that still works. */
+/** A running swarm whose main agent waits: a lead with two workers, one that is done, one that failed and one that still works. */
 const seed = async (app: App) => {
   const { t, projectId } = app;
   for (let index = 1; index <= 8; index++) {
@@ -26,7 +26,9 @@ const seed = async (app: App) => {
   const messageId = await app.message("assistant", "", { status: "processing", mode: "swarm" });
   const steps = (added: unknown[]) => t.mutation(api.system.upsertMessageSteps, { internalKey, messageId, steps: added as never });
   await steps([write("src/theme.css"), {
-    id: "delegate", kind: "tool", tool: "delegateTasks", targets: ["Footer", "Page sections", "Menu", "Map"], status: "running", startedAt: Date.now(),
+    id: "delegate", kind: "tool", tool: "delegateTasks", targets: ["Footer", "Page sections", "Menu", "Map"], status: "done", startedAt: Date.now(), endedAt: Date.now(),
+  }, {
+    id: "words-final-2", kind: "thinking", words: true, text: "I started four helpers. Ask me anything meanwhile.", status: "done", startedAt: Date.now() + 5,
   }]);
   const create = (tasks: (Omit<ReturnType<typeof worker>, "role"> & { role: "worker" | "sub-orchestrator"; parentTaskId?: string })[]) =>
     t.mutation(api.agentTasks.createTasks, { internalKey, messageId, projectId, byok: true, tasks });
@@ -60,21 +62,29 @@ const line = (app: App, title: string) => app.page.getByRole("button", { name: n
 const ended = (app: App, words: string) => app.page.getByRole("button", { name: words, exact: true });
 const windowOf = (app: App, title: string) => app.page.getByRole("region", { name: title, exact: true });
 const transcript = (app: App) => app.page.getByRole("log").first();
-const scrollTop = (log: Locator) => log.evaluate((element) => {
+/** Where a chat is scrolled to, and how far that is from its end. */
+const scrolled = (log: Locator) => log.evaluate((element) => {
   const scroller = [element, ...element.querySelectorAll("*")].find((candidate) => candidate.scrollHeight > candidate.clientHeight + 1 && getComputedStyle(candidate).overflowY !== "visible");
-  return scroller ? scroller.scrollTop : -1;
+  return scroller ? { top: scroller.scrollTop, left: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop } : { top: -1, left: 0 };
 });
+const scrollTop = async (log: Locator) => (await scrolled(log)).top;
+
+/** Opens the chat and waits until it has glided to its end: a click before that can land on the next line. */
+const openAtEnd = async (app: App) => {
+  await app.open();
+  await expect(ended(app, "Map failed")).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => (await scrolled(transcript(app))).left).toBeLessThan(3);
+};
 
 test("a running helper: watch it work, and come back to the same place and the same draft", async ({ app }) => {
   const { page } = app;
   const run = await seed(app);
-  await app.open();
+  await openAtEnd(app);
   await expect(line(app, "Footer")).toHaveAccessibleName("Open Footer, Running");
   await expect(line(app, "Page sections")).toHaveAccessibleName("Open Page sections, 2 workers, Running");
   await expect(line(app, "Hero section"), "a lead's worker is in the lead's window").toHaveCount(0);
   await expect(page.getByText("Build the footer for the bakery")).toHaveCount(0);
-  // The chat opens at its end.
-  await expect(ended(app, "Map failed")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("chat-panel").getByText("Waiting for helpers…")).toBeVisible();
   await app.look("helpers-chat-running");
 
   await app.box.fill("And make the bread bigger");
@@ -123,7 +133,7 @@ test("a running helper: watch it work, and come back to the same place and the s
 test("a finished and a failed helper, and what can be done with them after the run", async ({ app }) => {
   const { page } = app;
   const run = await seed(app);
-  await app.open();
+  await openAtEnd(app);
   await line(app, "Menu").click();
   const menu = windowOf(app, "Menu");
   await expect(menu.getByText("Prices are in euros")).toBeVisible();
@@ -151,7 +161,7 @@ test("a finished and a failed helper, and what can be done with them after the r
 test("a lead's workers are in its window, by keyboard alone, and a reload stays there", async ({ app }) => {
   const { page } = app;
   await seed(app);
-  await app.open();
+  await openAtEnd(app);
   await line(app, "Page sections").focus();
   await page.keyboard.press("Enter");
   const lead = windowOf(app, "Page sections");
@@ -182,8 +192,11 @@ test("a helper that asks says so in the chat, and is answered in either place", 
     options: [{ id: "yes", label: "Show the hours" }, { id: "no", label: "Leave them out" }], allowText: true, expiresAt: Date.now() + 600_000,
   });
   const statuses = () => t.run(async (ctx) => (await ctx.db.query("runQuestions").collect()).map(({ status }) => status));
+  await openAtEnd(app);
+  // The chat has come to rest, so only the question's own room can cover its end.
+  await page.waitForTimeout(1000);
   await ask(run.footer, "Should the footer show the opening hours?");
-  await app.open();
+  await app.refresh();
   await expect(line(app, "Footer")).toHaveAccessibleName("Open Footer, Needs your answer");
   await expect(page.getByTestId("chat-panel").getByText("Should the footer show the opening hours?")).toBeVisible();
   await expect(ended(app, "Map failed"), "the question takes room, and the chat stays at its end").toBeInViewport({ ratio: 1 });
@@ -206,7 +219,7 @@ test("a helper that asks says so in the chat, and is answered in either place", 
 test("another chat leaves the helper's window, and a phone has room to touch", async ({ app, browserName }) => {
   const { page } = app;
   await seed(app);
-  await app.open();
+  await openAtEnd(app);
   if (app.phone) {
     for (const button of await page.locator("[data-helper]").all()) expect(await button.evaluate((element) => (element as HTMLElement).offsetHeight)).toBeGreaterThanOrEqual(44);
   }

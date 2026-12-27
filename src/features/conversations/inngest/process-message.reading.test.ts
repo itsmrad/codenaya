@@ -11,8 +11,10 @@ vi.mock("@/lib/convex-client", async () => {
 });
 
 import { inngest } from "@/inngest/client";
+import { blueprintMessage } from "../blueprint";
 import { designKitNote } from "../design-kits";
 import { parseStyle, worldNamed, worldsFor } from "../design-kits/style";
+import { withSetupAnswers } from "../setup-questions";
 import { PROOF_SYSTEM_PROMPT } from "./lib/proof-points";
 import { drive, text, toolCall } from "./process-message.driver";
 import { VITE_REACT_STARTER } from "./vite-starter";
@@ -92,6 +94,19 @@ describe("processMessage reads the person", () => {
     const sent = coder(inferenceBodies);
     expect(kitOf(sent)).toBe(worldsFor("professional clinic app", PROJECT)[0].kit);
     expect(sent).not.toContain("<the_user>");
+  });
+
+  // From the landing page, the dashboard and the New project window; with the setup answer; and from the plan window.
+  it.each([
+    ["as typed", REQUEST],
+    ["with the setup answer", withSetupAnswers("make me a website", { purpose: "my bakery" })],
+    ["with a plan", `${REQUEST}\n\n${blueprintMessage({ pages: [{ name: "Hives", about: "See every hive" }], data: [] })}`],
+  ])("composes a look from the words of a first message sent %s", async (_, words) => {
+    const { readings, inferenceBodies } = await drive(MODEL, BUILT, words, {}, { reading: answer({ style: {} }) });
+    expect(readings).toHaveLength(1);
+    const [{ kit, name: world, fonts }] = worldsFor(words, PROJECT);
+    expect(kitOf(coder(inferenceBodies))).toBe(kit);
+    expect(calls("system:saveStyleUsed").map(({ style }) => style)).toEqual([{ world, kit, fonts }]);
   });
 
   it("keeps the kit the user picked", async () => {

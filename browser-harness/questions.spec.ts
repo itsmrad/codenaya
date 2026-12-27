@@ -18,9 +18,11 @@ const lookInside = async (app: App, name: string) => {
   await app.look(name);
 };
 
-const started = ({ posts }: App) => posts.filter(({ path }) => path === "/api/projects/create-with-prompt").map(({ body }) => body as { prompt: string; styleWorld?: { name: string } });
+const started = ({ posts }: App) => posts.filter(({ path }) => path === "/api/projects/create-with-prompt").map(({ body }) => body as { prompt: string });
+/** Nothing in what is sent names a look: the run reads it from the words. */
+const LOOKS = /designKit|styleWorld/;
 
-test("a request that names nothing: what it is for, then the style, by keyboard alone", async ({ app }) => {
+test("a request that names nothing: what it is for, by keyboard alone", async ({ app }) => {
   const { page, projectId } = app;
   app.routes["/api/projects/create-with-prompt"] = () => ({ projectId });
   await start(app, "make me a website");
@@ -30,46 +32,23 @@ test("a request that names nothing: what it is for, then the style, by keyboard 
   await page.getByLabel("Or say it in your own words").fill("My small cafe by the sea");
   await page.keyboard.press("Enter");
 
-  const dialog = page.getByRole("dialog", { name: "Which of these feels like you?" });
-  await expect(dialog.getByRole("heading")).toBeFocused();
-  const cards = dialog.getByRole("radio");
-  await expect(cards).toHaveCount(5);
-  await expect(dialog.getByRole("radio", { name: "Choose for me" })).toBeChecked();
-  await lookInside(app, "questions-style");
-
-  const before = await cards.allInnerTexts();
-  await dialog.getByRole("button", { name: "Show me others" }).press("Enter");
-  await expect.poll(async () => (await cards.allInnerTexts()).filter((name) => before.includes(name))).toEqual(["Choose for me"]);
-  await cards.first().focus();
-  await page.keyboard.press("Space");
-  await expect(cards.first()).toBeChecked();
-  const world = (await cards.first().innerText()).trim();
-  await dialog.getByLabel("Or say it in your own words").fill("but with blue");
-  await lookInside(app, "questions-style-picked");
-  await page.keyboard.press("Enter");
-
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
   expect(started(app)).toEqual([expect.objectContaining({
-    prompt: `make me a website\n\nDecisions from setup:\n- What it is for: My small cafe by the sea\n- Style: ${world}\n- How it should feel: but with blue`,
-    styleWorld: { name: world, seed: expect.any(String) },
+    prompt: "make me a website\n\nDecisions from setup:\n- What it is for: My small cafe by the sea",
   })]);
+  expect(JSON.stringify(started(app))).not.toMatch(LOOKS);
 });
 
-test("a named thing: the style and the one need, back and forth, and Skip", async ({ app }) => {
+test("a named thing: only the one need, and Skip", async ({ app }) => {
   const { page, projectId } = app;
   app.routes["/api/projects/create-with-prompt"] = () => ({ projectId });
   await start(app, "a habit tracker");
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio").first().click();
-  await dialog.getByRole("button", { name: "Next" }).click();
   await expect(dialog.getByRole("heading", { name: "Should it remember things" })).toBeFocused();
   await lookInside(app, "questions-need");
-  await dialog.getByRole("button", { name: "Back" }).click();
-  await expect(dialog.getByRole("radio").first()).toBeChecked();
   await dialog.getByRole("button", { name: "Skip, just build" }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
   expect(started(app)[0].prompt).toBe("a habit tracker");
-  expect(started(app)[0]).not.toHaveProperty("styleWorld");
 });
 
 test("someone who says what it is and how it looks starts at once", async ({ app }) => {
@@ -78,4 +57,19 @@ test("someone who says what it is and how it looks starts at once", async ({ app
   await start(app, "a calm page in pink with the songs of my choir");
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
   expect(started(app)).toHaveLength(1);
+});
+
+test("the New project window: a thing without a look starts at once, and sends none", async ({ app }) => {
+  const { page, projectId } = app;
+  app.routes["/api/projects/create-with-prompt"] = () => ({ projectId });
+  await page.goto("/");
+  await expect(page.getByLabel("Describe what you want to build")).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Control+j");
+  const dialog = page.getByRole("dialog", { name: "What do you want to build?" });
+  await dialog.getByLabel("Describe what you want to build").fill("a page where my choir finds its songs");
+  await app.look("new-project");
+  await dialog.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
+  expect(started(app)).toHaveLength(1);
+  expect(JSON.stringify(started(app))).not.toMatch(LOOKS);
 });

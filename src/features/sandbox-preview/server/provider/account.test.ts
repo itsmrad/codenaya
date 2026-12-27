@@ -48,6 +48,7 @@ const e2b = vi.hoisted(() => {
         };
         return pages;
       }),
+      pause: vi.fn(async (id: string, opts: Opts) => { found(request("pause", opts, id).get(id)).state = "paused"; return true; }),
       kill: vi.fn(async (id: string, opts: Opts) => request("kill", opts, id).delete(id)),
       createSnapshot: vi.fn(async (id: string, opts: Opts) => {
         request("snapshot", opts, id);
@@ -73,7 +74,7 @@ vi.mock("e2b", () => ({
   TimeoutError: class extends Error {}, CommandExitError: class extends Error {},
 }));
 
-import { CONNECTION_TAG, EXPIRY_TAG } from "./account";
+import { CONNECTION_TAG, EXPIRY_TAG, KEPT_TAG } from "./account";
 import { createE2bProvider, openUserE2bProvider } from "./e2b";
 import { toPublicSandboxId } from "./ids";
 import { type Sandbox, SandboxConfigError, SandboxNotFoundError, SandboxTimeoutError, SandboxUnreachableError } from "./types";
@@ -179,6 +180,28 @@ describe("a user's account", () => {
     expect(lifetimes()).toHaveLength(3);
     // It can still be killed.
     expect(await conn1().kill("new")).toBe(true);
+  });
+
+  it("gives one that pauses at its timeout no end, and wakes it for a session at a time", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    await conn1("tpl").create({ ...TTL, metadata: {}, pauseOnTimeout: true });
+    expect(e2b.Sandbox.create.mock.calls[0][1].metadata).toEqual({ [CONNECTION_TAG]: "conn1", [KEPT_TAG]: "true" });
+    vi.advanceTimersByTime(30 * 24 * 3_600_000);
+    await conn1().connect("new", { timeoutMs: 24 * 3_600_000 });
+    expect(e2b.Sandbox.connect.mock.calls[0][1]).toMatchObject({ timeoutMs: 3_600_000 });
+  });
+
+  it("reads, pauses and finds only what it started", async () => {
+    rowsOf("key1").set("mine", row({ [CONNECTION_TAG]: "conn1", a: "1" }, "paused"));
+    expect(await conn1().readMetadata!("mine")).toMatchObject({ a: "1" });
+    expect(await conn1().listEvery!({ a: "1", [CONNECTION_TAG]: "conn9" })).toEqual([expect.objectContaining({ id: "mine", account: "conn1" })]);
+    for (const id of ["theirs", "other"]) {
+      await expect(conn1().readMetadata!(id)).rejects.toBeInstanceOf(SandboxNotFoundError);
+      await expect(conn1().pause!(id)).rejects.toBeInstanceOf(SandboxNotFoundError);
+    }
+    expect(e2b.calls.filter((call) => call.startsWith("pause"))).toEqual([]);
+    await conn1().pause!("same");
+    expect(e2b.calls.at(-1)).toBe("pause key1 same");
   });
 
   it("lists by the tag, over a caller's own value", async () => {

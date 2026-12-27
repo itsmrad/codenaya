@@ -102,7 +102,7 @@ describe("pending prompt", () => {
     expect(create).toHaveBeenLastCalledWith({ prompt: "A blog", mode: "plan", framework });
   });
 
-  it("keeps the picked style with the draft, and drops a name no picture has", async () => {
+  it("keeps the picked look of an older draft, and drops a name no picture has", async () => {
     savePendingPrompt("A blog", undefined, undefined, "arcade");
     const create = vi.fn().mockResolvedValue(false);
     await resumePendingPrompt(create);

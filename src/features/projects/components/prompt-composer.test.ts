@@ -2,7 +2,6 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from "rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PromptComposer, type PromptPictures } from "./prompt-composer";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputTools } from "@/components/ai-elements/prompt-input";
-import { StyleButton } from "@/features/conversations/components/style-button";
 import { Select, SelectTrigger } from "@/components/ui/select";
 
 const harness = vi.hoisted(() => {
@@ -66,7 +65,7 @@ it.each(["A Next.js blog", "Use TanStack Start for a blog"])("lets the prompt de
   expect(find(tree, Select)).toBeUndefined();
   expect(find(tree, SelectTrigger)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: prompt });
-  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined, undefined, undefined);
+  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined, undefined);
   expect(getItem).not.toHaveBeenCalled();
 });
 
@@ -76,30 +75,20 @@ it.each(["next", "vite", "tanstack-start"] as const)("passes through a landing/t
   const tree = PromptComposer({ onSubmit, initialFramework });
   expect(find(tree, Select)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: "A blog" });
-  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework, undefined, undefined);
+  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework, undefined);
 });
 
-it("sends the picked style, and neither shows nor sends one for a plan", async () => {
-  const onSubmit = vi.fn().mockResolvedValue(true);
-  const render = () => {
+it("has no control for a look, and offers the plan of the pages only for a plan", () => {
+  // The first button in the box, before Clear.
+  const first = (mode: "build" | "plan", signedIn: boolean) => {
+    harness.states.length = 0;
     harness.resetCursor();
-    return PromptComposer({ onSubmit, initialPrompt: "A shop", initialDesignKit: "arcade" });
+    const button = find(PromptComposer({ onSubmit: vi.fn(), initialPrompt: "A shop", initialMode: mode, signedIn }), "button");
+    return button.props["aria-label"] ?? find(button, "span")?.props.children;
   };
-  const submit = () => (find(render(), PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: "A shop" });
-
-  expect(find(render(), StyleButton).props).toMatchObject({ value: "arcade", words: "A shop" });
-  (find(render(), StyleButton).props.onValueChange as (kit: string) => void)("bright-shop");
-  (find(render(), "mode-toggle").props.onModeChange as (mode: string) => void)("plan");
-  expect(find(render(), StyleButton)).toBeUndefined();
-  onSubmit.mockResolvedValueOnce(false);
-  await submit();
-  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "plan", undefined, undefined, undefined);
-
-  (find(render(), "mode-toggle").props.onModeChange as (mode: string) => void)("build");
-  await submit();
-  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "build", undefined, "bright-shop", undefined);
-  // The next app starts without it.
-  expect(find(render(), StyleButton).props.value).toBeUndefined();
+  expect(first("build", true)).toBeUndefined();
+  expect(first("plan", true)).toBe("Plan pages first");
+  for (const mode of ["build", "plan"] as const) expect(first(mode, false)).toBe("Clear prompt");
 });
 
 it("puts the modes and the model under the textarea, without a framework row or a counter", () => {
@@ -139,7 +128,7 @@ it("holds \"Plan pages first\" as Start for pictures, and keeps the box when the
       pictures: { fileState: [[file], vi.fn()], render: () => null, ...pictures },
     });
   };
-  // The first button in the box: the style button is not there for a plan.
+  // The first button in the box.
   const press = async (tree: ReactNode) => {
     const button = find(tree, "button");
     expect(find(button, "span").props.children).toBe("Plan pages first");
@@ -156,6 +145,6 @@ it("holds \"Plan pages first\" as Start for pictures, and keeps the box when the
 
   // It sends no files along, so a start that didn't happen must not look for them.
   expect(await press(render())).toBe(false);
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("Like this", "plan", undefined, undefined, true);
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("Like this", "plan", undefined, true);
   expect(find(render(), "textarea").props.value).toBe("Like this");
 });
