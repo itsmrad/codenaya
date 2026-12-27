@@ -2174,6 +2174,28 @@ export default defineSchema({
     .index("by_state_and_killAt", ["state", "killAt"]),
 
   /**
+   * Private machines that run Claude Code (convex/agentMachines.ts, ADR 0026). `signedIn` and its
+   * time are all we keep of a sign-in: no token, no account name.
+   */
+  agentMachines: defineTable({
+    ownerId: v.string(),
+    projectId: v.id("projects"),
+    provider: v.string(),
+    // The user's own sandbox account; absent means ours.
+    connectionId: v.optional(v.id("sandboxConnections")),
+    // The provider's own id; absent while it is being made.
+    sandboxId: v.optional(v.string()),
+    signedIn: v.optional(v.boolean()),
+    checkedAt: v.optional(v.number()),
+    lastUsedAt: v.number(),
+    // From here on it is out of use and to be deleted.
+    deleteAt: v.number(),
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_projectId", ["projectId"])
+    .index("by_deleteAt", ["deleteAt"]),
+
+  /**
    * Values redacted from MCP tool results, held so the agent can store one as an
    * env var by ref (`setEnvVarFromRef`) without seeing it. Bound to the project,
    * owner and run that produced it. Sealed even when public; expires after an

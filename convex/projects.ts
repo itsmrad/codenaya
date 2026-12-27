@@ -11,6 +11,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { copyCheckpointFiles, createCheckpoint, deleteCheckpoint, runningAgent } from "./checkpoints";
+import { expireAgentMachine } from "./agentMachines";
 import { verifyAuth } from "./auth";
 import { stopProjectBotRuns } from "./botRuns";
 import { appError } from "./errors";
@@ -695,6 +696,7 @@ export const remove = mutation({
     await stopProjectBotRuns(ctx, args.id);
     await stopProjectReplies(ctx, args.id);
     await bumpEnvGeneration(ctx, args.id);
+    await expireAgentMachine(ctx, args.id);
     await ctx.scheduler.runAfter(0, internal.projects.deleteBatch, {
       id: args.id,
     });
