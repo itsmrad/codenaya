@@ -4,14 +4,15 @@ import { KILL_TIMEOUT_MS, getOwnedConnection, openConnection } from "@/features/
 import { parseProviderConfig } from "@/features/sandbox-preview/server/provider/config";
 import { getProvider } from "@/features/sandbox-preview/server/provider/registry";
 import {
-  type ProviderId, type Sandbox, SandboxConfigError, SandboxNotFoundError, type SandboxProvider,
+  type ProviderId, type Sandbox, SandboxAccountBlockedError, SandboxConfigError, SandboxImageNotFoundError, SandboxNotFoundError,
+  type SandboxProvider, SandboxRateLimitError,
 } from "@/features/sandbox-preview/server/provider/types";
 import { convex } from "@/lib/convex-client";
 import { errorLabel } from "@/lib/convex-error";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
-import type { MachineCommand } from "../machine";
+import { MACHINE_START_MS, type MachineCommand } from "../machine";
 import { isAgentMachinesEnabled } from "./config";
 import { openTerminal, readSignIn, setUpMachine, signOutMachine, stopAgent } from "./machine-commands";
 
@@ -97,31 +98,43 @@ const inspect = async (internalKey: string, machine: Machine) => {
   }
 };
 
-/** Kills the machine and all else tagged as it, which finds one whose id was never saved. False: the sweep tries again. */
-const killMachine = async (internalKey: string, machine: Machine) => {
-  let isDeleted = false;
-  try {
-    const provider = await providerOf(internalKey, machine);
-    if (provider) {
-      const tagged = await provider.listEvery!({ [MACHINE_TAG]: machine._id }, { requestTimeoutMs: KILL_TIMEOUT_MS });
-      const ids = new Set([...tagged.map(({ id }) => id), ...(machine.sandboxId ? [machine.sandboxId] : [])]);
-      await Promise.all([...ids].map(async (id) => {
-        await provider.kill(id, { requestTimeoutMs: KILL_TIMEOUT_MS });
-        // Its disk has the login, so a kill counts only once a read no longer finds it.
-        const isLeft = await provider.readMetadata!(id, { requestTimeoutMs: REQUEST_TIMEOUT_MS }).then(() => true, (error: unknown) => {
-          if (error instanceof SandboxNotFoundError) return false;
-          throw error;
-        });
-        if (isLeft) throw new Error("The provider still has the machine after its kill");
-      }));
-    }
-    isDeleted = true;
-  } catch (error) {
+/** Kills the machine and all else tagged as it, which finds one whose id was never saved. Throws unless all are gone. */
+const killTagged = async (provider: SandboxProvider, machineId: Id<"agentMachines">, sandboxId?: string) => {
+  const tagged = await provider.listEvery!({ [MACHINE_TAG]: machineId }, { requestTimeoutMs: KILL_TIMEOUT_MS });
+  const ids = new Set([...tagged.map(({ id }) => id), ...(sandboxId ? [sandboxId] : [])]);
+  await Promise.all([...ids].map(async (id) => {
+    await provider.kill(id, { requestTimeoutMs: KILL_TIMEOUT_MS });
+    // Its disk has the login, so a kill counts only once a read no longer finds it.
+    const isLeft = await provider.readMetadata!(id, { requestTimeoutMs: REQUEST_TIMEOUT_MS }).then(() => true, (error: unknown) => {
+      if (error instanceof SandboxNotFoundError) return false;
+      throw error;
+    });
+    if (isLeft) throw new Error("The provider still has the machine after its kill");
+  }));
+};
+
+/** Kills what `kill` does and drops the row when that proves the machine is gone. False: the sweep tries again. */
+const dropMachine = async (internalKey: string, machineId: Id<"agentMachines">, kill: () => Promise<boolean>) => {
+  const isDeleted = await kill().catch((error: unknown) => {
     console.warn("[agent-machine] Could not delete a machine; the sweep tries again", errorLabel(error));
-  }
-  await convex.mutation(api.agentMachines.recordDelete, { internalKey, machineId: machine._id, isDeleted });
+    return false;
+  });
+  await convex.mutation(api.agentMachines.recordDelete, { internalKey, machineId, isDeleted });
   return isDeleted;
 };
+
+/** Deletes a machine that its row describes. */
+const killMachine = (internalKey: string, machine: Machine) =>
+  dropMachine(internalKey, machine._id, async () => {
+    const provider = await providerOf(internalKey, machine);
+    if (provider) await killTagged(provider, machine._id, machine.sandboxId);
+    // Its sandbox may still be on the way: finding none proves nothing, and without the row nobody would look again.
+    return machine.sandboxId !== undefined || Date.now() - machine._creationTime > MACHINE_START_MS;
+  });
+
+/** A create that the provider refused made nothing. After any other failure there may be a sandbox we never heard of. */
+const isRefusal = (error: unknown) =>
+  [SandboxConfigError, SandboxAccountBlockedError, SandboxImageNotFoundError, SandboxRateLimitError].some((refusal) => error instanceof refusal);
 
 /** Only this user's, and only while they may use it: a connection can be removed or switched off. */
 const assertUsable = async ({ userId }: MachineCaller, { provider, connectionId }: Machine) => {
@@ -131,10 +144,11 @@ const assertUsable = async ({ userId }: MachineCaller, { provider, connectionId 
 };
 
 /**
- * A new machine, ready for its terminal. Any failure deletes it: nobody signed in on it yet.
+ * A new machine, set up and saved. Any failure kills its sandbox: nobody signed in on it yet. The kill goes by the
+ * sandbox we hold and not by the row, which can be out of use, or its project gone, before the sandbox is there.
  * `onChosen` learns of the user's own account before it is used, to explain a failure there.
  */
-const createMachine = async (caller: MachineCaller, onChosen: (chosen: ChosenAccount) => void): Promise<{ machineId: Id<"agentMachines">; sandbox: Sandbox }> => {
+const createMachine = async (caller: MachineCaller, onChosen: (chosen: ChosenAccount) => void): Promise<Sandbox> => {
   const { internalKey, userId, projectId } = caller;
   const chosen = await openChosenAccount({ userId, projectId: projectId as Id<"projects"> });
   if (chosen) onChosen(chosen);
@@ -142,8 +156,9 @@ const createMachine = async (caller: MachineCaller, onChosen: (chosen: ChosenAcc
   const machineId = await convex.mutation(api.agentMachines.reserve, {
     ...ownerOf(caller), provider: provider.id, connectionId: chosen?.row._id,
   });
+  let sandbox: Sandbox | undefined;
   try {
-    const sandbox = await provider.create({
+    sandbox = await provider.create({
       timeoutMs: AWAKE_MS,
       requestTimeoutMs: CREATE_TIMEOUT_MS,
       metadata: { [MACHINE_TAG]: machineId, [OWNER_TAG]: userId, machineProject: projectId },
@@ -152,11 +167,24 @@ const createMachine = async (caller: MachineCaller, onChosen: (chosen: ChosenAcc
     });
     if (chosen) await assertStillConnected(chosen);
     await setUpMachine(sandbox);
-    return { machineId, sandbox };
+    await saveOpen(internalKey, machineId, sandbox);
+    return sandbox;
   } catch (error) {
-    const machine = await convex.mutation(api.agentMachines.beginDelete, ownerOf(caller));
-    if (machine) await killMachine(internalKey, machine);
+    await dropMachine(internalKey, machineId, async () => {
+      await killTagged(provider, machineId, sandbox?.id);
+      return sandbox !== undefined || isRefusal(error);
+    }).catch((failure: unknown) => {
+      // The row is still there, and comes due. What went wrong first is what the user is told.
+      console.warn("[agent-machine] Could not record a failed start", errorLabel(failure));
+    });
     throw error;
+  }
+};
+
+/** Before any ticket: a machine that was deleted meanwhile must take no sign-in. */
+const saveOpen = async (internalKey: string, machineId: Id<"agentMachines">, sandbox: Sandbox) => {
+  if (!(await convex.mutation(api.agentMachines.recordOpen, { internalKey, machineId, sandboxId: sandbox.id }))) {
+    throw new MachineBusyError("The machine is being deleted");
   }
 };
 
@@ -171,18 +199,15 @@ export const openMachine = async (
   if (machine && !machine.sandboxId) throw new MachineBusyError("The machine is being made");
   if (machine) await assertUsable(caller, machine);
 
-  let opened = machine && (await wake(internalKey, machine).then((sandbox) => sandbox && { machineId: machine._id, sandbox }));
-  if (opened) await setUpMachine(opened.sandbox);
-  else {
+  let sandbox = machine && (await wake(internalKey, machine));
+  if (machine && sandbox) {
+    await setUpMachine(sandbox);
+    // Whoever deleted it meanwhile knew its id, and kills it.
+    await saveOpen(internalKey, machine._id, sandbox);
+  } else {
     // Gone at the provider, and its sign-in with it.
     if (machine && !(await killMachine(internalKey, machine))) throw new MachineBusyError("The machine is being deleted");
-    opened = await createMachine(caller, onChosen);
-  }
-
-  const { machineId, sandbox } = opened;
-  // Before the ticket: a machine that was deleted meanwhile must take no sign-in.
-  if (!(await convex.mutation(api.agentMachines.recordOpen, { internalKey, machineId, sandboxId: sandbox.id }))) {
-    throw new MachineBusyError("The machine is being deleted");
+    sandbox = await createMachine(caller, onChosen);
   }
   return openTerminal(sandbox, terminal);
 };

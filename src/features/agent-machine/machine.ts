@@ -5,6 +5,9 @@ export const MAX_AGENT_MACHINES = 3;
 /** Deleted after this long without use. */
 export const AGENT_MACHINE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
+/** Longer than any start. Until then a row without a sandbox may still get one, afterwards its start failed. */
+export const MACHINE_START_MS = 10 * 60 * 1000;
+
 /**
  * What a machine's terminal can run. "login" is Claude Code's own `claude auth login`; "other" is
  * Claude Code itself, whose login screen has every other method. We may not leave any out.

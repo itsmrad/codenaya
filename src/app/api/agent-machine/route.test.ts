@@ -12,6 +12,7 @@ const e2b = vi.hoisted(() => {
   type Box = { metadata: Record<string, string>; state: "running" | "paused"; commands: string[]; signedIn: boolean; opts: Record<string, unknown> };
   type Opts = { apiKey: string; metadata: Record<string, string>; timeoutMs?: number; query: { metadata: Record<string, string>; state?: string[] }; sandboxId: string };
   class NotFound extends Error {}
+  class RateLimit extends Error {}
   const accounts = new Map<string, Map<string, Box>>();
   const state = {
     nextId: 0,
@@ -67,20 +68,20 @@ const e2b = vi.hoisted(() => {
         .map(([sandboxId, box]) => ({ sandboxId, ...infoOf(box) })),
     }),
   });
-  return { accounts, state, Sandbox, NotFound };
+  return { accounts, state, Sandbox, NotFound, RateLimit };
 });
 const mocks = vi.hoisted(() => ({ convex: undefined as unknown, auth: vi.fn() }));
 
 vi.mock("e2b", () => {
   const error = () => class extends Error {};
-  return { Sandbox: e2b.Sandbox, SandboxNotFoundError: e2b.NotFound, AuthenticationError: error(), RateLimitError: error(), TimeoutError: error(), CommandExitError: error() };
+  return { Sandbox: e2b.Sandbox, SandboxNotFoundError: e2b.NotFound, AuthenticationError: error(), RateLimitError: e2b.RateLimit, TimeoutError: error(), CommandExitError: error() };
 });
 vi.mock("@/lib/convex-client", () => ({
   convex: new Proxy({}, { get: (_target, name: string) => Reflect.get(mocks.convex as object, name) }),
 }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 
-import { MAX_AGENT_MACHINES } from "@/features/agent-machine/machine";
+import { MACHINE_START_MS, MAX_AGENT_MACHINES } from "@/features/agent-machine/machine";
 import { sweepAgentMachines } from "@/features/agent-machine/server/machines";
 import { sealProviderKey } from "@/features/ai-providers/server/sealed-key";
 import { clearDekCache, resetSecretSealer } from "@/features/integrations/server/crypto";
@@ -294,11 +295,78 @@ describe("a machine's life", () => {
     expect(await rows()).toMatchObject([{ sandboxId: "box2" }]);
   });
 
-  it("gives no ticket for one that was deleted while it started", async () => {
-    e2b.state.before = async (what) => { if (what.includes("setup.sh")) await t.mutation(api.agentMachines.beginDelete, { internalKey, ownerId: ALICE, projectId: project }); };
-    expect((await open()).status).toBe(409);
+  describe("deleted while its sandbox is still on the way, so that a search finds none", () => {
+    const whileCreating = (work: () => Promise<unknown>) => {
+      e2b.state.before = async (what) => {
+        if (what !== "create") return;
+        e2b.state.before = () => {};
+        await work();
+      };
+    };
+    const nothingLeft = async () => { expect(boxes().size).toBe(0); expect(await rows()).toEqual([]); };
+
+    it("from a second tab", async () => {
+      whileCreating(async () => {
+        expect((await send({ action: "delete" })).body).toEqual({ deleted: false });
+        // Not even the sweep takes the search for proof.
+        await sweepAgentMachines(internalKey);
+        expect(boxes().size).toBe(0);
+        expect(await rows()).toHaveLength(1);
+      });
+      expect((await open()).status).toBe(409);
+      expect(e2b.state.calls).toContain("kill box1");
+      await nothingLeft();
+    });
+
+    it("with its project", async () => {
+      whileCreating(() => t.withIdentity({ subject: ALICE }).mutation(api.projects.remove, { id: project }));
+      expect((await open()).status).toBe(409);
+      await nothingLeft();
+    });
+
+    it("with its project, and then the setup fails too: that is what is logged", async () => {
+      whileCreating(async () => {
+        await t.withIdentity({ subject: ALICE }).mutation(api.projects.remove, { id: project });
+        e2b.state.before = (what) => { if (what.includes("setup.sh")) throw Object.assign(new Error("no"), { name: "SetupError" }); };
+      });
+      expect((await open()).status).toBe(502);
+      expect(inspect(logged.mock.calls)).toContain("SetupError");
+      expect(inspect(logged.mock.calls)).not.toContain("NOT_FOUND");
+      await nothingLeft();
+    });
+
+    it("and its kill fails: the row stays for the sweep", async () => {
+      whileCreating(async () => {
+        await send({ action: "delete" });
+        e2b.state.before = (what) => { if (what === "kill") throw new Error("503"); };
+      });
+      expect((await open()).status).toBe(409);
+      expect(boxes().size).toBe(1);
+      e2b.state.before = () => {};
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + MACHINE_START_MS + 1 });
+      await sweepAgentMachines(internalKey);
+      await nothingLeft();
+    });
+  });
+
+  it("is looked for again when a create fails without saying whether it made one", async () => {
+    e2b.state.before = (what) => { if (what === "create") throw new Error("500"); };
+    expect((await open()).status).toBe(502);
+    const [{ _id }] = await rows();
+    // It turns up after all.
+    boxes().set("late", { metadata: { agentMachine: _id }, state: "paused", commands: [], signedIn: false, opts: {} });
+    e2b.state.before = () => {};
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + MACHINE_START_MS + 1 });
     await sweepAgentMachines(internalKey);
     expect(boxes().size).toBe(0);
+    expect(await rows()).toEqual([]);
+  });
+
+  it("can be tried again at once when the provider refused to make it", async () => {
+    e2b.state.before = (what) => { if (what === "create") throw new e2b.RateLimit("429"); };
+    expect((await open()).status).toBe(502);
+    e2b.state.before = () => {};
+    expect((await open()).status).toBe(200);
   });
 
   it("isn't opened with another machine's id", async () => {

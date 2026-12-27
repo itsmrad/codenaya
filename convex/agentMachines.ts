@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import { AGENT_MACHINE_TTL_MS, MAX_AGENT_MACHINES } from "../src/features/agent-machine/machine";
+import { AGENT_MACHINE_TTL_MS, MACHINE_START_MS, MAX_AGENT_MACHINES } from "../src/features/agent-machine/machine";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
@@ -17,8 +17,6 @@ import schema from "./schema";
  * can leave a machine that nobody knows of. From `deleteAt` on it is out of use, and the sweep deletes it.
  */
 
-/** A row without a sandbox after this long is a start that failed. Longer than any start. */
-const CREATE_MS = 10 * 60 * 1000;
 /** Due rows one sweep takes; the next takes the rest. */
 const SWEEP_BATCH = 25;
 
@@ -94,7 +92,7 @@ export const reserve = mutation({
     if (rows.length === MAX_AGENT_MACHINES) throw appError("LIMIT_EXCEEDED", "Too many machines");
     const now = Date.now();
     return ctx.db.insert("agentMachines", {
-      ownerId, projectId: projectId as Id<"projects">, provider, connectionId, lastUsedAt: now, deleteAt: now + CREATE_MS,
+      ownerId, projectId: projectId as Id<"projects">, provider, connectionId, lastUsedAt: now, deleteAt: now + MACHINE_START_MS,
     });
   },
 });
