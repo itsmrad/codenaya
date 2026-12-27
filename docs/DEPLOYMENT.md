@@ -124,6 +124,22 @@ paused sandboxes: nobody has confirmed that yet.
 - **Turning it off.** Set it to anything else and redeploy: the next sweeps kill every paused
   preview. Keep `E2B_API_KEY` set until then, since a paused sandbox never ends on its own.
 
+## Agent machines
+
+Off by default. With `AGENT_MACHINES=true` (Next and Inngest read the same variable) a user can set up a
+private machine for a project under Settings > Workspace and sign in to Claude Code there with their own account
+([ADR 0026](adr/0026-agent-machines.md)). Chats don't run on it yet.
+
+- **Before you turn it on.** Anthropic's Agent SDK docs ask for its approval before a product built on the SDK offers
+  claude.ai login. Get that first, and accept its Commercial Terms.
+- **What it needs.** `E2B_API_KEY` and the usual template. There is no template of its own to build.
+- **What it costs.** The sandbox time is yours: up to 3 machines per user, each awake for at most 10 minutes after it was
+  opened. Asleep they cost no compute; check what your plan charges for storage. They share your E2B concurrency
+  limit with the previews.
+- **Who can reach a sign-in.** Whoever holds `E2B_API_KEY` can open a machine as root. Treat the key like the sign-ins themselves.
+- **Turning it off.** Set it to anything else and redeploy: the next sweeps delete every machine and the sign-in on it. Keep
+  `E2B_API_KEY` set until then.
+
 ## Pinned pages
 
 Off by default. With `PINNED_PAGES_ENABLED=true` a user can pin up to 5 pages of a project,

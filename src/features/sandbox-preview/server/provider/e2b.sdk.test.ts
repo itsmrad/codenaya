@@ -160,6 +160,17 @@ describe("a user's key in the real E2B SDK", () => {
     }
   });
 
+  it("asks for a machine whose ports are open and whose control port is not", async () => {
+    serve();
+    await open().create({ ...create, publicPorts: true, pauseOnTimeout: true });
+    await open().create(create);
+    const [machine, preview] = await Promise.all(requests().map((request) => request.json()));
+    expect(machine).toMatchObject({ secure: true, network: { allowPublicTraffic: true }, autoPause: true });
+    expect(machine.autoResume?.enabled ?? false).toBe(false);
+    expect(preview.network).toBeUndefined();
+    expect(preview.autoPause ?? false).toBe(false);
+  });
+
   it("never reaches the sandbox itself, which is on E2B's public domain", async () => {
     serve();
     const sandbox = await open().connect("sbx1");

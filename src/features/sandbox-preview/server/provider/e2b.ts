@@ -249,7 +249,7 @@ interface E2bAccount {
 
 const e2bProvider = ({ connection, call, imageFor, isSnapshot }: E2bAccount): TaggedProvider => {
   const wrap = (sandbox: E2bSandbox) => fromE2bSandbox(sandbox, call);
-  const create = (from: string, { timeoutMs, metadata, requestTimeoutMs, localHostHeader }: Omit<CreateOptions, "image">) =>
+  const create = (from: string, { timeoutMs, metadata, requestTimeoutMs, localHostHeader, pauseOnTimeout, publicPorts }: Omit<CreateOptions, "image">) =>
     call(
       () =>
         E2bSandbox.create(from, {
@@ -257,7 +257,16 @@ const e2bProvider = ({ connection, call, imageFor, isSnapshot }: E2bAccount): Ta
           timeoutMs,
           metadata,
           requestTimeoutMs,
-          ...(localHostHeader && { network: { maskRequestHost: "localhost:${PORT}" } }),
+          ...((localHostHeader || publicPorts) && {
+            network: {
+              ...(localHostHeader && { maskRequestHost: "localhost:${PORT}" }),
+              ...(publicPorts && { allowPublicTraffic: true }),
+            },
+          }),
+          // Said out loud, though it is the SDK's default: without it anyone could run commands through its control port.
+          ...(publicPorts && { secure: true }),
+          // Without auto-resume: a request from the internet must not wake it.
+          ...(pauseOnTimeout && { lifecycle: { onTimeout: "pause" as const, autoResume: false } }),
         }),
       "create",
     ).then(wrap);
