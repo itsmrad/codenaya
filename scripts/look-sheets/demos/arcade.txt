@@ -1,0 +1,39 @@
+// Classes the drawings in c.art and c.marks use, named here so Tailwind makes them: fill-field-1 fill-field-2 fill-field-3 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary
+function Demo({ c }: { c: Content }) {
+  Object.assign(GLYPHS, {
+    figure: ["..1111..", ".111111.", ".1k11k1.", ".111111.", "..2222..", ".222222.", "..2..2..", ".ww..ww."],
+    goal: [".w......", ".w2222..", ".w222222", ".w2222..", ".w......", ".w......", ".w......", "www....."],
+    gem: ["........", "..3333..", ".3w3333.", "33w33333", ".333333.", "..3333..", "...33...", "........"],
+    heart: ["........", ".22..22.", "2w222222", "22222222", ".222222.", "..2222..", "...22...", "........"],
+    coin: ["..1111..", ".111111.", "111ww111", "11w11111", "11w11111", "11111111", ".111111.", "..1111.."],
+    leaf: ["......44", "...4444.", "..44444.", ".444w44.", ".44w444.", ".4w444..", ".w444...", "w......."],
+  });
+  const kinds = ["gem", "heart", "coin", "leaf"], tags = [...new Set(c.things.map((t) => t.tag))];
+  const [quests, setQuests] = useState(c.things.slice(0, 5).map((t, i) => ({ id: t.name, name: t.name, glyph: kinds[tags.indexOf(t.tag) % kinds.length] as GlyphName, points: Math.round(t.share / 2), done: i < 2 })));
+  const total = quests.reduce((s, q) => s + q.points, 0), points = quests.reduce((s, q) => s + (q.done ? q.points : 0), 0);
+  const left = quests.filter((q) => !q.done).length;
+  return (
+    <div className="min-h-dvh bg-background text-foreground">
+      <header className="mx-auto flex max-w-[1240px] items-center gap-6 px-5 py-5 md:px-11">
+        <a href="#" className="mr-auto flex min-h-11 min-w-0 items-center font-display text-[30px] leading-none">{c.name}</a>
+        <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">{c.nav.map((n, i) => <NavLink key={n} to={i ? "/" + i : "/"} className="flex h-11 items-center">{n}</NavLink>)}</nav>
+        <ThemeSwitch first="dark" />
+      </header>
+      <main className="mx-auto max-w-[1240px] px-5 pb-16 md:px-11">
+        <h1 className="mt-8 font-display text-[clamp(58px,8.4vw,120px)] leading-[0.86] text-balance">{left} to go today</h1>
+        <p className="mt-4 max-w-2xl text-lg text-muted-foreground">{c.sub}</p>
+        <Track points={points} total={total} level={tags.length} figure={"figure" as GlyphName} goal={"goal" as GlyphName} />
+        <div className="grid grid-cols-1 items-start gap-10 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <QuestList quests={quests} onToggle={(id) => setQuests(quests.map((q) => (q.id === id ? { ...q, done: !q.done } : q)))} onAdd={(name) => setQuests([...quests, { id: name, name, glyph: "gem" as GlyphName, points: 10, done: false }])} />
+          <aside className="min-w-0">
+            <h2 className="mb-3 font-display text-[38px] leading-none">{c.line}</h2>
+            <div className="steps aspect-[4/3]"><Art svg={c.art} /></div>
+            <dl className="mt-6 space-y-2">
+              {c.facts.map(({ label, value }) => <div key={label} className="steps flex justify-between gap-4 bg-card px-5 py-4"><dt className="text-muted-foreground">{label}</dt><dd className="text-right font-semibold">{value}</dd></div>)}
+            </dl>
+          </aside>
+        </div>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,12 @@
+/** What every demo page gets. */
+type Thing = { name: string; note: string; value: string; tag: string; share: number };
+type Content = {
+  name: string; line: string; sub: string; action: string; nav: string[];
+  things: Thing[]; facts: { label: string; value: string }[]; asks: { q: string; a: string }[]; people: string[]; days: string[];
+  /** Inner SVG for a 800 by 600 scene, in classes such as fill-field-1, fill-primary, fill-foreground, fill-card, stroke-foreground. */
+  art: string;
+  /** Inner SVG of 100 by 100 for one small thing of the subject; one for each of the first things. */
+  marks: string[];
+};
+const Art = ({ svg, className }: { svg: string; className?: string }) => <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" className={cn("size-full", className)} aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />;
+const Mark = ({ svg, className }: { svg: string; className?: string }) => <svg viewBox="0 0 100 100" className={cn("size-16 shrink-0", className)} aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />;

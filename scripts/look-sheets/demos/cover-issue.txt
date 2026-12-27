@@ -1,0 +1,25 @@
+const Cutout = ({ svg }: { svg: string }) => <svg viewBox="100 0 600 760" preserveAspectRatio="xMidYMax meet" className="size-full" aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />;
+function Demo({ c }: { c: Content }) {
+  const [open, setOpen] = useState(0);
+  const word = c.name.split(" ").reduce((a, b) => (b.length > a.length ? b : a));
+  const stories: Story[] = c.things.slice(0, 5).map((t, i) => ({
+    page: 12 + i * 14 + (t.share % 5) * 2, title: t.name, line: t.note, by: `${c.people[i % c.people.length]}, ${t.tag}`, caption: t.value,
+    quote: c.asks[i % c.asks.length].q, text: c.asks[i % c.asks.length].a.split("\n").concat(c.asks.length < 5 ? [c.sub, c.asks[(i + 1) % c.asks.length].a] : []),
+    picture: i === 0 ? <Art svg={c.art} /> : i < 4 && c.marks[i - 1] ? <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" className="size-full" aria-hidden dangerouslySetInnerHTML={{ __html: c.marks[i - 1] }} /> : undefined,
+  }));
+  const show = (index: number) => { setOpen(index); document.getElementById("spread")?.scrollIntoView(); };
+  return (
+    <>
+      <Cover word={word} strap={word === c.name ? c.line : `${c.name}: ${c.line}`} issue={c.facts[0].value} price={c.facts[1].value} stories={stories} onOpen={show}><Cutout svg={c.art} /></Cover>
+      <Contents title={c.nav[0]} stories={stories} onOpen={show} />
+      <Spread name={c.name} stories={stories} open={open} onOpen={setOpen} />
+      <footer className="bg-primary px-5 py-16 text-primary-foreground md:px-10 md:py-24">
+        <div className="mx-auto grid max-w-[1280px] items-end gap-10 md:grid-cols-[1fr_auto]">
+          <h2 className="max-w-[18ch] font-display text-[clamp(44px,6vw,92px)] leading-[0.94] font-bold tracking-[-0.02em] text-balance">{c.sub}</h2>
+          <a href="#" className="inline-flex h-14 items-center justify-center bg-primary-foreground px-8 text-lg font-semibold text-primary">{c.action}</a>
+        </div>
+        <dl className="mx-auto mt-14 flex max-w-[1280px] flex-wrap gap-x-16 gap-y-5 text-lg">{c.facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd className="font-semibold">{f.value}</dd></div>)}</dl>
+      </footer>
+    </>
+  );
+}

@@ -1,0 +1,13 @@
+function Demo({ c }: { c: Content }) {
+  const entries = c.things.map((t, i) => {
+    const [text, ...more] = t.note.split(" | ");
+    return { id: "e" + i, name: t.name, kind: t.tag.toLowerCase(), place: c.people[i % c.people.length], year: Number(t.value.replace(/\D/g, "")), text, facts: [{ label: "Year", value: t.value }, ...more.map((line) => ({ label: line.split(": ")[0], value: line.split(": ")[1] ?? "" }))], picture: <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" className="size-full" aria-hidden dangerouslySetInnerHTML={{ __html: c.marks[i % c.marks.length] }} /> };
+  });
+  return (
+    <main className="min-h-dvh">
+      <RuledHeader name={c.name} links={c.nav.slice(1).map((label) => ({ href: "#foot", label }))} />
+      <IndexTable noun={c.line.split(" ").length < 3 ? c.line : c.nav[0].toLowerCase()} entries={entries} />
+      <RuledCells id="foot" cells={[{ label: "About", children: c.sub }, ...c.facts.slice(0, 2).map((f) => ({ label: f.label, children: f.value }))]} />
+    </main>
+  );
+}

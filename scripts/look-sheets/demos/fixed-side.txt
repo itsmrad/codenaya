@@ -1,0 +1,11 @@
+// Classes of c.art and c.marks, so that they are in the css: fill-field-1 fill-field-2 fill-primary fill-foreground fill-card stroke-foreground stroke-field-1 stroke-field-2
+function Demo({ c }: { c: Content }) {
+  const [first, second, third] = c.nav;
+  const chapters = [
+    { id: "one", title: first, body: <Rows rows={c.things.slice(0, 6).map((t) => ({ name: t.name, detail: t.value, more: t.note }))} /> },
+    { id: "two", title: second, field: true, body: <><p className="max-w-[600px] font-display text-[clamp(28px,3vw,44px)] leading-[1.15] text-balance">{c.line}</p><div className="mt-10 aspect-[4/3] max-w-[600px] overflow-hidden rounded-lg"><Art svg={c.art} /></div></> },
+    { id: "three", title: third, body: <Rows rows={c.asks.map(({ q, a }) => ({ name: q, detail: "", more: a }))} /> },
+    { id: "contact", title: "Contact", body: <><Rows rows={c.facts.map((f) => ({ name: f.label, detail: f.value }))} /><div className="mt-10"><ThemeSwitch first="system" /></div></> },
+  ];
+  return <FixedSide name={c.name} text={c.sub} fact={c.facts[0].label + ": " + c.facts[0].value} action={{ href: "#contact", label: c.action }} chapters={chapters} />;
+}

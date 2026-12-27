@@ -1,0 +1,16 @@
+function Demo({ c }: { c: Content }) {
+  const app = (c as { kind?: string }).kind === "app";
+  const [gone, setGone] = useState<string[]>([]), [kept, setKept] = useState<string[]>([]), [typed, setTyped] = useState("");
+  const draw = (index: number) => (c.marks[index] ? <Mark svg={c.marks[index]} className="size-full" /> : undefined);
+  const things: Entry[] = c.things.slice(0, app ? 6 : 5).map((t, i) => ({ id: t.name, words: t.name, note: t.value, text: t.note, drawing: draw(i + 1), action: app ? <button onClick={() => setGone([...gone, t.name])} className={ACT}>{c.action}</button> : undefined }));
+  const own: Entry[] = kept.map((words) => ({ id: words, words, note: "Today", action: <button onClick={() => setKept(kept.filter((other) => other !== words))} className={ACT}>{c.action}</button> }));
+  if (app) {
+    const found = [...own, ...things].filter(({ id, words, note }) => !gone.includes(id) && (words + note).toLowerCase().includes(typed.trim().toLowerCase()));
+    return <OneLine name={c.name} entries={[{ id: "ask", words: c.line, text: c.sub, field: <Ask ask={c.line} value={typed} keep="Keep it" onType={setTyped} onKeep={(words) => { setKept([words, ...kept]); setTyped(""); }} /> }, ...found]} />;
+  }
+  return <OneLine name={c.name} entries={[
+    { id: "lead", words: c.line, text: c.sub, drawing: draw(0), action: <a href={"mailto:" + c.name} className={ACT}>{c.action}</a> },
+    ...things,
+    { id: "write", words: c.nav[1], note: c.facts[0].value, text: kept.length ? "Sent. Thank you." : undefined, field: <Ask ask={c.asks[0].q} value={typed} keep={c.nav[1]} onType={setTyped} onKeep={(words) => { setKept([words]); setTyped(""); }} /> },
+  ]} />;
+}

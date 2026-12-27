@@ -1,0 +1,30 @@
+function Demo({ c }: { c: Content }) {
+  const last = c.people.length > 5 ? c.people.slice(3) : c.people;
+  const scene = <Art svg={c.art} />, tile = <g dangerouslySetInnerHTML={{ __html: c.marks[0] }} />;
+  const side = (
+    <>
+      <Box id="part1" title={c.nav[1]} field={2}><p>{c.sub}</p></Box>
+      <Box title="Visitors" field={0}><VisitorCounter before={c.things.reduce((sum, t) => sum + t.share, 3900)} label="people have looked in" /></Box>
+      <Box id="part3" title={c.nav[3]} field={1}>
+        <Ring pages={last.map((page, i) => ({ label: page.split(": ")[0], href: "#ring" + i, about: page.split(": ")[1] ?? c.asks[i % c.asks.length].a }))} />
+      </Box>
+      <Box title="Right now" field={3}><dl className="grid gap-3">{c.facts.map((f) => <div key={f.label}><dt className="font-bold">{f.label}</dt><dd>{f.value}</dd></div>)}</dl></Box>
+      <div className="grid grid-cols-2 gap-2">{(c.days.length > 7 ? c.days : c.people).slice(0, 8).map((d, i) => <p key={d} className={cn("grid h-12 content-center border-2 border-foreground text-center text-sm leading-tight text-field-foreground", FIELDS[(i + (i >> 1)) % 4])}>{["this page is", "friend of", "member of", "we like"][i % 4]}<b className="text-base leading-tight">{d}</b></p>)}</div>
+    </>
+  );
+  return (
+    <HomePage name={c.name} line={c.line} links={c.nav.map((label, i) => ({ href: "#part" + i, label }))} scene={scene} tile={tile} side={side}>
+      <Box id="part0" title={c.nav[0]} field={3}>
+        <ol className="-my-3">{c.things.slice(0, 6).map((t, i) => (
+          <li key={t.name} className="grid grid-cols-[72px_1fr] gap-4 border-b-2 border-border py-3 last:border-0">
+            <time className="text-muted-foreground tabular-nums">{t.value}</time>
+            <p><a href="#part2" className="text-lg font-bold underline decoration-primary decoration-3 underline-offset-4 hover:decoration-4">{t.name}</a>{i === 0 && <span className="ml-2 inline-block -rotate-6 bg-field-2 px-2 font-bold text-field-foreground">new</span>}<br />{t.note}</p>
+          </li>
+        ))}</ol>
+      </Box>
+      <Box id="part2" title={c.nav[2]} field={0}>
+        <GuestBook stamps={c.marks.slice(0, 4).map((m, i) => <Mark key={i} svg={m} className="size-full" />)} entries={c.asks.map((a, i) => ({ name: c.people[i], from: a.q, text: a.a, date: c.things[i + 1].value, stamp: (i + 2) % 4 }))} />
+      </Box>
+    </HomePage>
+  );
+}

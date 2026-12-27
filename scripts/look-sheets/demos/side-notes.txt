@@ -1,0 +1,34 @@
+function Demo({ c }: { c: Content }) {
+  // In the texts: a line is a paragraph, [[words]] get the next note, {0:caption} sets a small drawing beside the paragraph, {plate:name:caption} the large one.
+  const marked = c.asks.some(({ a }) => a.includes("[["));
+  const asks = c.asks.map(({ q, a }, i) => ({ q, a: marked ? a : "{" + i + ":" + (c.things[i + 3] ?? c.things[i]).note + "}" + a + " [[" + c.things[i].name + "]] is one example.\n" + c.sub + (i === 0 ? "\n{plate:Figure 1:" + c.line + "}" : "") }));
+  const [parts] = useState(() => asks.map(({ q }, i) => ({ id: "part" + (i + 1), title: q })));
+  let n = 0;
+  const inline = (text: string) => text.split(/\[\[(.+?)\]\]/).map((piece, i) => {
+    if (i % 2 === 0) return piece;
+    const thing = c.things[n++ % c.things.length];
+    return <Note key={i} n={n} words={piece}>{thing.note}</Note>;
+  });
+  const paragraph = (text: string, key: number) => {
+    const plate = text.match(/^\{plate:(.+?):(.+)\}$/);
+    if (plate) return <Plate key={key} name={plate[1]} caption={plate[2]}><Art svg={c.art} className="block h-auto w-full" /></Plate>;
+    const small = text.match(/^\{(\d):(.+?)\}/);
+    return <p key={key} className="mb-7">{small && <MarginFigure caption={small[2]}><Mark svg={c.marks[Number(small[1]) % c.marks.length]} className="h-40 w-full fill-none stroke-current stroke-2" /></MarginFigure>}{inline(small ? text.slice(small[0].length) : text)}</p>;
+  };
+  const sources = marked ? c.things.filter((t) => t.tag === "source") : [];
+  return (
+    <main>
+      <PaperHead name={c.name} links={c.nav.map((label) => ({ href: "#" + label, label }))} title={c.line} by={c.facts.map((f) => f.value).join(", ")} cite={sources.length === 0 ? undefined : c.people[0] + ". " + c.line + ". " + c.name + "."} />
+      <Paper parts={parts}>
+        <p className="mb-12 text-[24px] leading-[1.45] md:text-[27px]">{c.sub}</p>
+        {asks.map(({ q, a }, i) => (
+          <section key={q} id={"part" + (i + 1)} className="mb-14 scroll-mt-16">
+            <h2 className="mb-5 text-[clamp(28px,2.6vw,38px)] leading-tight font-semibold text-balance">{q}</h2>
+            {a.split("\n").map(paragraph)}
+          </section>
+        ))}
+        {sources.length > 0 && <ol className="list-decimal border-t border-foreground pt-6 pl-6 text-lg">{sources.map((t) => <li key={t.name} className="mb-2 pl-2">{t.name}: {t.note}, {t.value}</li>)}</ol>}
+      </Paper>
+    </main>
+  );
+}

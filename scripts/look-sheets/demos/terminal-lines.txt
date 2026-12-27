@@ -1,0 +1,43 @@
+function Demo({ c }: { c: Content }) {
+  const t = c.things;
+  const [kind, setKind] = useState("all"), [sent, setSent] = useState(false);
+  const h1 = useRef<HTMLHeadingElement>(null), [narrow, setNarrow] = useState(true);
+  useEffect(() => { if (h1.current) setNarrow(getComputedStyle(h1.current).fontFamily.includes("VT323")); }, []);
+  const kinds = ["all", ...new Set(t.map(({ tag }) => tag))];
+  const items = t.map(({ name, note, value }) => ({ name, answer: note + ". " + value + "." }));
+  const home = (
+    <div className="grid grid-cols-1 gap-7 md:gap-5 xl:grid-cols-[1.55fr_1fr]">
+      <Pane title={c.nav[0]} double className="xl:col-span-2">
+        <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[1.25fr_1fr]">
+          <div className="min-w-0 py-3">
+            <h1 ref={h1} className={cn("font-display text-balance", narrow ? "text-[clamp(56px,8.6vw,132px)] leading-[0.82]" : "text-[clamp(36px,4.8vw,72px)] leading-none font-bold")}>{c.line}</h1>
+            <p className="mt-6 max-w-[46ch] text-lg">{c.sub}</p>
+            <a href="#two" className="mt-6 inline-flex h-12 items-center rounded-none bg-primary px-5 text-lg font-bold text-primary-foreground hover:underline">{c.action}</a>
+          </div>
+          <div className="h-60 lg:h-[380px]"><LetterPicture label={c.name}><g dangerouslySetInnerHTML={{ __html: c.art }} /></LetterPicture></div>
+        </div>
+      </Pane>
+      <Pane title={"First"}><Leaders rows={t.slice(0, 4)} /></Pane>
+      <Pane title={"Then"}><Leaders rows={t.slice(4, 8).map(({ name, note, value }) => ({ name, note, value }))} /></Pane>
+    </div>
+  );
+  const list = (
+    <div className="grid grid-cols-1 gap-7 md:gap-5 xl:grid-cols-[1.55fr_1fr]">
+      <Pane title={c.nav[1]} double>
+        <h1 className="mb-3 font-display text-6xl">{c.nav[1]}</h1>
+        <div role="group" aria-label="Show" className="mb-2 flex flex-wrap gap-2">{kinds.map((k) => <button key={k} aria-pressed={k === kind} onClick={() => setKind(k)} className="h-11 rounded-none bg-secondary px-4 font-bold aria-pressed:bg-primary aria-pressed:text-primary-foreground">{k}</button>)}</div>
+        <Leaders rows={t.filter(({ tag }) => kind === "all" || tag === kind).map(({ name, note, value }) => ({ name, note, value }))} />
+      </Pane>
+      <Pane title={c.action}>
+        {sent ? <p role="status" className="py-4 text-lg">Written down. We answer the same day.</p> : <form onSubmit={(e) => { e.preventDefault(); setSent(true); }} className="grid gap-4 py-2">
+          <label className="grid gap-1.5 font-bold">Your name<input required className="h-12 min-w-0 rounded-none border-2 border-input bg-background px-3 font-normal" /></label>
+          <label className="grid gap-1.5 font-bold">What for<select className="h-12 min-w-0 rounded-none border-2 border-input bg-background px-3 font-normal">{t.map(({ name }) => <option key={name}>{name}</option>)}</select></label>
+          <button className="mt-2 h-12 rounded-none bg-primary px-5 text-lg font-bold text-primary-foreground hover:underline">Send</button>
+        </form>}
+      </Pane>
+    </div>
+  );
+  const asks = <Pane title={c.nav[2]} double><h1 className="mb-3 font-display text-6xl">{c.nav[2]}</h1><dl>{c.asks.map(({ q, a }) => <div key={q} className="py-3"><dt className="font-bold">{q}</dt><dd className="mt-1 text-muted-foreground">{a}</dd></div>)}</dl></Pane>;
+  const side = <Pane title="Good to know"><dl>{c.facts.map(({ label, value }) => <div key={label} className="py-2"><dt className="font-bold">{label}</dt><dd className="text-muted-foreground">{value}</dd></div>)}</dl></Pane>;
+  return <TextScreen name={c.name} side={side} sections={[{ id: "one", label: c.nav[0], items: items.slice(0, 5), body: home }, { id: "two", label: c.nav[1], items: items.slice(3), body: list }, { id: "three", label: c.nav[2], body: asks }]} />;
+}

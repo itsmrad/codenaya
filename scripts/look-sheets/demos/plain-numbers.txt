@@ -1,0 +1,30 @@
+function Demo({ c }: { c: Content }) {
+  const total = c.things.reduce((s, t) => s + t.share, 0);
+  const [done, setDone] = useState<string[]>([]);
+  const months = c.days.map((label, i) => ({ label, won: c.things[(i * 3 + 2) % c.things.length].share + 20, lost: Math.round(c.things[(i * 5 + 1) % c.things.length].share / 2) + 6 }));
+  const numbers = c.things.slice(0, 4).map((t) => ({ name: t.name, value: t.value, change: String(t.share), since: "before " + c.days[0] }));
+  const people = c.people.slice(0, 5).map((name, i) => ({ id: name, name, reason: c.things[i].note, amount: c.things[i].value, done: done.includes(name) }));
+  return (
+    <>
+      <header className="flex h-16 items-center gap-6 border-b border-border px-4 md:px-8">
+        <b className="mr-auto min-w-0 truncate text-lg font-semibold tracking-tight">{c.name}</b>
+        {c.nav.map((n) => <a key={n} href="#" className="hidden h-11 items-center font-medium underline-offset-4 hover:underline md:inline-flex">{n}</a>)}
+        <ThemeSwitch first="system" />
+      </header>
+      <main className="mx-auto max-w-[1320px] px-4 py-8 md:px-8">
+        <h1 className="max-w-[24em] text-[clamp(30px,3.5vw,46px)] leading-tight font-semibold tracking-[-0.045em] text-balance">{c.line}: <mark className="rounded-md bg-field-1 px-1.5 text-field-foreground">{total}</mark> in all this week.</h1>
+        <NumberRow items={numbers} />
+        <div className="grid grid-cols-1 gap-11 lg:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="min-w-0">
+            <WonLost title="Week by day" won={c.things[0].tag} lost={c.things[1].tag} months={months} format={(v) => String(v)} />
+            <table className="mt-8 w-full text-left">
+              <thead className="text-muted-foreground"><tr className="h-10 border-b border-border"><th className="font-medium">Name</th><th className="font-medium">Kind</th><th className="text-right font-medium">Value</th><th className="text-right font-medium">Share</th></tr></thead>
+              <tbody>{c.things.map((t) => <tr key={t.name} className="h-12 border-b border-border"><td className="font-semibold">{t.name}</td><td className="text-muted-foreground">{t.tag}</td><td className="text-right tabular-nums">{t.value}</td><td className="text-right tabular-nums">{Math.round((t.share / total) * 100)}%</td></tr>)}</tbody>
+            </table>
+          </div>
+          <NeedsYou title="Needs you today" text={c.sub} people={people} action="Done" onAct={(id) => setDone([...done, id])} />
+        </div>
+      </main>
+    </>
+  );
+}

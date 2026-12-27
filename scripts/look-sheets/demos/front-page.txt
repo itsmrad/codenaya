@@ -1,0 +1,28 @@
+// Classes used inside c.art and c.marks, named so that they are compiled: fill-field-1 fill-field-2 fill-field-3 fill-field-4 fill-field-5 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary stroke-card
+function usePicture(svg: string) {
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    const box = document.createElement("div");
+    box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" preserveAspectRatio="xMidYMid slice">${svg}</svg>`;
+    document.body.append(box);
+    box.querySelectorAll("svg *").forEach((el) => { const s = getComputedStyle(el); el.setAttribute("fill", s.fill); el.setAttribute("stroke", s.stroke); el.removeAttribute("class"); });
+    setSrc("data:image/svg+xml," + encodeURIComponent(box.innerHTML));
+    box.remove();
+  }, [svg]);
+  return src;
+}
+function Demo({ c }: { c: Content }) {
+  const photo = usePicture(c.art);
+  const tags = [...new Set(c.things.map((t) => t.tag))];
+  const [section, setSection] = useState(c.nav[0]);
+  const story = (i: number) => { const t = c.things[i % c.things.length]; return { id: t.name, href: "#", section: t.tag, title: t.name + ": " + t.note[0].toLowerCase() + t.note.slice(1), summary: c.asks[i % c.asks.length].a, by: c.people[i % c.people.length] + ", " + c.days[i % c.days.length] }; };
+  return (
+    <div className="mx-auto max-w-[1320px] px-5 pb-16 md:px-10">
+      <Masthead name={c.name} date={c.days[0] + ", " + c.nav[0]} fact={c.facts[0].label + ": " + c.facts[0].value} sections={[c.nav[0], ...tags, ...c.nav.slice(1)]} current={section} onSection={setSection} />
+      <main>
+        <Front lead={{ ...story(0), title: c.line, summary: c.sub }} photo={photo} alt="" side={[1, 2, 3].map(story)} more={[4, 5, 6, 7].map(story)} />
+        <Letter title={c.action} onJoin={() => {}} />
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,15 @@
+function Demo({ c }: { c: Content }) {
+  const [left, setLeft] = useState(() => c.things.map((t) => ({ id: t.name, ask: t.name + "?", why: t.note + ".", action: c.action })));
+  const [felt, setFelt] = useState("So-so");
+  return (
+    <main className="relative">
+      <header className="absolute inset-x-0 top-0 flex items-center justify-between gap-4 px-5 py-4 md:px-10">
+        <span className="min-w-0 text-lg font-semibold">{c.name}</span>
+        <ThemeSwitch first="system" />
+      </header>
+      <OneStep step={left[0]} inside="Breathe in, and slowly out" onDo={(id) => setLeft(left.filter((s) => s.id !== id))} onSkip={() => setLeft([...left.slice(1), left[0]])} />
+      <div className="pt-8 pb-14"><PickOne ask="How does today feel?" options={["Heavy", "So-so", "All right", "Light"]} picked={felt} onPick={setFelt} /></div>
+      <Later title="See the rest when you like" items={c.things.slice(1, 6).map((t) => ({ id: t.name, text: t.name + ". " + t.note + "." }))} />
+    </main>
+  );
+}

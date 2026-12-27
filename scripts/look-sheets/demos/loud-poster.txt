@@ -1,0 +1,29 @@
+// Classes used inside c.art and c.marks, named so that they are compiled: fill-field-1 fill-field-2 fill-field-3 fill-field-4 fill-field-5 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary stroke-card
+function Demo({ c }: { c: Content }) {
+  const word = c.things[0].tag; // the rules ask for one short word
+  const days = c.days.slice(4, 7).map((name, d) => ({
+    name,
+    acts: c.things.slice(d, d + 5).map((t) => ({ id: name + t.name, name: t.name, stage: t.tag, time: t.value })),
+  }));
+  return (
+    <>
+      <PosterHero word={word} line={c.line + ". " + c.facts[1].value + "."} action={c.action} date={c.days[4] + " to " + c.days[6]} links={c.nav.slice(0, 3).map((label, i) => ({ href: "#" + (i || "top"), label }))} />
+      <div className="border-y-4 border-foreground bg-foreground px-4 py-4 text-[clamp(22px,2.6vw,36px)] font-black text-background md:px-10">{c.sub}</div>
+      <LineUp days={days} />
+      <section id="tickets" className="grid gap-8 border-t-4 border-foreground px-4 py-16 md:grid-cols-[5fr_7fr] md:px-10">
+        <div className={cn("aspect-[4/3] self-start overflow-hidden bg-field-4", PRESS)}><Art svg={c.art} /></div>
+        <div>
+          {c.asks.map(({ q, a }) => (
+            <div key={q} className="border-t-4 border-foreground py-6 last:border-b-4">
+              <h3 className="text-[clamp(28px,3vw,44px)] leading-none font-black tracking-tight">{q}</h3>
+              <p className="mt-3 text-xl font-bold">{a}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+      <footer className="flex flex-wrap gap-x-10 gap-y-3 bg-foreground px-4 py-8 text-lg font-bold text-background md:px-10">
+        {c.facts.map(({ label, value }) => <p key={label}>{label}: {value}</p>)}
+      </footer>
+    </>
+  );
+}

@@ -1,0 +1,26 @@
+// Classes used inside c.art and c.marks, named so that they are compiled: fill-field-1 fill-field-2 fill-field-3 fill-field-4 fill-field-5 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary stroke-card
+function Demo({ c }: { c: Content }) {
+  const items = c.things.slice(0, 6).map((t, i) => ({ id: t.name, name: t.name, art: "p" + (i % c.marks.length), price: t.value.startsWith("$") ? Number(t.value.slice(1)) : t.share }));
+  c.marks.forEach((mark, i) => { ART["p" + i] = <><circle cy="-50" r="50" className="fill-card" /><svg x="-38" y="-88" width="76" height="76" viewBox="0 0 100 100" dangerouslySetInnerHTML={{ __html: mark }} /></>; });
+  const links = c.nav.slice(1).map((label) => ({ href: "#how", label }));
+  return (
+    <>
+      <SiteHeader name={c.name} links={links} action={{ href: "#pick", label: c.nav[0] }} />
+      <main>
+        <ShopHero title={c.line} text={c.sub} action={c.action + (c.things[0].value.startsWith("$") ? ", " + c.things[0].value : "")} products={["p0", "p1", "p2"]} />
+        <Picker title={c.action} items={items} onBuy={() => {}} />
+        <section id="how" className="mx-auto max-w-[1360px] px-5 py-20 md:px-11">
+          {c.asks.map(({ q, a }) => (
+            <div key={q} className="grid gap-3 border-t-3 border-foreground py-7 last:border-b-3 md:grid-cols-2">
+              <h3 className="text-[28px] leading-tight font-bold tracking-tight">{q}</h3>
+              <p className="text-[19px] text-muted-foreground">{a}</p>
+            </div>
+          ))}
+        </section>
+      </main>
+      <footer className="mx-auto flex max-w-[1360px] flex-wrap gap-x-10 gap-y-3 px-5 pb-12 md:px-11">
+        {c.facts.map(({ label, value }) => <p key={label}><span className="block text-sm text-muted-foreground">{label}</span><span className="font-semibold">{value}</span></p>)}
+      </footer>
+    </>
+  );
+}

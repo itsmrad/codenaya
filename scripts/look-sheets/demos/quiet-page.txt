@@ -1,0 +1,24 @@
+function Demo({ c }: { c: Content }) {
+  const [t1, t2, t3] = c.things;
+  const body = [c.sub, t1.name + ". " + t1.note + ".", t2.name + ". " + t2.note + ".", ...c.asks.map((a) => a.q + "\n" + a.a), t3.name + ". " + t3.note + "."].join("\n\n");
+  const [pages, setPages] = useState(() => [
+    { id: "p0", title: c.line, text: body, when: "Today", notes: [{ id: "a", words: t1.name, note: t1.tag + ", " + t1.value }, { id: "b", words: t2.note, note: c.facts[0].label + ": " + c.facts[0].value }, { id: "c", words: c.asks[1].a, note: c.facts[1].label + ": " + c.facts[1].value }] },
+    ...c.things.slice(1, 7).map((t, i) => ({ id: "p" + (i + 1), title: t.name, text: t.note, when: i < 2 ? "Yesterday" : c.days[i - 2], notes: [] as { id: string; words: string; note: string }[] })),
+  ]);
+  const [picked, setPicked] = useState("p0"), [focus, setFocus] = useState(false);
+  const page = pages.find((p) => p.id === picked)!;
+  return (
+    <div className="flex h-dvh">
+      <PageList pages={pages} picked={picked} onPick={setPicked} onNew={() => { const id = "n" + pages.length; setPages([{ id, title: "", text: "", when: "Today", notes: [] }, ...pages]); setPicked(id); }} />
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        <div className="flex items-center justify-end gap-2 px-3 pt-3 text-base text-muted-foreground">
+          <span className="mr-auto pl-2">{c.name}</span>
+          <span className="whitespace-nowrap">{page.text.split(/\s+/).filter(Boolean).length} words · Saved</span>
+          <button aria-pressed={focus} onClick={() => setFocus(!focus)} className="h-11 rounded-[10px] px-4 font-semibold text-foreground hover:bg-secondary aria-pressed:bg-field-1 aria-pressed:text-field-foreground">Focus</button>
+          <ThemeSwitch first="system" />
+        </div>
+        <PageEditor key={picked} page={page} focus={focus} onChange={(next) => setPages(pages.map((p) => (p.id === next.id ? { ...p, ...next } : p)))} />
+      </main>
+    </div>
+  );
+}

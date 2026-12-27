@@ -1,0 +1,35 @@
+// Drawing classes: fill-field-1 fill-field-2 fill-field-3 fill-primary fill-foreground fill-card stroke-foreground stroke-field-1 stroke-field-2
+function Demo({ c }: { c: Content }) {
+  const lengths = c.things.slice(0, 5).map((t) => 60 + t.share * 3);
+  const chapters = c.things.slice(0, 5).map((t, i) => ({ at: lengths.slice(0, i).reduce((a, b) => a + b, 0), name: t.name, line: t.note }));
+  const player = usePlayer(lengths.reduce((a, b) => a + b, 0));
+  useEffect(() => player.seek(Math.round(player.length * 0.46)), []);
+  const covers = ["bg-field-1", "bg-field-2", "bg-field-3"];
+  return (
+    <div className="mx-auto max-w-[1360px] px-5 pb-16 md:px-10">
+      <header className="flex items-center justify-between gap-4 py-4">
+        <span className="min-w-0 font-display text-[22px] leading-tight">{c.name}</span>
+        <ThemeSwitch first="system" />
+      </header>
+      <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-[minmax(0,1fr)_350px]">
+        <main className="min-w-0 pt-4">
+          <Dial player={player} chapters={chapters} />
+          <NowPlaying title={c.line} about={c.sub} player={player} chapters={chapters} />
+          <p className="mt-4 text-center text-muted-foreground">It cannot be heard yet: the clock runs on its own.</p>
+        </main>
+        <div className="grid grid-cols-1 gap-10">
+          <Chapters title={c.nav[0]} player={player} chapters={chapters} />
+          <section>
+            <h2 className="mb-1.5 font-display text-[23px]">Next</h2>
+            <ul>{c.things.slice(5, 8).map((t, i) => (
+              <li key={t.name} className="flex items-center gap-3.5 border-b-2 border-border py-3">
+                <span className={cn("grid size-[62px] shrink-0 place-items-center rounded-2xl", covers[i])}><span className="font-display text-2xl text-field-foreground">{t.name[0]}</span></span>
+                <p className="min-w-0 text-lg leading-tight font-semibold">{t.name}<span className="block text-base text-muted-foreground">{t.note}</span></p>
+              </li>
+            ))}</ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

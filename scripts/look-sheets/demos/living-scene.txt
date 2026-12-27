@@ -1,0 +1,41 @@
+// Classes the drawings in the content use, named here so that their CSS is built: fill-field-1 fill-field-2 stroke-field-1 stroke-field-2 fill-primary fill-card stroke-foreground
+// The kit leaves Scene's drawing to the app; this is that drawing, in the same frame.
+let sceneContent: Content;
+Scene = function DrawnScene({ moment, at }: { moment: Moment; at: number }) {
+  const marks = sceneContent.marks;
+  return (
+    <svg viewBox="0 0 1440 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true" data-kind={moment.kind} className="mt-2 min-h-72 w-full flex-1">
+      <g className="transition-transform duration-500" style={{ transform: "translate(" + (120 + at * 1200) + "px," + (290 - Math.sin(at * Math.PI) * 210) + "px)" }}>
+        <circle r="66" className="fill-card" /><svg x="-50" y="-50" width="100" height="100"><Mark svg={marks[0]} /></svg>
+      </g>
+      <g className={moment.kind === "busy" ? "opacity-100" : "opacity-0"}>
+        {[180, 420, 560, 760, 900, 1120, 1300].map((x, i) => <svg key={x} x={x} y={40 + (i % 3) * 60} width="40" height="40"><Mark svg={marks[1]} /></svg>)}
+      </g>
+      <path d="M0 330C180 230 360 250 540 300S900 380 1080 290s260-40 360-10v140H0z" className="fill-field-3" />
+      <path d="M0 370c240-30 480 20 720 0s480-30 720 0v50H0z" className="fill-primary" />
+      {[30, 150, 270, 390, 500, 610, 720, 830, 950, 1070, 1200, 1320].map((x, i) => {
+        const tall = 90 + ((i * 53) % 90), wide = 74 + ((i * 17) % 26), top = 420 - tall;
+        return (
+          <g key={x} transform={"translate(" + x + " " + top + ")"}>
+            <path d={"M0 " + tall + "V" + wide / 2 + "a" + wide / 2 + " " + wide / 2 + " 0 0 1 " + wide + " 0V" + tall + "z"} className="fill-primary" />
+            <circle cx={wide / 2} cy={wide / 2} r={wide * 0.36} className="fill-field-1" />
+            <svg x={wide / 2 - 22} y={wide / 2 - 22} width="44" height="44"><Mark svg={marks[i % marks.length]} /></svg>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+function Demo({ c }: { c: Content }) {
+  sceneContent = c;
+  const moods: Mood[] = ["morning", "day", "day", "evening", "night"];
+  const moments = c.things.slice(0, 5).map((t, i) => ({ id: t.name, label: c.days[i], value: String(t.share), mood: moods[i], kind: i % 2 ? "calm" : "busy" }));
+  const header = (
+    <header className="flex items-center gap-7 px-5 py-5 md:px-11"><b className="mr-auto text-xl font-bold tracking-tight">{c.name}</b>{c.nav.map((n) => <a key={n} href="#" className="hidden h-11 items-center font-semibold underline-offset-4 hover:underline md:inline-flex">{n}</a>)}</header>
+  );
+  return <LivingScene header={header} moments={moments} advise={(m) => {
+    const t = c.things.find((x) => x.name === m.id)!;
+    return { title: t.name + ". " + t.note + ".", text: c.line + ".", note: "of 100, " + t.tag };
+  }} />;
+}

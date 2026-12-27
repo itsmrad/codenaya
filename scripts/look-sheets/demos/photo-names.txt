@@ -1,0 +1,23 @@
+// A picture from the content's own drawings, in the page's colours, so that the kit's <img> can show it.
+function picture(c: Content, i: number) {
+  const style = getComputedStyle(document.documentElement), token = (name: string) => style.getPropertyValue("--" + name).trim();
+  const css = ["field-1", "field-2", "primary", "foreground", "card"].map((n) => ".fill-" + n + "{fill:" + token(n) + "}.stroke-" + n + "{stroke:" + token(n) + "}").join("");
+  const frame = ["0 0 800 600", "120 100 560 420", "0 0 800 600", "60 60 640 480"][i % 4];
+  const inner = i % 3 ? "<rect width='800' height='600' class='fill-field-" + (i % 3) + "'/><svg x='180' y='80' width='440' height='440' viewBox='0 0 100 100'>" + c.marks[i % c.marks.length] + "</svg>" : c.art;
+  return "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='" + (i % 3 ? "0 0 800 600" : frame) + "' preserveAspectRatio='xMidYMid slice'><style>" + css + "</style>" + inner + "</svg>");
+}
+
+function Demo({ c }: { c: Content }) {
+  const works = c.things.slice(0, 5).map((t, i) => ({ id: "work-" + i, title: t.name, place: t.tag, year: String(2026 - i), src: picture(c, i), alt: t.note }));
+  return (
+    <>
+      <PhotoNames name={c.name} links={c.nav.slice(0, 3).map((label) => ({ href: "#work-0", label }))} works={works} line={c.sub} fact={c.facts[0].label + ": " + c.facts[0].value} />
+      <WorkGrid title={c.line} works={works.slice(0, 3)} />
+      <footer className="bg-foreground px-5 py-20 text-background md:px-11 md:py-28">
+        <p className="mb-6 text-xl">{c.asks[0].a}</p>
+        <a href="#" className="text-[clamp(48px,9vw,140px)] leading-none font-medium tracking-[-0.055em] text-balance underline underline-offset-8">{c.action}</a>
+        <p className="mt-10">{c.facts.slice(1).map((f) => f.value).join(", ")}</p>
+      </footer>
+    </>
+  );
+}

@@ -1,0 +1,40 @@
+function Demo({ c }: { c: Content }) {
+  const [place, setPlace] = useState("0"), [at, setAt] = useState(0), [levels, setLevels] = useState(c.things.map((t) => t.share)), [on, setOn] = useState<number[]>([]);
+  const icons = [House, Clock, MapPin, Star];
+  const places = c.nav.slice(0, 3).map((label, i) => ({ id: String(i), label, icon: icons[i] }));
+  const thing = c.things[at], isOn = on.includes(at);
+  const list = place === "1" ? c.things.slice(4) : c.things.slice(0, 4), from = place === "1" ? 4 : 0;
+  return (
+    <Layers name={c.name} places={places} picked={place} onPick={(id) => { setPlace(id); if (id !== "2") setAt(id === "1" ? 4 : 0); }}
+      aside={<ThemeSwitch first="system" />}
+      scene={<Scene at={Number(place) / 2}><Art svg={c.art} /></Scene>}>
+      <FrontPair
+        main={<>
+          <h1 className="font-display text-[clamp(34px,4vw,58px)] leading-[1.03] font-bold tracking-[-0.03em] text-balance">{c.line}</h1>
+          <p className="mt-4 max-w-[44ch] text-lg leading-snug">{c.sub}</p>
+          {(
+            <div className="mt-8"><Rows picked={String(at)} onPick={(id) => setAt(Number(id))} rows={list.map((t, i) => ({ id: String(from + i), name: t.name, note: t.note, value: t.value, icon: c.marks[from + i] ? <Mark svg={c.marks[from + i]} className="size-9" /> : <b className="font-display text-xl">{t.name[0]}</b> }))} /></div>
+          )}
+        </>}
+        above={<><Widget label={c.things[1].name} value={String(levels[1])} share={levels[1]} /><Widget label={c.facts[0].label} value={c.facts[0].value} /></>}
+        sheet={<>
+          <h2 className="font-display text-3xl leading-tight font-bold tracking-[-0.02em]">{thing.name}</h2>
+          <p className="mt-2 mb-6 text-lg leading-snug">{thing.note}</p>
+          <ThickSlider label={thing.tag} value={levels[at]} onChange={(value) => setLevels(levels.map((l, i) => (i === at ? value : l)))} />
+          <button aria-pressed={isOn} onClick={() => setOn(isOn ? on.filter((i) => i !== at) : [...on, at])} className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-lg font-semibold text-primary-foreground">{isOn && <Check className="size-5" />}{isOn ? "Done" : c.action}</button>
+        </>}
+        below={<Widget label={c.facts[1].label} value={c.facts[1].value} />}
+      />
+      <section className="mt-16 grid grid-cols-1 items-start gap-6 lg:mt-40 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+        <Glass className="p-6 md:p-8">
+          <h2 className="font-display text-3xl leading-tight font-bold tracking-[-0.02em]">{c.nav[1]}</h2>
+          <ul className="mt-5 grid gap-4 text-lg leading-snug">{c.things.slice(4, 7).map((t) => <li key={t.name}><b className="font-semibold">{t.name}, {t.value}</b><span className="block text-base">{t.note}</span></li>)}</ul>
+        </Glass>
+        <Glass className="p-6 md:p-10 lg:mt-24">
+          <h2 className="font-display text-3xl leading-tight font-bold tracking-[-0.02em]">{c.nav[2]}</h2>
+          <dl className="mt-5 grid gap-5 text-lg leading-snug">{c.asks.map(({ q, a }) => <div key={q}><dt className="font-semibold">{q}</dt><dd className="mt-1">{a}</dd></div>)}</dl>
+        </Glass>
+      </section>
+    </Layers>
+  );
+}

@@ -1,0 +1,18 @@
+// Classes the drawings in the content use, named here so that their CSS is built: fill-field-1 fill-field-2 stroke-field-1 stroke-field-2 fill-primary fill-card stroke-foreground
+function Demo({ c }: { c: Content }) {
+  const today = 3;
+  const things = c.things.slice(0, 5);
+  things.forEach((t, i) => { ART[String(i)] = <><circle cx="27" cy="27" r="27" fill="var(--row)" /><circle cx="27" cy="27" r="20" className="fill-card" /><svg x="11" y="11" width="32" height="32"><Mark svg={c.marks[i % c.marks.length]} /></svg></>; });
+  const [rows, setRows] = useState(() => things.map((t, i) => ({ id: String(i), name: t.name, art: String(i), before: Math.round(t.share / 4), marks: c.days.map((_, day) => day < today ? (i < 2 || (day + i) % 4 !== 0) : day === today && i % 2 === 0) })));
+  const done = rows.filter((r) => r.marks[today]).length;
+  const left = rows.filter((r) => !r.marks[today]).map((r) => r.name);
+  const toggle = (id: string, day: number) => setRows(rows.map((r) => r.id === id ? { ...r, marks: r.marks.map((on, i) => i === day ? !on : on) } : r));
+  return (
+    <div className="mx-auto min-h-dvh max-w-[1200px] px-4 pb-16 md:px-8">
+      <header className="flex items-center justify-between gap-4 py-4"><b className="text-xl font-semibold tracking-tight">{c.name}</b><ThemeSwitch first="system" /></header>
+      <h1 className="mt-6 text-[clamp(44px,6vw,80px)] leading-none font-bold tracking-[-0.045em] text-balance">{done} of {rows.length} done today</h1>
+      <p className="mt-4 mb-10 text-[22px] text-muted-foreground">{left.length ? "Still to do: " + left.join(", ") + "." : "All done for today."}</p>
+      <RibbonRows rows={rows} days={c.days} today={today} onToggle={toggle} />
+    </div>
+  );
+}

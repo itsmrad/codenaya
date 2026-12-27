@@ -1,0 +1,19 @@
+function Demo({ c }: { c: Content }) {
+  const rest = c.things.slice(3);
+  const tags = [...new Set(rest.map((t) => t.tag))].slice(0, 4);
+  const links = [...c.nav, ...c.facts.map((f) => f.label)].slice(0, 4).map((label) => ({ href: "#" + label, label }));
+  return (
+    <main>
+      <PalaceFront name={c.name} links={links} title={c.line} text={c.sub} action={{ href: "#call", label: c.action }}><Mark svg={c.marks[0]} className="block size-full" /></PalaceFront>
+      <Doors title={c.nav[0]} doors={c.things.slice(0, 3).map((t, i) => ({ id: "door" + i, name: t.name, value: t.value, text: t.note, picture: <Mark svg={c.marks[i + 1] ?? c.marks[i]} className="size-full" /> }))} />
+      <Medallions title={c.nav[1]} groups={tags.map((tag, i) => ({ id: tag, label: tag, mark: <Mark svg={c.marks[(i + 1) % c.marks.length]} className="size-full" />, rows: rest.filter((t) => t.tag === tag) }))} />
+      <footer id="call" className="p-3 md:p-5">
+        <Frame className="py-16 md:py-20">
+          <h2 className="font-display text-[clamp(30px,4.4vw,60px)] leading-tight tracking-[0.03em] text-balance uppercase">{c.nav[2]}</h2>
+          <dl className="mt-8 grid grid-cols-1 gap-7 md:grid-cols-3">{c.facts.slice(0, 3).map((f) => <div key={f.label}><dt className="text-lg text-muted-foreground">{f.label}</dt><dd className="text-xl font-semibold">{f.value}</dd></div>)}</dl>
+          <a href="#" className="mt-10 inline-flex h-14 items-center rounded-lg bg-primary px-9 text-lg font-semibold text-primary-foreground hover:bg-foreground hover:text-background">{c.action}</a>
+        </Frame>
+      </footer>
+    </main>
+  );
+}

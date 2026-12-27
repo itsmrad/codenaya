@@ -1,0 +1,23 @@
+// Classes used inside c.art and c.marks, named so that they are compiled: fill-field-1 fill-field-2 fill-field-3 fill-field-4 fill-field-5 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary stroke-card
+function Demo({ c }: { c: Content }) {
+  const states = ["To pack", "Late", "To pack", "On its way", "Delivered", "To pack", "On its way", "Delivered"] as const;
+  const [packed, setPacked] = useState<string[]>([]);
+  const orders = c.things.map((t, i) => ({ id: t.name, name: t.name, detail: t.note, state: packed.includes(t.name) ? "On its way" as const : states[i % states.length], due: c.days[Math.floor(i / 2) % c.days.length], total: t.value }));
+  const icons = [Inbox, Users, CalendarDays];
+  const waiting = orders.filter((o) => o.state === "To pack" || o.state === "Late").length;
+  return (
+    <div className="flex min-h-dvh" style={{ "--sidebar": "var(--background)", "--sidebar-foreground": "var(--foreground)", "--sidebar-accent": "var(--secondary)", "--sidebar-accent-foreground": "var(--foreground)" } as CSSProperties}>
+      <Sidebar name={c.name} items={c.nav.map((label, i) => ({ to: i ? "/" + i : "/", label, icon: icons[i % icons.length] }))} />
+      <div className="min-w-0 flex-1 p-3 md:pl-0">
+        <main className="min-h-full rounded-[22px] bg-card px-4 py-5 md:px-10 md:py-8">
+          <div className="mb-4 flex items-center gap-3 md:hidden"><span className="mr-auto min-w-0 text-xl leading-tight font-semibold">{c.name}</span><ThemeSwitch first="system" /></div>
+          <div className="flex items-start gap-4">
+            <h1 className="mr-auto text-[40px] leading-[1.1] font-semibold tracking-tight text-balance">{waiting} waiting until {c.days[4]}</h1>
+            <span className="max-md:hidden"><ThemeSwitch first="system" /></span>
+          </div>
+          <OrderTable orders={orders} onPacked={(ids) => setPacked([...packed, ...ids])} />
+        </main>
+      </div>
+    </div>
+  );
+}

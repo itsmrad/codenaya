@@ -1,0 +1,50 @@
+function Demo({ c }: { c: Content }) {
+  const icons = [Sun, Users, Calendar, Settings];
+  const [done, setDone] = useState<string[]>([]);
+  const open = c.things.filter((t) => !done.includes(t.name));
+  const tags = [...new Set(c.things.map((t) => t.tag))].map((tag) => ({ tag, count: c.things.filter((t) => t.tag === tag).length }));
+  const most = Math.max(...tags.map((t) => t.count));
+  return (
+    <div className="flex min-h-dvh bg-background text-foreground">
+      <Sidebar name={c.name} items={c.nav.map((label, i) => ({ to: i ? "/" + i : "/", label, icon: icons[i % icons.length] }))} />
+      <main className="min-w-0 flex-1 p-5 md:p-8">
+        <header className="mb-6 flex items-start gap-4">
+          <div className="mr-auto min-w-0">
+            <p className="mb-1 font-medium text-muted-foreground md:hidden">{c.name}</p>
+            <h1 className="font-display text-[36px] leading-tight font-semibold tracking-tight text-balance md:text-[42px]">{c.line}</h1>
+            <p className="mt-2 max-w-2xl text-muted-foreground">{c.sub}</p>
+          </div>
+          <ThemeSwitch first="system" />
+        </header>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <TodayField title={c.nav[0]} count={open.length} note={c.facts[0].label + ": " + c.facts[0].value} />
+          <Ring percent={c.things[0].share} title={c.things[0].tag} note={c.things[0].name} />
+          <section className="rounded-[20px] bg-card p-6">
+            <h2 className="text-lg font-semibold tracking-tight">{c.nav[1]}</h2>
+            <ul className="mt-3 space-y-3">
+              {tags.map(({ tag, count }) => (
+                <li key={tag} className="grid grid-cols-[5rem_1fr_1.5rem] items-center gap-3 text-[15px] font-medium">
+                  <span>{tag}</span>
+                  <span className="h-3 rounded-full bg-secondary"><span className="block h-full rounded-full bg-foreground" style={{ width: (count / most) * 100 + "%" }} /></span>
+                  <span className="text-right tabular-nums">{count}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <PeopleList title={c.action} people={open.slice(0, 6).map((t) => ({ id: t.name, name: t.name, reason: t.note, action: t.tag }))} onAct={(id) => setDone([...done, id])} />
+          <div className="flex flex-col gap-5">
+            <section className="rounded-[20px] bg-card p-6">
+              <h2 className="mb-4 text-lg font-semibold tracking-tight">{c.nav[2] ?? c.nav[0]}</h2>
+              <DayBars days={c.days.map((label, i) => ({ label, value: Math.round(c.things[(i + 3) % c.things.length].share / 4) + 2 }))} />
+            </section>
+            <section className="rounded-[20px] bg-card p-6">
+              <dl className="divide-y divide-border">
+                {c.facts.map(({ label, value }) => <div key={label} className="flex justify-between gap-4 py-3"><dt className="text-muted-foreground">{label}</dt><dd className="text-right font-semibold">{value}</dd></div>)}
+              </dl>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

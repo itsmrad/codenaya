@@ -1,0 +1,24 @@
+// Classes of c.art and c.marks, so that they are in the css: fill-field-1 fill-field-2 fill-primary fill-foreground fill-card stroke-foreground stroke-field-1 stroke-field-2
+function Demo({ c }: { c: Content }) {
+  const [next, ...rest] = c.things;
+  const [pressed, setPressed] = useState(false);
+  const [done, setDone] = useState<string[]>(["1"]);
+  const items = rest.slice(0, 6).map((t, i) => ({ id: String(i + 1), title: t.name, time: /^\d{1,2}:\d{2}$/.test(t.value) ? "At " + t.value : t.value, done: done.includes(String(i + 1)) }));
+  const parts = ["This morning", "This afternoon", "This evening"].map((name, i) => ({ name, items: items.slice(i * 2, i * 2 + 2) })).filter((p) => p.items.length);
+  const pages = c.nav.slice(0, 3).map((label, i) => ({ href: "#p" + i, label }));
+  const phone = c.facts.find((f) => /phone/i.test(f.label));
+  return (
+    <div className="mx-auto max-w-3xl px-5 pb-16">
+      <div className="relative sm:pr-14">
+        <TopWords name={c.name} pages={pages} current="#p0" />
+        <div className="absolute top-5 right-0 sm:top-7"><ThemeSwitch first="system" /></div>
+      </div>
+      <NextThing when="Next, today" title={next.name} text={next.note} action={c.action} onDone={() => setPressed(true)} />
+      {pressed && <JustDone text={"Done: " + c.action} onUndo={() => setPressed(false)} />}
+      <DayList parts={parts} onToggle={(id) => setDone(done.includes(id) ? done.filter((d) => d !== id) : [...done, id])} />
+      <div className="mt-12 aspect-video overflow-hidden rounded-lg"><Art svg={c.art} /></div>
+      <dl className="mt-10 grid gap-5 text-[22px]">{c.facts.map((f) => <div key={f.label}><dt className="text-muted-foreground">{f.label}</dt><dd className="font-bold">{f.value}</dd></div>)}</dl>
+      {phone && <a href={"tel:" + phone.value.replace(/\s/g, "")} className="mt-8 flex min-h-20 w-full items-center justify-center rounded-xl border-3 border-foreground px-6 py-4 text-center text-[26px] font-bold">Call {phone.value}</a>}
+    </div>
+  );
+}

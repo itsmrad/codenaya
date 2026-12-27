@@ -1,0 +1,24 @@
+// Classes of c.art and c.marks, so that they are in the css: fill-field-1 fill-field-2 fill-primary fill-foreground fill-card stroke-foreground stroke-field-1 stroke-field-2
+function Demo({ c }: { c: Content }) {
+  const links = c.nav.slice(0, 3).map((label, i) => ({ href: ["#matters", "#people", "#contact"][i], label }));
+  const phone = c.facts.find((f) => /phone/i.test(f.label));
+  const reach = phone ? { href: "tel:" + phone.value.replace(/\s/g, ""), label: phone.value } : { href: "#contact", label: "Contact" };
+  return (
+    <>
+      <SiteHeader name={c.name} links={links} action={reach} />
+      <Opening title={c.line} text={c.sub} call={{ href: "#contact", label: c.action }} aside={c.facts.map((f) => ({ name: f.label, text: f.value }))} />
+      <div id="matters"><Matters title={c.nav[0]} items={c.things.slice(0, 5).map((t) => ({ name: t.name, short: t.tag + ", " + t.value, text: t.note }))} /></div>
+      <section className="mx-auto grid max-w-[1360px] grid-cols-1 gap-10 px-5 py-24 md:grid-cols-[300px_1fr] md:gap-20 md:px-11 md:py-28">
+        <h2 className="font-display text-[clamp(32px,3.4vw,46px)] leading-[1.12]">How it goes</h2>
+        <ol className="border-t border-foreground">{c.asks.map(({ q, a }, i) => (
+          <li key={q} className="grid grid-cols-[40px_1fr] border-b border-border py-6 text-[19px] leading-[1.65]"><span className="font-display text-[26px] leading-tight">{i + 1}</span><p className="max-w-[640px]"><b className="block font-semibold">{q}</b>{a}</p></li>
+        ))}</ol>
+      </section>
+      <section id="people" className="mx-auto grid max-w-[1360px] grid-cols-1 gap-10 px-5 pb-24 md:grid-cols-2 md:gap-20 md:px-11 md:pb-28">
+        <ul className="border-t border-foreground">{c.people.map((p) => <li key={p} className="border-b border-border py-5 font-display text-[clamp(30px,3.4vw,46px)] leading-tight">{p}</li>)}</ul>
+        <div className="aspect-[4/3] overflow-hidden rounded-sm border border-foreground"><Art svg={c.art} /></div>
+      </section>
+      <Reach title={c.action} urgent={c.asks[0].q + " " + c.asks[0].a} ways={c.facts.slice(0, 3).map((f) => ({ name: f.label, value: f.value, href: /phone/i.test(f.label) ? reach.href : undefined }))} />
+    </>
+  );
+}

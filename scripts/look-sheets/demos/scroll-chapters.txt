@@ -1,0 +1,23 @@
+// Classes the content uses: bg-field-1 bg-field-2 bg-field-3 fill-field-1 fill-field-2 fill-field-3 fill-primary fill-card fill-foreground stroke-card stroke-foreground stroke-primary
+type Told = Content & { end: { title: string; sub: string; action: string }; chapters: { id: string; title: string; line: string; colour: string; layers: { name: string; svg: string; places: any[] }[]; passages: Passage[] }[] };
+function Demo({ c: content }: { c: Content }) {
+  const plain = content.things.slice(0, 3).map((t, i) => ({
+    id: "c" + i, title: t.name, line: t.note, colour: "bg-field-" + (i + 1), passages: content.asks.slice(0, 3).map(({ q, a }) => ({ title: q, text: a, value: t.value, alt: t.name })),
+    layers: [{ name: "thing", svg: `<g transform="translate(-250 -250) scale(5)">${content.marks[i]}</g>`, places: [[400, 400], [340, 430, 1.2, -6], [400, 420, 1.5]] }],
+  }));
+  const c = { chapters: plain, end: { title: content.line, sub: content.sub, action: content.action }, ...content } as Told;
+  const chapters = useMemo<ChapterData[]>(() => c.chapters.map((chapter) => ({ ...chapter, layers: chapter.layers.map(({ name, svg, places }) => ({ name, places, shape: <g dangerouslySetInnerHTML={{ __html: svg }} /> })) })), [c]);
+  const drawing = <svg viewBox="0 0 800 800" preserveAspectRatio="xMidYMax slice" dangerouslySetInnerHTML={{ __html: c.art }} />;
+  return (
+    <div id="top">
+      <ChapterBar name={c.name} chapters={chapters} />
+      <Cover title={c.line} line={c.sub} link={{ href: "#" + chapters[0].id, label: c.action }}>{drawing}</Cover>
+      <main>{chapters.map((chapter, index) => <Chapter key={chapter.id} number={index + 1} chapter={chapter} />)}</main>
+      <footer className="grid min-h-[72dvh] content-center gap-7 bg-foreground px-5 py-20 text-background md:px-10">
+        <h2 className="max-w-[14ch] font-display text-[clamp(48px,7.4vw,120px)] leading-[0.94] text-balance">{c.end.title}</h2>
+        <p className="max-w-xl text-[22px] leading-snug">{c.end.sub}</p>
+        <a href="#" className="mt-2 inline-flex h-14 items-center justify-self-start bg-primary px-8 text-xl font-semibold text-primary-foreground">{c.end.action}</a>
+      </footer>
+    </div>
+  );
+}

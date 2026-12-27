@@ -1,0 +1,27 @@
+// Classes used inside c.art and c.marks, named so that they are compiled: fill-field-1 fill-field-2 fill-field-3 fill-field-4 fill-field-5 fill-primary fill-foreground fill-card fill-background stroke-foreground stroke-field-1 stroke-field-2 stroke-primary stroke-card
+function Demo({ c }: { c: Content }) {
+  const count = 3 + (c.things[0].share % 4);
+  const [wrong, setWrong] = useState<string[]>([]), [done, setDone] = useState(2), [happy, setHappy] = useState(false);
+  const options = [count - 1, count + 2, count, count + 1].map(String);
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <header className="flex items-center gap-3 px-5 py-4 md:px-10">
+        <span className="mr-auto min-w-0 text-2xl leading-tight font-extrabold">{c.name}</span>
+        <span className="rounded-full bg-card px-5 py-2 text-xl font-bold whitespace-nowrap text-card-foreground">{done} of 6</span>
+        <ThemeSwitch first="system" />
+      </header>
+      <main className="mx-auto grid w-full max-w-[1200px] flex-1 grid-cols-1 content-center items-center gap-5 px-5 pb-8 md:grid-cols-2 md:gap-8 md:px-10">
+        <div>
+          <h1 className="text-[clamp(48px,6.4vw,88px)] leading-[0.92] font-extrabold text-balance">How many can you see?</h1>
+          <div className="mt-5 flex flex-wrap gap-1 md:gap-2">
+            {Array.from({ length: count }, (_, i) => <Mark key={i} svg={c.marks[0]} className="size-12 md:size-20" />)}
+          </div>
+        </div>
+        {/* the creature's place: the drawing, with the creature's hop */}
+        <div className={cn("aspect-[4/3] max-h-[440px] w-full overflow-hidden rounded-xl max-md:h-40 max-md:w-auto max-md:justify-self-center", happy && "motion-safe:animate-[hop_.55s_2]")}><Art svg={c.art} /></div>
+        <Answers options={options} wrong={wrong} onAnswer={(option) => { if (option === String(count)) { setHappy(true); setDone(3); } else setWrong([...wrong, option]); }} />
+      </main>
+      <StepPath total={6} done={done} />
+    </div>
+  );
+}

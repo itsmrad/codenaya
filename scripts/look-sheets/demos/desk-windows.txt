@@ -1,0 +1,40 @@
+function Demo({ c }: { c: Content }) {
+  const t = c.things;
+  const desk = useWindows(["list", "hello"]);
+  const [picked, setPicked] = useState(0), [sort, setSort] = useState<"name" | "tag" | "value">("name"), [sent, setSent] = useState(""), [wrong, setWrong] = useState(false);
+  const h1 = useRef<HTMLHeadingElement>(null), [narrow, setNarrow] = useState(true);
+  useEffect(() => { if (h1.current) setNarrow(getComputedStyle(h1.current).fontFamily.includes("Jersey")); }, []);
+  const icon = (i: number) => <g transform="scale(0.24)" dangerouslySetInnerHTML={{ __html: c.marks[i % c.marks.length] }} />;
+  const rows = [...t].sort((a, b) => a[sort].localeCompare(b[sort], undefined, { numeric: true }));
+  const go = "inline-flex h-12 items-center rounded-lg bg-primary px-6 text-lg font-bold text-primary-foreground hover:underline";
+  const now = t[picked];
+  const windows = [
+    { id: "hello", title: c.nav[0], x: 12, y: 5, width: 640, icon: icon(0), body: (
+      <>
+        <h1 ref={h1} className={cn("font-display text-balance", narrow ? "text-[clamp(50px,6vw,90px)] leading-[0.88]" : "text-[clamp(36px,4.4vw,64px)] leading-none font-bold")}>{c.line}</h1>
+        <p className="mt-5 max-w-[40ch] text-xl">{c.sub}</p>
+        <button onClick={() => desk.show("write")} className={cn(go, "mt-6")}>{c.action}</button>
+      </>) },
+    { id: "list", title: c.nav[1], x: 55, y: 26, width: 600, icon: icon(1), status: t.length + " things here. " + now.name + " is picked.", body: (
+      <>
+        <div role="group" aria-label="Sort by" className="mb-3 flex flex-wrap gap-2">{([["name", "Name"], ["tag", "Kind"], ["value", "Number"]] as const).map(([key, label]) => <button key={key} aria-pressed={sort === key} onClick={() => setSort(key)} className="h-11 rounded-md bg-secondary px-4 font-bold aria-pressed:bg-primary aria-pressed:text-primary-foreground">{label}</button>)}</div>
+        <ul>{rows.map((row) => { const i = t.indexOf(row); return <li key={row.name}><button aria-pressed={i === picked} onClick={() => { setPicked(i); desk.bring("picture"); }} className="grid min-h-11 w-full grid-cols-[1fr_auto] items-center gap-4 rounded-md px-3 text-left text-lg hover:bg-secondary aria-pressed:bg-primary aria-pressed:text-primary-foreground sm:grid-cols-[1fr_110px_90px]"><b>{row.name}</b><span className="max-sm:hidden">{row.tag}</span><span className="text-right tabular-nums">{row.value}</span></button></li>; })}</ul>
+      </>) },
+    { id: "picture", title: now.name, x: 18, y: 60, width: 420, body: (
+      <div className="grid grid-cols-[112px_1fr] items-center gap-5"><span className="grid size-28 place-items-center rounded-md bg-field-3"><Mark svg={c.marks[picked % c.marks.length]} className="size-20" /></span><p className="text-lg">{now.note}. <b>{now.value}</b></p></div>) },
+    { id: "write", title: c.action, x: 30, y: 16, width: 480, icon: icon(3), body: sent ? <p role="status" className="text-xl">Thank you, {sent}. We answer within two days.</p> : (
+      <form noValidate onSubmit={(e) => { e.preventDefault(); const name = String(new FormData(e.currentTarget).get("name")).trim(); setWrong(!name); if (name) setSent(name); }} className="grid gap-4">
+        <h2 className="font-display text-4xl">{c.action}</h2>
+        <label className="grid gap-1.5 text-lg font-bold">Your name<input name="name" aria-invalid={wrong} className="h-12 min-w-0 rounded-md border-2 border-input bg-card px-3 font-normal" /></label>
+        {wrong && <p role="alert" className="font-bold">Please tell us your name.</p>}
+        <label className="grid gap-1.5 text-lg font-bold">About<select className="h-12 min-w-0 rounded-md border-2 border-input bg-card px-3 font-normal">{t.map(({ name }) => <option key={name}>{name}</option>)}</select></label>
+        <button className={cn(go, "justify-center")}>Send</button>
+      </form>) },
+    { id: "where", title: c.nav[2], x: 38, y: 34, width: 520, icon: icon(4), body: (
+      <>
+        <dl className="grid gap-3 text-lg">{c.facts.map(({ label, value }) => <div key={label}><dt className="font-bold">{label}</dt><dd>{value}</dd></div>)}</dl>
+        {c.asks.map(({ q, a }) => <details key={q} className="mt-3 border-t-2 border-border pt-2 text-lg"><summary className="min-h-11 cursor-pointer py-2 font-bold">{q}</summary>{a}</details>)}
+      </>) },
+  ];
+  return <Desk name={c.name} windows={windows} desk={desk}><Art svg={c.art} /></Desk>;
+}

@@ -1,0 +1,25 @@
+function Demo({ c }: { c: Content }) {
+  const cards: Card[] = c.things.map((t, i) => ({ id: t.name, number: (t as any).number ?? String(i + 1), title: t.name, reading: (t as any).reading ?? `${t.note}. ${t.value}`, drawing: c.marks[i % c.marks.length] ? <Mark svg={c.marks[i % c.marks.length]} className="relative size-[92%]" /> : null }));
+  const [kept, setKept] = useState<string[]>([]);
+  return (
+    <div>
+      <header className="mx-auto flex max-w-[1360px] items-center gap-7 px-5 py-3 md:px-11">
+        <span className="mr-auto min-w-0 font-display text-2xl leading-tight">{c.name}</span>
+        <nav className="hidden gap-7 text-lg font-bold md:flex">{c.nav.map((n) => <a key={n} href="#deck" className="flex min-h-11 items-center underline-offset-4 hover:underline">{n}</a>)}</nav>
+        <ThemeSwitch first="system" />
+      </header>
+      <main>
+        <CardTable title={c.line} line={c.sub} cards={cards} action={(card) => <button aria-pressed={kept.includes(card.id)} onClick={() => setKept(kept.includes(card.id) ? kept.filter((k) => k !== card.id) : [...kept, card.id])} className="flex h-12 items-center gap-2 rounded-full border-2 border-foreground px-6 text-lg font-bold hover:bg-card">{kept.includes(card.id) && <Check className="size-5" />}{c.action}</button>} />
+        <section id="deck" className="border-t-2 border-foreground px-5 py-16 md:px-11 md:py-20">
+          <div className="mx-auto max-w-[1272px]">
+            <h2 className="mb-9 font-display text-[clamp(36px,4vw,58px)] leading-none">{c.nav[0]}</h2>
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-4 md:gap-x-8 md:gap-y-12">{cards.map((card, i) => (
+              <li key={card.id}><div className="aspect-[5/8]"><CardFront card={card} index={i} /></div><p className="mt-3 text-lg leading-snug font-medium">{c.things[i].note}</p></li>
+            ))}</ul>
+            <dl className="mt-16 grid gap-x-12 gap-y-6 md:grid-cols-3">{c.facts.map((f) => <div key={f.label} className="border-t-2 border-foreground pt-4"><dt className="font-display text-3xl">{f.label}</dt><dd className="mt-1 text-lg font-medium">{f.value}</dd></div>)}</dl>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
