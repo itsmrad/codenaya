@@ -8,7 +8,7 @@ import { useWaitingQuestions } from "@/features/integrations/hooks/use-run-quest
 import { useNow } from "@/hooks/use-now";
 import { cn } from "@/lib/utils";
 
-import type { Doc } from "../../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { openHelper } from "../hooks/use-open-helper";
 import type { AgentStep } from "../agent-steps";
 import { groupSwarmTasks, handedOutAt, HELPER_STATUS_LABELS, helperElapsed, helperStatus, type SwarmTask } from "../swarm-status";
@@ -141,9 +141,25 @@ export const HelperList = ({ message, tasks, lead, onOpen, showWorkers = false }
   );
 };
 
-/** The links to the helpers a run called, or this lead called, for their place between its steps. */
+/** What became of one helper, said where the run heard of it; a click opens its window. */
+const HelperNews = ({ message, id, text }: { message: Doc<"messages">; id: Id<"agentTasks">; text: string }) => (
+  <button
+    type="button"
+    onClick={() => openHelper(message._id, id)}
+    className="inline-flex max-w-full items-center gap-1 rounded-sm text-left text-[13.5px]/5 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 pointer-coarse:min-h-11 motion-reduce:transition-none"
+  >
+    <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+    <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
+  </button>
+);
+
+/** The links to the helpers a run called, or this lead called, and what became of each, for their places between its steps. */
 export const helpersInRun = (message: Doc<"messages">, tasks: SwarmTask[] | undefined, steps: AgentStep[], lead?: SwarmTask): AddedMessage[] | undefined => {
   const called = tasks?.filter(({ parentTaskId }) => parentTaskId === lead?.taskId);
   if (!tasks || !called?.length) return undefined;
-  return [{ id: "helpers", at: handedOutAt(steps, called), node: <HelperList message={message} tasks={tasks} lead={lead} /> }];
+  return [
+    { id: "helpers", at: handedOutAt(steps, called), node: <HelperList message={message} tasks={tasks} lead={lead} /> },
+    ...steps.flatMap(({ id, agentTaskId, text = "", startedAt }) =>
+      agentTaskId ? [{ id, at: startedAt, node: <HelperNews message={message} id={agentTaskId} text={text} /> }] : []),
+  ];
 };

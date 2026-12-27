@@ -113,11 +113,11 @@ describe("AgentRun while live", () => {
     vi.useRealTimers();
   });
 
-  const live = (steps: AgentStep[], elapsed: number) => {
+  const live = (steps: AgentStep[], elapsed: number, more: Partial<Parameters<typeof AgentRun>[0]> = {}) => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000_000 + elapsed);
     return renderToStaticMarkup(
-      createElement(AgentRun, { steps, status: "processing", startedAt: 1_000_000, model: "Claude Haiku 5.5" }),
+      createElement(AgentRun, { steps, status: "processing", startedAt: 1_000_000, model: "Claude Haiku 5.5", ...more }),
     );
   };
 
@@ -146,6 +146,12 @@ describe("AgentRun while live", () => {
 
   it("says when the run is taking longer than usual", () => {
     expect(live([], SLOW_RUN_MS + 1_000)).toContain("Taking longer than usual");
+  });
+
+  it("doesn't call a run slow that waits for its helpers", () => {
+    const html = live([step("a", "delegateTasks", "done", { startedAt: 1_000_000, endedAt: 1_000_000 })], SLOW_RUN_MS * 3, { waitsFor: "helpers" });
+    expect(html).toContain("Waiting for helpers…");
+    expect(html).not.toContain("Taking longer");
   });
 
   it("stays quiet while steps keep arriving", () => {

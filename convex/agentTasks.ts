@@ -1,11 +1,12 @@
 import { v } from "convex/values";
 
-import type { Id } from "./_generated/dataModel";
+import { runWrittenPaths } from "../src/features/conversations/agent-steps";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
-import { mergeMessageSteps } from "./messageSteps";
+import { mergeMessageSteps, recordProgress } from "./messageSteps";
 import { getOwnedProject } from "./projects";
 import schema, { agentTaskInputValidator, agentTaskStatusValidator, messageStepValidator } from "./schema";
 import { MAX_SWARM_AGENTS, platformMaxDepth } from "./swarm";
@@ -32,6 +33,20 @@ const otherPlatformSwarmRunning = async (ctx: QueryCtx, ownerId: string, message
 export const RUN_ENDED_TASK_ERROR = "The run ended before this worker finished.";
 export const STOPPED_TASK_ERROR = "You stopped this helper.";
 const stoppedFields = (now: number) => ({ status: "error" as const, stoppedByUser: true, error: STOPPED_TASK_ERROR, endedAt: now, updatedAt: now });
+
+/** Says in the running reply what became of a helper the main agent started. Its workers' ends are its own to tell. */
+const sayInChat = async (ctx: MutationCtx, { _id, messageId, parentTaskId, title }: Doc<"agentTasks">, what: string) => {
+  const message = parentTaskId === undefined ? await ctx.db.get("messages", messageId) : null;
+  if (message?.status !== "processing") return;
+  await recordProgress(ctx, message, [{
+    id: `helper-${_id}`, kind: "thinking", words: true, text: `${title} ${what}`, agentTaskId: _id, status: "done", startedAt: Date.now(),
+  }]);
+};
+
+/** A stopped worker ended for good, so its files are no longer its own. Its first word stands. */
+const settleStopped = async (ctx: MutationCtx, task: Doc<"agentTasks">, writtenPaths = runWrittenPaths(task.steps)) => {
+  if (task.stoppedByUser && task.writtenPaths === undefined) await ctx.db.patch("agentTasks", task._id, { writtenPaths });
+};
 
 /** Fails a message's queued or running tasks once its run has ended, so none stays "running" on the board (#649). */
 export const closeOpenTasks = async (ctx: MutationCtx, messageId: Id<"messages">) => {
@@ -178,11 +193,14 @@ export const finishTask = mutation({
     summary: v.optional(v.string()),
     error: v.optional(v.string()),
     selfCheck: v.optional(v.string()),
+    writtenPaths: v.optional(v.array(v.string())),
+    unfinished: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     const task = await ctx.db.get("agentTasks", args.agentTaskId);
+    if (task) await settleStopped(ctx, task, args.writtenPaths);
     if (!task || task.status === "done" || task.status === "error") return null;
     const now = Date.now();
     await ctx.db.patch("agentTasks", task._id, {
@@ -190,10 +208,13 @@ export const finishTask = mutation({
       summary: args.summary,
       error: args.error,
       ...(args.selfCheck !== undefined ? { selfCheck: args.selfCheck } : {}),
+      ...(args.writtenPaths !== undefined ? { writtenPaths: args.writtenPaths } : {}),
+      ...(args.unfinished ? { unfinished: true } : {}),
       startedAt: task.startedAt ?? now,
       endedAt: now,
       updatedAt: now,
     });
+    await sayInChat(ctx, task, args.status === "error" ? "failed" : args.unfinished ? "stopped before all of it was done" : "finished");
     // A failed sub-orchestrator's workers can't report to anyone.
     if (args.status === "error" && task.role === "sub-orchestrator") {
       const children = await ctx.db.query("agentTasks")
@@ -206,6 +227,18 @@ export const finishTask = mutation({
         });
       }
     }
+    return null;
+  },
+});
+
+/** For a worker that ends without a report, because the user stopped its task before it began. */
+export const confirmStop = mutation({
+  args: { internalKey: v.string(), agentTaskId: v.id("agentTasks") },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, agentTaskId }) => {
+    validateInternalKey(internalKey);
+    const task = await ctx.db.get("agentTasks", agentTaskId);
+    if (task) await settleStopped(ctx, task);
     return null;
   },
 });
@@ -238,6 +271,7 @@ export const stopTask = mutation({
       if (row.status === "done" || row.status === "error") continue;
       await ctx.db.patch("agentTasks", row._id, { ...stoppedFields(now), startedAt: row.startedAt ?? now });
     }
+    await sayInChat(ctx, task, "stopped");
     return null;
   },
 });
@@ -271,7 +305,7 @@ export const getSeedSnapshot = query({
 
 /**
  * Stores the swarm's foundation snapshot on its task rows, for the workers' self-checks.
- * Refused (`CONFLICT`) once the run has ended: its cleanup is over, so the caller deletes the snapshot.
+ * Refused (`CONFLICT`) once the run or every task has ended: its cleanup is over, so the caller deletes the snapshot.
  */
 export const setSeedSnapshot = mutation({
   args: { internalKey: v.string(), messageId: v.id("messages"), snapshotId: v.string() },
@@ -281,7 +315,7 @@ export const setSeedSnapshot = mutation({
     const tasks = await ctx.db.query("agentTasks")
       .withIndex("by_message", (q) => q.eq("messageId", args.messageId))
       .take(MAX_SWARM_AGENTS);
-    if (!tasks.length || (await ctx.db.get("messages", args.messageId))?.status !== "processing") {
+    if (!tasks.some(({ status }) => status === "queued" || status === "running") || (await ctx.db.get("messages", args.messageId))?.status !== "processing") {
       throw appError("CONFLICT", "The run has ended");
     }
     for (const task of tasks) await ctx.db.patch("agentTasks", task._id, { seedSnapshotId: args.snapshotId });

@@ -474,6 +474,8 @@ interface AgentRunProps {
   proofTried?: boolean;
   /** Oldest first. In their places while the run is open, under its summary when it is folded. */
   added?: AddedMessage[];
+  /** Who works while the agent itself does nothing. */
+  waitsFor?: string;
   status: "processing" | "completed" | "cancelled";
   startedAt: number;
   completedAt?: number;
@@ -510,17 +512,19 @@ const LiveLabel = ({
   line,
   reply,
   progress,
+  waitsFor,
 }: {
   /** "Step 3 of 6 · …" from the run's checklist, shown in place of the step. */
   progress: string | null;
   line: StepLine | null;
   reply: { projectId: Id<"projects">; messageId: Id<"messages"> } | null;
+  waitsFor?: string;
 }) => {
   const writing = Boolean(useLiveText(line || progress ? null : reply)?.text);
   return (
     <span className="min-w-0 truncate">
       {/* The glyph beside it moves; the dots would say the same again. */}
-      {progress ?? (line ? currentLabel(line).replace(/…$/, "") : writing ? "Writing…" : currentLabel(line))}
+      {progress ?? (line ? currentLabel(line).replace(/…$/, "") : writing ? "Writing…" : waitsFor ? `Waiting for ${waitsFor}…` : currentLabel(line))}
     </span>
   );
 };
@@ -537,6 +541,7 @@ export const AgentRun = ({
   canFixPoints = false,
   proofTried,
   added = [],
+  waitsFor,
   status,
   startedAt,
   completedAt,
@@ -604,8 +609,8 @@ export const AgentRun = ({
 
   // A run that ended on a broken preview doesn't get the success state.
   const previewNote = previewErrorsNote(status, previewErrors?.count ?? 0);
-  // Offline, the steps are as old as the connection: they say nothing about the run.
-  const hint = live && !reconnecting ? runWaitHint({ startedAt, steps, now }) : undefined;
+  // Offline, the steps are as old as the connection: they say nothing about the run. Nor do they while others work.
+  const hint = live && !reconnecting && !waitsFor ? runWaitHint({ startedAt, steps, now }) : undefined;
 
   const plural = (count: number, one: string) => count > 0 && `${count} ${one}${count === 1 ? "" : "s"}`;
   const stepCount = plural(toolSteps.length, "step") || "0 steps";
@@ -659,6 +664,7 @@ export const AgentRun = ({
                 <LiveLabel
                   progress={liveTodoProgress(todos, current?.line?.step.tool)}
                   line={current?.line ?? null}
+                  waitsFor={waitsFor}
                   reply={projectId && messageId ? { projectId, messageId } : null}
                 />
               )}{" "}
@@ -753,7 +759,10 @@ export const AgentRun = ({
       )}
       {(hidden || !open) && added.length > 0 && (
         <div className="mt-2.25 space-y-2">
-          {added.map(({ id, node }) => <Fragment key={id}>{node}</Fragment>)}
+          {/* A swarm's main agent answered meanwhile (ADR 0027): a question doesn't stay without its answer. */}
+          {added.some(({ id }) => id === "helpers")
+            ? <AgentRunLog list={list.filter(({ kind }) => kind === "words" || kind === "added")} added={added} live={live} />
+            : added.map(({ id, node }) => <Fragment key={id}>{node}</Fragment>)}
         </div>
       )}
       {(wrote || outcome) && (

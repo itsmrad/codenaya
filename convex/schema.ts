@@ -85,6 +85,8 @@ export const messageStepValidator = v.object({
   // A checkBuild step: what the check looked at and what it did not, in plain
   // words. Absent on failed checks and on older steps.
   checks: v.optional(v.object({ checked: v.array(v.string()), notChecked: v.array(v.string()) })),
+  // What became of a swarm helper ("Pages finished"): the helper it is about (ADR 0027).
+  agentTaskId: v.optional(v.id("agentTasks")),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */
@@ -1128,6 +1130,12 @@ export default defineSchema({
     platform: v.optional(v.boolean()),
     // The owner stopped this task alone (`agentTasks.stopTask`); its status is "error".
     stoppedByUser: v.optional(v.boolean()),
+    // What the worker says it wrote, set as it ends. A stopped one without it may still be on its last step.
+    writtenPaths: v.optional(v.array(v.string())),
+    // A done task that reached a limit before all of it was done.
+    unfinished: v.optional(v.boolean()),
+    // The turn of the main agent that read how this task ended (ADR 0027).
+    readInTurn: v.optional(v.number()),
   }))
     .index("by_message", ["messageId"])
     .index("by_message_and_taskId", ["messageId", "taskId"])

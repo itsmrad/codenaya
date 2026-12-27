@@ -247,6 +247,21 @@ describe("a message added to the run", () => {
     expect(await waiting()).toMatchObject([{ content: "After this" }]);
   });
 
+  it("wakes a swarm's main agent, which may be waiting for its helpers, and nothing else", async () => {
+    const { messageId } = await send("Build it", chatId, { mode: "swarm" });
+    await send("After this");
+    await send("From the other chat", otherChatId, { delivery: "steer" });
+    expect(events("swarm/news")).toEqual([]);
+    await add("Use blue");
+    expect(events("swarm/news")).toEqual([{ messageId }]);
+  });
+
+  it("wakes nobody in a normal run, which reads it at its next turn anyway", async () => {
+    await send("First");
+    await add("Use blue");
+    expect(events("swarm/news")).toEqual([]);
+  });
+
   it("is refused like any message when it holds a credential", async () => {
     await send("First");
     const response = await sendMessage(post({ conversationId: chatId, message: `ghp_${"a1B2".repeat(9)}`, model: MODEL, delivery: "steer" }));

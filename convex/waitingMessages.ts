@@ -1,3 +1,4 @@
+import { MAX_QUEUED_MESSAGES } from "../src/features/conversations/message-queue";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -19,6 +20,14 @@ export const goingOn = (ctx: QueryCtx, projectId: Id<"projects">) =>
   ctx.db
     .query("queuedMessages")
     .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId).eq("paused", undefined));
+
+/** What waits in one conversation, first one first. */
+export const waitingIn = (ctx: QueryCtx, conversationId: Id<"conversations">) =>
+  ctx.db
+    .query("queuedMessages")
+    .withIndex("by_conversationId_and_position", (q) => q.eq("conversationId", conversationId))
+    // And a goal's next round, which is always the last.
+    .take(MAX_QUEUED_MESSAGES + 1);
 
 /** Everything that waits in a project, paused or not: the user's own, and a goal's next round on top. */
 export const waitingInProject = (ctx: QueryCtx, projectId: Id<"projects">) =>

@@ -196,6 +196,8 @@ export default function ProjectChat() {
 
   // However quiet it is, until the server says it ended.
   const running = Boolean(messages?.some((message) => message.status === "processing"));
+  // A swarm's main agent answers while its helpers work.
+  const swarming = Boolean(messages?.some((message) => message.status === "processing" && message.mode === "swarm"));
   // List still loading, or this conversation's messages not in yet: do not send, and do not show Stop.
   // An empty loaded list (`[]`) has nothing to wait for; sending there still works.
   const waitingForMessages =
@@ -222,7 +224,7 @@ export default function ProjectChat() {
           images,
           mode,
           elements: again?.elements,
-          delivery: again?.delivery,
+          delivery: again?.delivery ?? (swarming ? "steer" : undefined),
         },
         getToken,
       ).catch(() => undefined),

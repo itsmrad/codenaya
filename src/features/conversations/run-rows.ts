@@ -136,7 +136,7 @@ export const rows = (
   { steps: recorded, failed = false, added = [] }: {
     steps: AgentStep[];
     failed?: boolean;
-    /** Oldest first; `at` is when the agent read it. */
+    /** Oldest first; `at` is when the agent read it. One with a step's id is shown instead of that step. */
     added?: { id: string; at: number }[];
   },
   live: boolean,
@@ -162,6 +162,7 @@ export const rows = (
   };
   for (const step of steps) {
     placeAdded(step.startedAt);
+    if (added.some(({ id }) => id === step.id)) continue;
     if (step.words) {
       endWork();
       result.push({ kind: "words", key: step.id, text: wholeOrCut(step.text ?? "") });

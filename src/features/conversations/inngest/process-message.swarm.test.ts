@@ -1,8 +1,11 @@
 /**
  * Swarm mode in a real `processMessage` run: the orchestrator delegates once
- * through delegateTasks (workers are canned `step.invoke` results), then
- * integrates, checks the build and completes like any build run.
+ * through delegateTasks, then integrates, checks the build and completes like
+ * any build run. The helpers here have reported before its next turn; what it
+ * does while they work is in process-message.open-swarm.test.ts.
  */
+
+import { createHash } from "node:crypto";
 
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -53,7 +56,7 @@ import { mergeMessageSteps } from "../../../../convex/messageSteps";
 import type { AgentStep } from "../agent-steps";
 import { swarmHeader, swarmSoloReason } from "../swarm-status";
 import { BUILD_NOT_BUILT_NOTE } from "./build-check-gate";
-import { MAX_SWARM_ORCHESTRATOR_STEPS, STEP_BUDGET_NOTE, SWARM_DELEGATE_NUDGE, SWARM_ORCHESTRATOR_NOTE, WRITE_BATCH_FILES } from "./constants";
+import { HELPER_NEWS_NOTE, INTEGRATE_NOTE, MAX_SWARM_ORCHESTRATOR_STEPS, STEP_BUDGET_NOTE, SWARM_DELEGATE_NUDGE, SWARM_ORCHESTRATOR_NOTE, WRITE_BATCH_FILES } from "./constants";
 import { FOUNDATION_MAX_STEPS } from "../constants";
 import { MAX_FORCED_DELEGATIONS } from "./lib/swarm-run";
 import { drive, text, toolCall } from "./process-message.driver";
@@ -62,6 +65,8 @@ let swarmEnabled: boolean;
 let projectFiles: Array<Record<string, unknown>>;
 let recentMessages: Array<Record<string, unknown>>;
 let stoppedTasks: Array<Record<string, unknown>>;
+/** How each helper ends, in the order of the plan. */
+let ends: Array<{ status: string; summary: string; writtenPaths: string[]; stoppedWorkers?: string[] }>;
 
 const QUERIES: Record<string, () => unknown> = {
   "system:getConversationById": () => ({ title: "Existing chat" }),
@@ -78,9 +83,17 @@ const QUERIES: Record<string, () => unknown> = {
 
 const MUTATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   "agentTasks:createTasks": ({ tasks }) => (tasks as unknown[]).map((_, i) => `task_${i}`),
+  "helperReports:read": () => readReports(),
   "system:createFolder": ({ name }) => `folder_${name}`,
   "system:createFiles": ({ files }) => (files as { name: string }[]).map(({ name }) => ({ name, fileId: `f_${name}` })),
 };
+
+/** Every helper of the plan that was accepted, ended. */
+const readReports = () => ({
+  open: [],
+  reports: (mutationArgs("agentTasks:createTasks").at(-1).tasks as Array<{ taskId: string; title: string; ownedPaths: string[] }>)
+    .map(({ taskId, title, ownedPaths }, i) => ({ taskId, title, ownedPaths, stoppedWorkers: [], ...ends[i] })),
+});
 
 const PLAN = {
   tasks: [
@@ -90,7 +103,7 @@ const PLAN = {
 };
 const DONE = { status: "done", summary: "Built the pages.\nNEEDS: add react-router-dom", writtenPaths: ["src/pages/home.tsx"] };
 const NAV_DONE = { status: "done", summary: "Built the nav.", writtenPaths: ["src/components/nav.tsx"] };
-const TIMED_OUT = new Error("Timed out waiting for the invoked function");
+const TIMED_OUT = { status: "error", summary: "The worker failed or timed out.", writtenPaths: [] };
 
 interface ChatBody {
   messages: Array<{ role: string; content: unknown }>;
@@ -103,6 +116,12 @@ const codingRequests = (bodies: unknown[]) =>
 const toolResults = (bodies: unknown[]) =>
   (codingRequests(bodies).at(-1)?.messages ?? []).filter((m) => m.role === "tool")
     .map((m) => String((JSON.parse(String(m.content)) as { data: unknown }).data));
+/** What the orchestrator was told of its helpers. */
+const news = (bodies: unknown[]) => codingRequests(bodies).at(-1)!.messages
+  .map(({ content }) => String(content)).find((content) => content.startsWith(HELPER_NEWS_NOTE)) ?? "";
+/** What each helper was started with. */
+const started = () => vi.mocked(inngest.send).mock.calls.flatMap(([events]) => events as unknown as Array<{ name: string; data: Record<string, unknown> }>)
+  .filter(({ name }) => name === "agent-task/run").map(({ data }) => data);
 /** Every delegation turn (forced or nudged; this route is nudged, see `toolForcing`), in order. */
 const forcedRequests = (bodies: unknown[]) =>
   codingRequests(bodies).filter((body) => JSON.stringify(body.messages.at(-1)).includes(SWARM_DELEGATE_NUDGE));
@@ -111,11 +130,18 @@ const mutationArgs = (name: string) =>
 
 const PIZZERIA = "Build a pizzeria site with home, menu, about and contact pages";
 
-const swarm = (inferences: Parameters<typeof drive>[1], invokeResults: unknown[], cancelWhen?: () => boolean, prompt = PIZZERIA) =>
-  drive({ modelId: "x-ai/grok-4.7" }, inferences, prompt, { mode: "swarm", ownerId: "user_1" }, {
-    invokeResults,
-    cancelWhen,
+const swarm = (inferences: Parameters<typeof drive>[1], helpers: typeof ends, cancelWhen?: () => boolean, prompt = PIZZERIA) => {
+  ends = helpers;
+  return drive({ modelId: "x-ai/grok-4.7" }, inferences, prompt, { mode: "swarm", ownerId: "user_1" }, { cancelWhen });
+};
+
+/** A run whose helpers were created before ADR 0027: it awaits them. */
+const oldSwarm = (inferences: Parameters<typeof drive>[1], invokeResults: unknown[]) => {
+  const id = createHash("sha1").update("create-agent-tasks").digest("hex");
+  return drive({ modelId: "x-ai/grok-4.7" }, inferences, PIZZERIA, { mode: "swarm", ownerId: "user_1" }, {
+    invokeResults, initialStepState: { [id]: { id, data: ["task_0", "task_1"] } },
   });
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -129,6 +155,7 @@ beforeEach(() => {
   stoppedTasks = [];
   vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
+  ends = [];
   mocks.mutation.mockImplementation(async (ref, args) => MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
   mocks.executeMcp.mockResolvedValue("Ran MCP tool.");
   mocks.mcp.mockImplementation(async () => ({
@@ -149,7 +176,7 @@ describe("processMessage swarm mode", () => {
     expect(requests.at(-1)?.messages.at(-1)).toEqual({ role: "user", content: STEP_BUDGET_NOTE });
   });
 
-  it.each<[string, () => string, { data: ReturnType<typeof toolCall> }[], unknown[]]>([
+  it.each<[string, () => string, { data: ReturnType<typeof toolCall> }[], typeof ends]>([
     ["the request is too small to split", () => "Fix the typo in the title", [], []],
     ["swarm was switched off after the send", () => { swarmEnabled = false; return PIZZERIA; }, [], []],
     ["no valid plan came back", () => PIZZERIA, [
@@ -180,9 +207,10 @@ describe("processMessage swarm mode", () => {
     const turns = () => [
       { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
     ];
-    const guidance = (outcome: Awaited<ReturnType<typeof swarm>>) =>
-      (outcome.invocations as Array<{ payload: { data: { projectGuidance?: string } } }>).map(({ payload }) => payload.data.projectGuidance);
-    expect(guidance(await swarm(turns(), [DONE, NAV_DONE]))).toEqual([undefined, undefined]);
+    const guidance = () => started().map(({ projectGuidance }) => projectGuidance);
+    await swarm(turns(), [DONE, NAV_DONE]);
+    expect(guidance()).toEqual([undefined, undefined]);
+    vi.mocked(inngest.send).mockClear();
 
     projectFiles = [{ _id: "agents", name: "AGENTS.md", type: "file" }];
     mocks.query.mockImplementation(async (ref) => {
@@ -192,7 +220,7 @@ describe("processMessage swarm mode", () => {
       return QUERIES[name]?.();
     });
     const outcome = await swarm(turns(), [DONE, NAV_DONE]);
-    const [pages, nav] = guidance(outcome);
+    const [pages, nav] = guidance();
     expect(pages).toContain("<project_instructions>\nPrices in INR.\n</project_instructions>");
     expect(pages).toContain("<repository_instructions>\n> Use tabs.\n</repository_instructions>");
     expect(nav).toBe(pages);
@@ -226,12 +254,15 @@ describe("processMessage swarm mode", () => {
     })]);
     // Each owned path's parent folders exist before any worker starts; the path itself is its owner's.
     expect(mutationArgs("system:createFolder").map(({ name }) => name)).toEqual(["src", "components"]);
-    expect(outcome.invocations).toEqual([
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_0", parentMessageId: "m1", ownerId: "user_1", siblingOwnedPaths: ["src/components/nav.tsx"] }) }, timeout: "9m" }),
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_1", siblingOwnedPaths: ["src/pages"] }) } }),
+    expect(outcome.invocations).toEqual([]);
+    expect(started()).toEqual([
+      expect.objectContaining({ agentTaskId: "task_0", parentMessageId: "m1", ownerId: "user_1", siblingOwnedPaths: ["src/components/nav.tsx"] }),
+      expect.objectContaining({ agentTaskId: "task_1", siblingOwnedPaths: ["src/pages"] }),
     ]);
+    expect(toolResults(outcome.inferenceBodies)[0]).toMatch(/^Started 2 helpers: Pages, Navigation\./);
 
-    const [report] = toolResults(outcome.inferenceBodies);
+    const report = news(outcome.inferenceBodies);
+    expect(report).toContain(INTEGRATE_NOTE);
     expect(report).toContain("## pages: Pages (done)\nFiles written: src/pages/home.tsx");
     expect(report).toContain("NEEDS: add react-router-dom");
     expect(report).toContain("## nav: Navigation (done)");
@@ -248,17 +279,18 @@ describe("processMessage swarm mode", () => {
     const outcome = await swarm([
       { data: toolCall("delegateTasks", plan) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
     ], [DONE, NAV_DONE]);
-    expect(outcome.invocations).toHaveLength(2);
-    for (const invocation of outcome.invocations) expect(invocation).toMatchObject({ payload: { data: { design: plan.design } } });
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(started()).toMatchObject([{ design: plan.design }, { design: plan.design }]);
 
-    const old = await swarm([
+    vi.mocked(inngest.send).mockClear();
+    await swarm([
       { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
     ], [DONE, NAV_DONE]);
-    expect(old.invocations).toHaveLength(2);
-    for (const invocation of old.invocations) expect(invocation).not.toHaveProperty("payload.data.design");
+    expect(started()).toHaveLength(2);
+    for (const event of started()) expect(event).not.toHaveProperty("design");
   });
 
-  it("runs a sub-orchestrator on Sonnet beside a worker, with room for its own workers", async () => {
+  it("runs a sub-orchestrator on Sonnet beside a worker", async () => {
     mocks.query.mockImplementation(withEnvPlatform(async (ref) => QUERIES[getFunctionName(ref)]?.(), () => ({
       models: ["x-ai/grok-4.7", "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5"].map((id) => ({
         id, name: id, vendor: "a", provider: "openrouter", providerModelId: id, vision: false, tools: "reported",
@@ -279,11 +311,8 @@ describe("processMessage swarm mode", () => {
       expect.objectContaining({ taskId: "pages", role: "sub-orchestrator", modelId: "anthropic/claude-sonnet-5.5" }),
       expect.objectContaining({ taskId: "nav", role: "worker", modelId: "anthropic/claude-haiku-5.5" }),
     ]);
-    expect(outcome.invocations).toEqual([
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_0", depth: 1 }) }, timeout: "25m" }),
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_1", depth: 1 }) }, timeout: "9m" }),
-    ]);
-    expect(toolResults(outcome.inferenceBodies)[0]).toContain("Files written: src/pages/home.tsx, src/pages/about.tsx");
+    expect(started()).toMatchObject([{ agentTaskId: "task_0", depth: 1 }, { agentTaskId: "task_1", depth: 1 }]);
+    expect(news(outcome.inferenceBodies)).toContain("Files written: src/pages/home.tsx, src/pages/about.tsx");
   });
 
   it("delegates a plan with a detailed 5000-character brief (#646)", async () => {
@@ -300,7 +329,7 @@ describe("processMessage swarm mode", () => {
       expect.objectContaining({ taskId: "pages", brief }),
       expect.objectContaining({ taskId: "nav" }),
     ]);
-    expect(outcome.invocations).toHaveLength(2);
+    expect(started()).toHaveLength(2);
   });
 
   it("returns an invalid plan as an Error to re-plan, then runs the valid one", async () => {
@@ -314,7 +343,7 @@ describe("processMessage swarm mode", () => {
     expect(outcome.finalType).toBe("function-resolved");
     const [invalid, valid] = toolResults(outcome.inferenceBodies);
     expect(invalid).toMatch(/^Error: Owned paths overlap between pages and nav/);
-    expect(valid).toContain("(done)");
+    expect(valid).toMatch(/^Started 2 helpers/);
     expect(mutationArgs("agentTasks:createTasks")).toHaveLength(1);
   });
 
@@ -329,7 +358,7 @@ describe("processMessage swarm mode", () => {
       "Error: Delegate 2-4 tasks, or pass tasks [] with solo set to why this is too tiny to split",
     );
     expect(mutationArgs("agentTasks:createTasks")).toEqual([]);
-    expect(outcome.invocations).toEqual([]);
+    expect(started()).toEqual([]);
   });
 
   it("refuses a second delegateTasks call", async () => {
@@ -342,10 +371,10 @@ describe("processMessage swarm mode", () => {
 
     expect(outcome.finalType).toBe("function-resolved");
     expect(toolResults(outcome.inferenceBodies)[1]).toBe("Error: already delegated, integrate now.");
-    expect(outcome.invocations).toHaveLength(2);
+    expect(started()).toHaveLength(2);
   });
 
-  it.each(["worker", "sub-orchestrator"])("reports a timed-out %s as failed, stops it, and the integrator writes its files", async (role) => {
+  it.each(["worker", "sub-orchestrator"])("lets the integrator write a failed %s's files", async (role) => {
     const outcome = await swarm([
       { data: toolCall("delegateTasks", { tasks: [PLAN.tasks[0], { ...PLAN.tasks[1], role }] }) },
       { data: toolCall("writeFiles", { files: [{ path: "src/components/nav.tsx", content: "export const Nav = () => null;\n" }] }) },
@@ -354,19 +383,38 @@ describe("processMessage swarm mode", () => {
     ], [DONE, TIMED_OUT]);
 
     expect(outcome.finalType).toBe("function-resolved");
-    const [report, write] = toolResults(outcome.inferenceBodies);
+    const [, write] = toolResults(outcome.inferenceBodies);
+    const report = news(outcome.inferenceBodies);
     expect(report).toContain("## pages: Pages (done)");
-    expect(report).toContain("## nav: Navigation (failed)\nTimed out waiting for the invoked function\nFinish it yourself; it owned src/components/nav.tsx.");
-    // The integrator's writes are not ownership-guarded.
+    expect(report).toContain("## nav: Navigation (failed)\nThe worker failed or timed out.\nFinish it yourself; it owned src/components/nav.tsx.");
+    // Once all have reported, the integrator's writes are not guarded.
     expect(write).not.toMatch(/^Error/);
     expect(mutationArgs("system:createFiles")).toHaveLength(1);
+  });
+
+  it("goes on awaiting the helpers of a run that began before they reported by themselves", async () => {
+    mocks.seedSwarmSnapshot.mockResolvedValue("snap");
+    const outcome = await oldSwarm([
+      { data: toolCall("delegateTasks", PLAN) },
+      { data: toolCall("checkBuild") },
+      { data: text("Done.") },
+    ], [DONE, new Error("Timed out waiting for the invoked function")]);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(outcome.invocations).toMatchObject([{ timeout: "9m" }, { timeout: "9m" }]);
+    expect(started()).toEqual([]);
+    expect(mutationArgs("helperReports:read")).toEqual([]);
+    const [report] = toolResults(outcome.inferenceBodies);
+    expect(report).toContain("## pages: Pages (done)");
+    expect(report).toContain("## nav: Navigation (failed)\nTimed out waiting for the invoked function\n");
+    expect(mocks.cleanupSwarmSandboxes).toHaveBeenCalledExactlyOnceWith({ messageId: "m1", snapshotId: "snap" });
     // It would keep writing after the integration build otherwise; its cancel skips onFailure.
     expect(inngest.send).toHaveBeenCalledWith([{ name: "agent-task/cancel", data: { agentTaskId: "task_1" } }]);
     expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ agentTaskId: "task_1", status: "error" })]);
   });
 
-  it("cleans the swarm's sandboxes up right after it cancels a timed-out worker, before integrating", async () => {
-    mocks.seedSwarmSnapshot.mockResolvedValue("snap");
+  it("cleans the swarm's sandboxes up once, when all have reported", async () => {
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "agentTasks:getSeedSnapshot" ? "snap" : QUERIES[getFunctionName(ref)]?.());
     const outcome = await swarm([
       { data: toolCall("delegateTasks", PLAN) },
       { data: toolCall("checkBuild") },
@@ -375,8 +423,6 @@ describe("processMessage swarm mode", () => {
 
     expect(outcome.finalType).toBe("function-resolved");
     expect(mocks.cleanupSwarmSandboxes).toHaveBeenCalledExactlyOnceWith({ messageId: "m1", snapshotId: "snap" });
-    const closed = mocks.mutation.mock.calls.findIndex(([ref]) => getFunctionName(ref) === "agentTasks:finishTask");
-    expect(mocks.cleanupSwarmSandboxes.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.mutation.mock.invocationCallOrder[closed]);
   });
 
   it("returns an Error, not a write, when no worker wrote anything", async () => {
@@ -387,51 +433,51 @@ describe("processMessage swarm mode", () => {
     ], [{ status: "error", summary: "The task no longer exists.", writtenPaths: [] }, TIMED_OUT]);
 
     expect(outcome.finalType).toBe("function-resolved");
-    const [report] = toolResults(outcome.inferenceBodies);
-    expect(report).toMatch(/^Error: No worker wrote any files; build these tasks yourself\./);
+    expect(toolResults(outcome.inferenceBodies)[0]).toMatch(/^Error: No worker wrote any files; build these tasks yourself/);
+    const report = news(outcome.inferenceBodies);
+    expect(report).not.toContain(INTEGRATE_NOTE);
     expect(report).toContain("## pages: Pages (failed)\nThe task no longer exists.");
     // Not a write: no build note, and a swarm that wrote nothing completes no first build (#338).
     expect(String(mutationArgs("system:updateMessageContent").at(-1)?.content)).toBe("Nothing was built.");
     expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
   });
 
-  const STOPPED_NAV = {
-    taskId: "nav", title: "Navigation",
-    steps: [{ id: "w", kind: "tool", tool: "writeFiles", targets: ["src/components/nav.tsx"], status: "done", startedAt: 1 }],
-  };
-
-  it.each([
-    ["returned", { status: "unfinished", summary: "Unfinished: The reply has already ended.", writtenPaths: ["src/components/nav.css"] }, "src/components/nav.css, src/components/nav.tsx"],
-    ["timed out", TIMED_OUT, "src/components/nav.tsx"],
-  ])("tells the agent to leave out a part the user stopped, whose worker %s", async (_, result, files) => {
-    stoppedTasks = [STOPPED_NAV];
+  it("tells the agent to leave out a part the user stopped", async () => {
     const outcome = await swarm([
       { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built the pages.") },
-    ], [DONE, result]);
+    ], [DONE, { status: "stopped", summary: "You stopped this helper.", writtenPaths: ["src/components/nav.tsx"] }]);
 
-    const [report] = toolResults(outcome.inferenceBodies);
-    const nav = report.slice(report.indexOf("## nav"), report.indexOf("Integrate now"));
-    expect(nav).toContain(`## nav: Navigation (stopped by the user)\nFiles written: ${files}\n`);
+    const report = news(outcome.inferenceBodies);
+    const nav = report.slice(report.indexOf("## nav"), report.indexOf(INTEGRATE_NOTE));
+    expect(nav).toContain("## nav: Navigation (stopped by the user)\nFiles written: src/components/nav.tsx\n");
     expect(nav).toContain("Do NOT build or finish that part yourself.");
     expect(nav).not.toMatch(/Finish (it|the rest) yourself/);
     expect(report).toContain("## pages: Pages (done)");
   });
 
   it("names the helpers the user stopped under a lead that finished", async () => {
-    stoppedTasks = [{ taskId: "pages/menu", title: "Menu page", steps: [] }];
     const outcome = await swarm([
       { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
-    ], [DONE, NAV_DONE]);
-    const [report] = toolResults(outcome.inferenceBodies);
+    ], [{ ...DONE, stoppedWorkers: ["Menu page"] }, NAV_DONE]);
+    const report = news(outcome.inferenceBodies);
     expect(report).toContain("## pages: Pages (done)");
     expect(report).toContain("The user stopped its helpers for: Menu page. Do NOT build");
   });
 
-  it("doesn't ask for the stopped parts when no worker wrote anything", async () => {
-    stoppedTasks = [{ ...STOPPED_NAV, steps: [] }];
-    const outcome = await swarm([{ data: toolCall("delegateTasks", PLAN) }, { data: text("Nothing was built.") }],
-      [{ status: "error", summary: "Failed.", writtenPaths: [] }, { status: "error", summary: "The swarm or task has ended.", writtenPaths: [] }]);
-    expect(toolResults(outcome.inferenceBodies)[0]).toMatch(/^Error: No worker wrote any files; build these tasks yourself, except what the user stopped\./);
+  it.each([
+    ["returned", { status: "unfinished", summary: "Unfinished: The reply has already ended.", writtenPaths: ["src/components/nav.css"] }, "src/components/nav.css, src/components/nav.tsx"],
+    ["timed out", new Error("Timed out"), "src/components/nav.tsx"],
+  ])("tells an old run to leave out a part the user stopped, whose worker %s", async (_, result, files) => {
+    stoppedTasks = [
+      { taskId: "nav", title: "Navigation", steps: [{ id: "w", kind: "tool", tool: "writeFiles", targets: ["src/components/nav.tsx"], status: "done", startedAt: 1 }] },
+      { taskId: "pages/menu", title: "Menu page", steps: [] },
+    ];
+    const outcome = await oldSwarm([
+      { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built the pages.") },
+    ], [DONE, result]);
+    const [report] = toolResults(outcome.inferenceBodies);
+    expect(report).toContain(`## nav: Navigation (stopped by the user)\nFiles written: ${files}\n`);
+    expect(report).toContain("The user stopped its helpers for: Menu page. Do NOT build");
   });
 
   it("refuses a plan under a user-locked folder before creating tasks, so the model can re-plan", async () => {
@@ -445,7 +491,7 @@ describe("processMessage swarm mode", () => {
     expect(toolResults(outcome.inferenceBodies)[0]).toMatch(/^Error: src\/pages is locked by the user\..* Re-plan without it\.$/);
     expect(mutationArgs("system:createFolder")).toEqual([]);
     expect(mutationArgs("agentTasks:createTasks")).toEqual([]);
-    expect(outcome.invocations).toEqual([]);
+    expect(started()).toEqual([]);
   });
 
   it("runs as a normal build when the kill switch turned swarm off after the send", async () => {
@@ -465,7 +511,7 @@ describe("processMessage swarm mode", () => {
     );
 
     expect(outcome.finalType).toBe("cancelled");
-    expect(outcome.invocations).toEqual([]);
+    expect(started()).toEqual([]);
     expect(mutationArgs("system:updateMessageContent")).toEqual([]);
   });
 
@@ -504,7 +550,7 @@ describe("processMessage swarm mode", () => {
     expect(outcome.finalType).toBe("function-resolved");
     expect(toolResults(outcome.inferenceBodies)[0])
       .toBe("Error: another swarm is already running for this account; build this one yourself.");
-    expect(outcome.invocations).toEqual([]);
+    expect(started()).toEqual([]);
   });
 
   it.each([
@@ -521,7 +567,7 @@ describe("processMessage swarm mode", () => {
     expect(outcome.finalType).toBe("function-resolved");
     expect(toolResults(outcome.inferenceBodies)[0]).toBe("Building solo: build it yourself, then run checkBuild.");
     expect(mutationArgs("agentTasks:createTasks")).toEqual([]);
-    expect(outcome.invocations).toEqual([]);
+    expect(started()).toEqual([]);
     // Merged as Convex stores them: the finish record keeps the call's recorded targets.
     const steps = mutationArgs("system:upsertMessageSteps")
       .reduce<AgentStep[]>((all, { steps }) => mergeMessageSteps(all, steps as AgentStep[]), []);
@@ -587,7 +633,7 @@ describe("processMessage swarm mode", () => {
       expect(requests[2]).toMatchObject({ model: "x-ai/grok-4.7", tool_choice: "auto" });
       expect(outcome.inferenceUrls[outcome.inferenceBodies.indexOf(requests[2])])
         .toBe("https://openrouter.ai/api/v1/chat/completions");
-      expect(outcome.invocations).toHaveLength(2);
+      expect(started()).toHaveLength(2);
     });
 
     it("requests a minimal foundation and balanced page tasks", () => {
@@ -610,8 +656,8 @@ describe("processMessage swarm mode", () => {
       expect(SWARM_ORCHESTRATOR_NOTE).toContain("Give static assets (public/: favicon, robots.txt, sitemap.xml, images) to a worker task that owns public/; root config and the shared files are yours: write them before delegating.");
     });
 
-    it("keeps integration lean: only index.html and checkBuild after delegateTasks", () => {
-      expect(SWARM_ORCHESTRATOR_NOTE).toContain("After delegateTasks returns, only edit index.html (title/meta) if needed and run checkBuild; do not rewrite or re-generate finished pages or assets.");
+    it("keeps integration lean: only index.html and checkBuild once all have reported", () => {
+      expect(SWARM_ORCHESTRATOR_NOTE).toContain("only edit index.html (title/meta) if needed and run checkBuild; do not rewrite or re-generate finished pages or assets.");
     });
 
     it("refuses a page write before delegation, then forces delegateTasks, which runs the workers", async () => {
@@ -624,7 +670,8 @@ describe("processMessage swarm mode", () => {
       ], [DONE, NAV_DONE]);
 
       expect(outcome.finalType).toBe("function-resolved");
-      const [foundation, page, report] = toolResults(outcome.inferenceBodies);
+      const [foundation, page] = toolResults(outcome.inferenceBodies);
+      const report = news(outcome.inferenceBodies);
       expect(foundation).not.toMatch(/^Error/);
       expect(page).toBe("Error: Swarm mode: src/pages/menu.tsx belongs to a worker. Call delegateTasks now with 2-4 tasks that own it.");
       expect(report).toContain("## pages: Pages (done)");
@@ -777,7 +824,7 @@ describe("processMessage swarm mode", () => {
         { error: { name: "Error", message: "500 upstream failed" } },
       ], [DONE, NAV_DONE]);
 
-      expect(outcome.invocations).toHaveLength(2);
+      expect(started()).toHaveLength(2);
       const steps = mutationArgs("system:upsertMessageSteps")
         .reduce<AgentStep[]>((all, { steps }) => mergeMessageSteps(all, steps as AgentStep[]), []);
       expect(steps.find((step) => step.id === "swarm-solo")).toBeUndefined();
@@ -810,7 +857,7 @@ describe("processMessage swarm mode", () => {
 
       expect(outcome.finalType).toBe("function-resolved");
       expect(forcedRequests(outcome.inferenceBodies)).toHaveLength(1);
-      expect(outcome.invocations).toHaveLength(2);
+      expect(started()).toHaveLength(2);
     });
 
     it("refuses a solo call, and forces once more after an invalid forced plan", async () => {
@@ -823,10 +870,10 @@ describe("processMessage swarm mode", () => {
       ], [DONE, NAV_DONE]);
 
       expect(outcome.finalType).toBe("function-resolved");
-      const [solo, invalid, report] = toolResults(outcome.inferenceBodies);
+      const [solo, invalid, accepted] = toolResults(outcome.inferenceBodies);
       expect(solo).toMatch(/^Error: Swarm mode: this request is split among workers \(it names 4 pages or features/);
       expect(invalid).toMatch(/^Error: Owned paths overlap/);
-      expect(report).toContain("(done)");
+      expect(accepted).toMatch(/^Started 2 helpers/);
       expect(forcedRequests(outcome.inferenceBodies)).toHaveLength(2);
     });
 

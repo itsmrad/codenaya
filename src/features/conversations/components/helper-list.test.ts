@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import type { AgentStep } from "../agent-steps";
+import { rows } from "../run-rows";
 import type { SwarmTask } from "../swarm-status";
 
 const waiting = vi.hoisted(() => ({ rows: [] as { agentTaskId?: string; expiresAt: number }[] }));
@@ -69,4 +71,17 @@ it("gives a run no links until it called someone", () => {
   expect(helpersInRun(message, [], [])).toBeUndefined();
   expect(helpersInRun(message, [lead, child], [], child)).toBeUndefined();
   expect(helpersInRun(message, [lead, child], [], lead)).toHaveLength(1);
+});
+
+it("links what became of a helper to its window, in the place where the run heard of it", () => {
+  const steps: AgentStep[] = [
+    { id: "said", kind: "thinking", words: true, text: "I started two.", status: "done", startedAt: 10 },
+    { id: "helper-hero", kind: "thinking", words: true, text: "Part hero finished", agentTaskId: "hero" as Id<"agentTasks">, status: "done", startedAt: 20 },
+    { id: "answer", kind: "thinking", words: true, text: "Yes.", status: "done", startedAt: 30 },
+  ];
+  const added = helpersInRun(message, [lead, child, task("hero")], steps)!;
+  expect(added.map(({ id, at }) => [id, at])).toEqual([["helpers", 0], ["helper-hero", 20]]);
+  expect(renderToStaticMarkup(added[1].node)).toMatch(/^<button.*Part hero finished/);
+  // Said once: by the link, not by the step it stands for.
+  expect(rows({ steps, added }, false).map((row) => row.key)).toEqual(["helpers", "said", "helper-hero", "answer"]);
 });

@@ -13,7 +13,7 @@ import {
   sanitizeAgentText,
   toolResultError,
 } from "../agent-steps";
-import { isRefusedCall } from "./lib/json-args";
+import { isRefusedCall, isTooEarly } from "./lib/json-args";
 import { isUnknownToolResult } from "./lib/unknown-tools";
 import { SYNTAX_ERRORS_NOTE } from "./tools/syntax-error";
 
@@ -212,6 +212,8 @@ export const detectLoop = (allResults: ToolResults[]): StuckRun | null => {
     const kind = FILE_WRITE_TOOLS.has(call.name) ? "write" : call.name;
     const error = toolResultError(call.content);
     if (error) {
+      // The run waits for its helpers then, and the same call works later (ADR 0027).
+      if (isTooEarly(call.content)) continue;
       if (isRefusedCall(call.content)) {
         const refused = refusals.get(kind) ?? { replies: 0, reply: -1 };
         if (refused.reply !== reply) refused.replies += 1;

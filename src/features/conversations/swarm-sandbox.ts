@@ -96,6 +96,9 @@ const workerSandboxOrNull = (publicId: string) => {
   return target && provider ? { provider, nativeId: target.nativeId } : null;
 };
 
+/** Whether a swarm's foundation is worth a snapshot. Read it inside a step. */
+export const seedsSwarms = () => swarmProviders() !== null && maxWorkerSandboxes() > 0;
+
 export const maxWorkerSandboxes = () => {
   const max = Number(process.env.SWARM_MAX_WORKER_SANDBOXES?.trim() || NaN);
   return Number.isInteger(max) && max >= 0 ? Math.min(max, DEFAULT_MAX_WORKER_SANDBOXES) : DEFAULT_MAX_WORKER_SANDBOXES;
@@ -138,8 +141,8 @@ const createSwarmSandbox = (provider: SnapshotProvider, snapshotId: string | nul
 export const seedSwarmSnapshot = async ({
   internalKey, projectId, messageId,
 }: { internalKey: string; projectId: Id<"projects">; messageId: Id<"messages"> }) => {
-  const provider = swarmProviders()?.home;
-  if (!provider || maxWorkerSandboxes() === 0) return null;
+  const provider = seedsSwarms() && swarmProviders()?.home;
+  if (!provider) return null;
   let sandbox: Sandbox | undefined;
   let snapshotId: string | undefined;
   try {

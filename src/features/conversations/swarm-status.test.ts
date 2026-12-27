@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { AgentStep } from "./agent-steps";
 import { FOUNDATION_MAX_STEPS } from "./constants";
-import { groupSwarmTasks, handedOutAt, helperPath, helperStatus, type SwarmTask, swarmElapsed, swarmHeader, swarmRowStart, swarmSelfCheckStatus, swarmSoloReason, swarmTaskStatus } from "./swarm-status";
+import { groupSwarmTasks, handedOutAt, helperPath, helperStatus, type SwarmTask, swarmElapsed, swarmHeader, swarmRowStart, swarmSelfCheckStatus, swarmSoloReason, swarmTaskStatus, waitsForHelpers } from "./swarm-status";
 
 describe("swarmTaskStatus", () => {
   it.each(["completed", "cancelled"] as const)("cancels unfinished tasks under a %s parent", (parent) => {
@@ -97,6 +97,16 @@ describe("swarmRowStart", () => {
 describe("groupSwarmTasks", () => {
   const task = (taskId: string, role: SwarmTask["role"] = "worker", parentTaskId?: string): SwarmTask => ({
     _id: taskId as Id<"agentTasks">, _creationTime: 0, brief: "", ownedPaths: [], taskId, role, parentTaskId, title: taskId, model: "Haiku 5.5", status: "queued", steps: [], updatedAt: 0,
+  });
+
+  it("waits for the helpers it called itself, and a lead for its workers", () => {
+    const lead = task("lead", "sub-orchestrator");
+    const worker = task("lead/first", "worker", "lead");
+    expect(waitsForHelpers([lead, worker], "processing")).toBe("helpers");
+    expect(waitsForHelpers([lead, worker], "processing", lead)).toBe("workers");
+    expect(waitsForHelpers([lead, { ...worker, status: "done" }], "processing", lead)).toBeUndefined();
+    expect(waitsForHelpers([{ ...lead, status: "done" }], "processing")).toBeUndefined();
+    expect(waitsForHelpers([lead, worker], "cancelled")).toBeUndefined();
   });
 
   it("groups children arriving after other roots under their lead, preserving sibling order", () => {

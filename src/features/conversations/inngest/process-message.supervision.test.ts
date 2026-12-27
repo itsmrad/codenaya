@@ -16,6 +16,7 @@ vi.mock("@/lib/convex-client", async () => {
 });
 vi.mock("./build-repair", async (importOriginal) => ({ ...(await importOriginal<object>()), repairBuild: mocks.repairBuild }));
 
+import { inngest } from "@/inngest/client";
 import { BUILD_CHECK_NUDGE } from "./build-check-gate";
 import { SWARM_DELEGATE_NUDGE } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
@@ -60,6 +61,7 @@ const QUERIES: Record<string, (args: Record<string, unknown>) => unknown> = {
 
 const MUTATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   "agentTasks:createTasks": ({ tasks }) => (tasks as unknown[]).map((_, i) => `task_${i}`),
+  "helperReports:read": () => ({ reports: [], open: [] }),
   "system:createFolder": ({ name }) => `folder_${name}`,
   "system:createFiles": ({ files }) => (files as { name: string }[]).map(({ name }) => ({ name, fileId: `f_${name}` })),
   "runQuestions:create": (args) => {
@@ -349,9 +351,12 @@ describe("a supervised swarm run", () => {
       { id: "nav", title: "Navigation", brief: "Build the nav bar.", ownedPaths: ["src/components/nav.tsx"] },
     ],
   };
-  const swarm = (replies: unknown[], invokeResults: unknown[] = []) =>
+  const started = () => vi.mocked(inngest.send).mock.calls.flatMap(([events]) => events as unknown as Array<{ name: string; data: { supervised?: boolean } }>)
+    .filter(({ name }) => name === "agent-task/run").map(({ data }) => data.supervised);
+  beforeEach(() => { vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] }); });
+  const swarm = (replies: unknown[]) =>
     drive({ modelId: "x-ai/grok-4.7" }, replies.map((data) => ({ data })), "Build a pizzeria site with home, menu, about and contact pages",
-      { mode: "swarm", ownerId: "user_1" }, { invokeResults, onSleep: () => {} });
+      { mode: "swarm", ownerId: "user_1" }, { onSleep: () => {} });
 
   it("is not made to hand out work after a no", async () => {
     askBefore = "changes";
@@ -359,7 +364,7 @@ describe("a supervised swarm run", () => {
     const outcome = await swarm([toolCall("delegateTasks", PLAN), DONE]);
 
     expect(asked[0].detail).toBe("First, work for its helpers:\nPages\nNavigation");
-    expect(outcome.invocations).toEqual([]);
+    expect(started()).toEqual([]);
     expect(changes()).toEqual([]);
     expect(outcome.inferenceBodies).toHaveLength(2);
     expect(JSON.stringify(outcome.inferenceBodies)).not.toContain(SWARM_DELEGATE_NUDGE);
@@ -368,11 +373,9 @@ describe("a supervised swarm run", () => {
   it.each([["changes", true], ["deletes", true], [undefined, undefined]] as const)("tells its workers (%s)", async (choice, supervised) => {
     askBefore = choice;
     answers = ["yes"];
-    const done = { status: "done", summary: "Built it.", writtenPaths: ["src/pages/home.tsx"] };
-    const outcome = await swarm([toolCall("delegateTasks", PLAN), toolCall("checkBuild"), DONE], [done, done]);
+    await swarm([toolCall("delegateTasks", PLAN), toolCall("checkBuild"), DONE]);
 
-    const events = (outcome.invocations as Array<{ payload: { data: { supervised?: boolean } } }>).map(({ payload }) => payload.data.supervised);
-    expect(events).toEqual([supervised, supervised]);
+    expect(started()).toEqual([supervised, supervised]);
     expect(asked).toHaveLength(choice === "changes" ? 1 : 0);
   });
 });

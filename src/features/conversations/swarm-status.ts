@@ -45,6 +45,12 @@ export const HELPER_STATUS_LABELS: Record<ReturnType<typeof helperStatus>, strin
   cancelled: "Cancelled",
 };
 
+/** Whom a run, or this lead in it, waits for while its own part is still. */
+export const waitsForHelpers = (tasks: SwarmTask[], parent: SwarmParentStatus, lead?: SwarmTask) =>
+  tasks.some((task) => task.parentTaskId === lead?.taskId && ["queued", "running"].includes(helperStatus(task, parent)))
+    ? lead ? "workers" : "helpers"
+    : undefined;
+
 /** How long a helper has worked, as a clock; undefined when it never started. */
 export const helperElapsed = (task: SwarmTask, message: Doc<"messages">, now: number) => {
   const status = helperStatus(task, message.status ?? "completed");

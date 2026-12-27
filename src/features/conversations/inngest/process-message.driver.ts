@@ -71,7 +71,7 @@ export async function drive(
   /** More event fields, such as `mode`. */
   extra: Record<string, unknown> = {},
   /** `cancelWhen`: stop between steps once it holds, like `cancelOn` (finalType "cancelled"). */
-  { reading = { error: { name: "Error", message: "No reading in this test" } }, cancelWhen, onSleep, fn = processMessage, eventName, invokeResults = [], initialStepState = {}, attempt = 0 }: {
+  { reading = { error: { name: "Error", message: "No reading in this test" } }, cancelWhen, onSleep, fn = processMessage, eventName, invokeResults = [], initialStepState = {}, attempt = 0, waits }: {
     /** The answer to the reading before a first build. It fails unless given, and the run goes on without one. */
     reading?: Inference;
     /** Allows durable sleeps, which end at once; called for each with its length as Inngest gets it. */
@@ -85,6 +85,11 @@ export async function drive(
     eventName?: string;
     /** Each `step.invoke`'s result in order; an Error fails that invoke. */
     invokeResults?: unknown[];
+    /**
+     * Allows `step.waitForEvent`. `sent` is the test's list of events, which it goes on filling: one from
+     * after the wait began ends it. With none yet, `idle` lets something happen; if nothing does, the wait times out.
+     */
+    waits?: { sent: Array<{ name: string; data: Record<string, unknown> }>; idle: () => Promise<void> };
   } = {},
 ): Promise<Outcome> {
   const event = {
@@ -106,6 +111,8 @@ export async function drive(
   const inferenceBodies: unknown[] = [];
   const inferenceRequests: number[] = [];
   const assigned = new Map<string, number>();
+  /** Each wait, with how many events had been sent when it began. */
+  const waiting = new Map<string, number>();
   let invoked = 0;
   const invocations: unknown[] = [];
   const outcome = (finalType: string): Outcome => ({
@@ -119,7 +126,7 @@ export async function drive(
     invocations,
   });
 
-  for (let request = 0, requestedRunStep: string | undefined; request < 300; request += 1) {
+  for (let request = 0, requestedRunStep: string | undefined; request < 600; request += 1) {
     if (cancelWhen?.()) {
       return outcome("cancelled");
     }
@@ -184,6 +191,8 @@ export async function drive(
         inferenceBodies.push(found.opts?.body);
         inferenceRequests.push(request);
       }
+      const waitOps = waits ? result.steps.filter((found) => found.op === "WaitForEvent") : [];
+      for (const { id } of waitOps) if (!waiting.has(id)) waiting.set(id, waits!.sent.length);
       // Parallel step.run calls come back planned; like the platform, ask for
       // one at a time.
       const planned = result.steps.find((found) => found.op === "StepPlanned");
@@ -202,6 +211,14 @@ export async function drive(
         order.push(found.id);
       }
       if (invokes.length) continue;
+      for (const found of waitOps) {
+        const next = () => waits!.sent.slice(waiting.get(found.id)).find(({ name, data }) =>
+          name === found.name && data.messageId === event.data.messageId);
+        if (!next()) await waits!.idle();
+        stepState[found.id] = { id: found.id, data: next() ?? null };
+        order.push(found.id);
+      }
+      if (waitOps.length) continue;
       const sleeps = onSleep ? result.steps.filter((found) => found.op === "Sleep") : [];
       for (const found of sleeps) {
         onSleep?.(found.name ?? "");

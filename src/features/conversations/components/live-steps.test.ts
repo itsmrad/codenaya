@@ -64,6 +64,17 @@ it("says that a running reply is writing", () => {
   expect(renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true }))).toContain("Writing…");
 });
 
+it("says that a swarm's main agent waits for its helpers, until the last has ended", () => {
+  const helper = { _id: "task", _creationTime: 0, taskId: "menu", role: "worker", title: "Menu", status: "running", steps: [], ownedPaths: [], startedAt: 0, updatedAt: 0 };
+  const shown = () => renderToStaticMarkup(createElement(AssistantMessage, { message: { ...reply, mode: "swarm" }, isLast: true }));
+  results["conversations:getActiveRun"] = undefined;
+  results["conversations:getLiveText"] = undefined;
+  results["agentTasks:listForMessage"] = [helper];
+  expect(shown()).toContain("Waiting for helpers…");
+  results["agentTasks:listForMessage"] = [{ ...helper, status: "done" }];
+  expect(shown()).toContain("Thinking…");
+});
+
 it("counts a running swarm's live steps on the agent board", () => {
   results["conversations:getByProject"] = [{ _id: reply.conversationId }];
   results["conversations:getMessages"] = [{ ...reply, mode: "swarm" }];
