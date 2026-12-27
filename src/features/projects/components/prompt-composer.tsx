@@ -25,6 +25,7 @@ import { AgentModelSelect } from "@/features/conversations/components/agent-mode
 import { ComposerAttachButton } from "@/features/conversations/components/composer-attach-button";
 import { EnhancePromptButton } from "@/features/conversations/components/enhance-prompt-button";
 import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
+import { PlanUsageNote } from "@/features/ai-providers/components/plan-usage-note";
 import { LowCreditsNotice } from "@/features/conversations/components/low-credits-notice";
 import { type ComposerMode, PlanModeToggle } from "@/features/conversations/components/plan-mode-toggle";
 import { StyleButton } from "@/features/conversations/components/style-button";
@@ -73,10 +74,10 @@ const useTypedPlaceholder = (enabled: boolean, box: RefObject<HTMLTextAreaElemen
   }, [enabled, box]);
 };
 
-/** Signed-in credit notice under the dashboard composer; skipped when logged out or on BYOK (#643). */
-const ComposerLowCreditsNotice = ({ mode }: { mode: ComposerMode }) => {
+/** What the next run costs, under the dashboard composer: credits running low (#643), or the user's ChatGPT plan. */
+const ComposerCostNotice = ({ mode }: { mode: ComposerMode }) => {
   const [agentModel] = useAgentModel();
-  if (agentModel.keyId) return null;
+  if (agentModel.keyId) return <PlanUsageNote keyId={agentModel.keyId} />;
   return <LowCreditsNotice modelId={agentModel.modelId} swarmMode={mode === "swarm"} />;
 };
 
@@ -350,7 +351,7 @@ export const PromptComposer = ({
           </PromptInputFooter>
         </PromptInput>
       </div>
-      {signedIn && showModelSelect && <ComposerLowCreditsNotice mode={mode} />}
+      {signedIn && showModelSelect && <ComposerCostNotice mode={mode} />}
       {signedIn && showModelSelect && <FreeLimitsNote />}
     </div>
   );
