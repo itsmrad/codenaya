@@ -355,3 +355,4 @@ if (notFound) return notFound;
 | [0024](adr/0024-answers-beside-a-run.md) | A question asked during a run is answered at once by a second, read-only run |
 | [0025](adr/0025-chatgpt-plan-runs.md) | Runs on a user's ChatGPT plan: a sealed, refreshed sign-in, called through the relay |
 | [0027](adr/0027-main-agent-waits-without-blocking.md) | A swarm's main agent waits for its helpers without a model call and answers the user meanwhile |
+| [0028](adr/0028-helpers-and-main-agent-write-to-each-other.md) | A swarm's helpers and its main agent write to each other while they work, and nobody waits for an answer |

@@ -32,8 +32,8 @@ two turns) or react to a worker that failed early.
   tools and guards of the main agent are the same before and after one.
 - **A running helper's files are closed to the main agent.** Every write tool refuses paths a
   running helper owns, and `checkBuild` is refused until all have reported. If the user asks
-  for a change in such files, the agent says that it comes when that helper has reported, and
-  makes it then. A stopped helper keeps its files until its worker has confirmed that it
+  for a change in such files, the agent sends it to that helper (ADR 0028), or makes it when the
+  helper has reported. A stopped helper keeps its files until its worker has confirmed that it
   ended, because its last step may still write.
 - **The build check runs once, at the end**, when all helpers have reported, through the same
   gate as before.
@@ -88,5 +88,4 @@ two turns) or react to a worker that failed early.
   sentence, and the caps above bound it.
 - Code that ends an `agentTasks` row must send `swarm/news`, or the main agent hears of it up
   to 60 seconds later.
-- Helpers can't yet send a message before their report, and the main agent can't yet correct or
-  stop one. That builds on the same bell and is the next step.
+- Messages between helpers and the main agent build on the same bell: ADR 0028.
