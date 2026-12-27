@@ -62,6 +62,14 @@ passwd -l user >/dev/null
 passwd -l agent >/dev/null
 sed -i '/^user[[:space:]]/d' /etc/sudoers 2>/dev/null || true
 find / -xdev -type f -perm /6000 -exec chmod ug-s {} +
+# File capabilities give the same power without those bits. The image has no setcap, but it has Python.
+find / -xdev -type f -print0 | python3 -c '
+import os, sys
+for path in sys.stdin.buffer.read().split(b"\0")[:-1]:
+    try:
+        if "security.capability" in os.listxattr(path): os.removexattr(path, "security.capability")
+    except FileNotFoundError: pass
+'
 pkill -KILL -x sshd || true
 rm -f /usr/sbin/sshd
 chown -R root:root /usr/local ${MACHINE_DIR}

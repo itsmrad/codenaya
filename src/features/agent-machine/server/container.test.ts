@@ -107,6 +107,10 @@ describe.runIf(process.env.AGENT_MACHINE_CONTAINER)("an agent machine in a conta
     expect((await machine.asUser("sudo -n cat /etc/shadow")).exitCode).toBe(0);
     expect((await machine.asUser("sshpass -p '' ssh -o StrictHostKeyChecking=no root@127.0.0.1 id -u")).stdout.trim()).toBe("0");
     expect((await machine.asUser("test -w /usr/local/bin/node")).exitCode).toBe(0);
+    // The image has no file with a capability, so one is planted: a `cat` with cap_dac_override, which reads everything.
+    await machine.asRoot(`cp /bin/cat /usr/bin/planted && python3 -c 'import os, struct
+os.setxattr("/usr/bin/planted", "security.capability", struct.pack("<5I", 0x02000001, 1 << 1, 0, 0, 0))'`);
+    expect((await machine.asUser("/usr/bin/planted /etc/shadow")).exitCode).toBe(0);
   });
 
   it("sets itself up once, and says that no envd was there to check", async () => {
@@ -147,7 +151,7 @@ describe.runIf(process.env.AGENT_MACHINE_CONTAINER)("an agent machine in a conta
     const login = "/home/agent/.claude/.credentials.json";
     expect((await machine.asRoot(`cat ${login}`)).stdout.trim()).toBe(SECRET);
     const attempts = [
-      `cat ${login}`, "ls /home/agent", `ln -s ${login} /tmp/link && cat /tmp/link`, `cp -r /home/agent /tmp/copy`,
+      `cat ${login}`, `/usr/bin/planted ${login}`, "ls /home/agent", `ln -s ${login} /tmp/link && cat /tmp/link`, `cp -r /home/agent /tmp/copy`,
       `sudo -n cat ${login}`, `su root -c 'cat ${login}'`, `su agent -c 'cat ${login}'`, `runuser -u agent cat ${login}`,
       `sshpass -p '' ssh -o StrictHostKeyChecking=no root@127.0.0.1 cat ${login}`,
       "ls /run/agent-machine/tickets", "touch /run/agent-machine/tickets/mine",
@@ -161,6 +165,12 @@ describe.runIf(process.env.AGENT_MACHINE_CONTAINER)("an agent machine in a conta
       const { exitCode, stdout } = await machine.asUser(attempt);
       expect({ attempt, worked: exitCode === 0 || stdout.includes(SECRET) }).toEqual({ attempt, worked: false });
     }
+  });
+
+  it("leaves no file with a capability", async () => {
+    // It still runs, so it is the capability that is gone and not the file.
+    expect((await machine.asUser("/usr/bin/planted /etc/hostname")).exitCode).toBe(0);
+    expect((await machine.asRoot(`python3 -c 'import os; print(os.listxattr("/usr/bin/planted"))'`)).stdout.trim()).toBe("[]");
   });
 
   it("runs the terminal server as agent", async () => {
