@@ -112,7 +112,7 @@ test.describe.serial("agent swarm run", () => {
     const input = page.getByPlaceholder("Describe a change or ask a question…");
     await input.fill(PROMPT);
     await input.press("Enter");
-    return (await sent).postDataJSON() as { conversationId: string; model: unknown; mode: string };
+    return (await sent).postDataJSON() as { mode: string };
   };
 
   /** A helper's line in the open chat. */
@@ -182,7 +182,13 @@ test.describe.serial("agent swarm run", () => {
         await expect(line(title, "Running")).toBeVisible();
       }
 
+      // A helper goes on, and ends while its window is open.
+      await line(TASKS[0].title, "Running").click();
       release();
+      await expect(windowOf(TASKS[0].title).getByText(`Wrote ${TASKS[0].path}.`)).toBeVisible({ timeout: 60_000 });
+      await page.keyboard.press("Escape");
+      await expect(line(TASKS[0].title, "Done")).toBeFocused();
+
       await expect(page.getByText(ORCHESTRATOR_REPLY)).toBeVisible({ timeout: 120_000 });
       // What became of each helper stays in the chat, and opens its window.
       for (const { title } of TASKS) {

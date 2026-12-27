@@ -383,3 +383,65 @@ describe("pictures per run", () => {
     await expect(claimer(t, run)("a")).rejects.toMatchObject({ data: { code: "CONFLICT" } });
   });
 });
+
+describe("a ChatGPT account (ADR 0025)", () => {
+  const account = {
+    internalKey: INTERNAL_KEY, userId: ALICE, account: "someone@example.com", subject: "sub-1", clientId: "client-1",
+    accessExpiresAt: 1, models: [{ id: "model-a", label: "Model A" }], ...SEALED,
+  };
+  const connected = async () => {
+    const t = setup();
+    expect(await t.mutation(api.aiProviders.saveChatGpt, account)).toBe("saved");
+    const row = (await t.query(api.aiProviders.getChatGpt, { internalKey: INTERNAL_KEY, userId: ALICE }))!;
+    return { t, keyId: row._id, row: () => t.run((ctx) => ctx.db.get("aiProviderKeys", row._id)) };
+  };
+
+  test("is kept once per user, and answers only the internal key", async () => {
+    const { t, keyId } = await connected();
+    expect(await t.mutation(api.aiProviders.saveChatGpt, { ...account, secretRef: "ref-2" })).toBe("saved");
+    expect(await t.mutation(api.aiProviders.saveChatGpt, { ...account, subject: "sub-2" })).toBe("other_account");
+    expect(await as(t, ALICE).query(api.aiProviders.list, {})).toHaveLength(1);
+    expect(await as(t, BOB).query(api.aiProviders.list, {})).toEqual([]);
+    expect(await t.query(api.aiProviders.getChatGpt, { internalKey: INTERNAL_KEY, userId: BOB })).toBeNull();
+
+    const internalKey = "wrong";
+    for (const call of [
+      () => t.query(api.aiProviders.getChatGpt, { internalKey, userId: ALICE }),
+      () => t.mutation(api.aiProviders.saveChatGpt, { ...account, internalKey }),
+      () => t.mutation(api.aiProviders.setChatGptModels, { internalKey, keyId, models: [] }),
+      () => t.mutation(api.aiProviders.claimChatGptRefresh, { internalKey, keyId, secretRef: "ref-2", leaseId: "l", leaseMs: 1 }),
+      () => t.mutation(api.aiProviders.endChatGptRefresh, { internalKey, keyId, leaseId: "l", outcome: { kind: "failed" } }),
+      () => t.mutation(api.aiProviders.deleteChatGpt, { internalKey, userId: ALICE }),
+    ]) await expect(call()).rejects.toThrow("Invalid internal key");
+  });
+
+  test("can't be deleted as a key is, because its session has to be ended first", async () => {
+    const { t, keyId, row } = await connected();
+    await expect(as(t, ALICE).mutation(api.aiProviders.remove, { keyId })).rejects.toThrow("Disconnect ChatGPT");
+    await expect(as(t, BOB).mutation(api.aiProviders.remove, { keyId })).rejects.toThrow();
+    expect(await row()).not.toBeNull();
+  });
+
+  test("is refreshed by one caller at a time, and never with tokens that are out of date", async () => {
+    const { t, keyId, row } = await connected();
+    const claim = (leaseId: string, secretRef = "ref-1", leaseMs = 60_000) =>
+      t.mutation(api.aiProviders.claimChatGptRefresh, { internalKey: INTERNAL_KEY, keyId, secretRef, leaseId, leaseMs });
+    const refreshed = (leaseId: string, secretRef: string) => t.mutation(api.aiProviders.endChatGptRefresh, {
+      internalKey: INTERNAL_KEY, keyId, leaseId, outcome: { kind: "refreshed", accessExpiresAt: 2, ...SEALED, secretRef },
+    });
+    expect(await claim("one", "ref-1", 0)).toBe("acquired");
+    // The first lease has run out, so its holder is late.
+    expect(await claim("two")).toBe("acquired");
+    expect(await claim("three")).toBe("busy");
+    expect(await refreshed("one", "stale")).toBe(false);
+    expect(await refreshed("two", "ref-2")).toBe(true);
+    expect(await claim("three")).toBe("changed");
+    expect(await row()).toMatchObject({ secretRef: "ref-2", status: "active", chatgpt: { subject: "sub-1", accessExpiresAt: 2 } });
+
+    // Signing in again meanwhile wins over a refresh that is still under way.
+    expect(await claim("four", "ref-2")).toBe("acquired");
+    await t.mutation(api.aiProviders.saveChatGpt, { ...account, secretRef: "ref-3" });
+    expect(await refreshed("four", "ref-old")).toBe(false);
+    expect(await row()).toMatchObject({ secretRef: "ref-3" });
+  });
+});

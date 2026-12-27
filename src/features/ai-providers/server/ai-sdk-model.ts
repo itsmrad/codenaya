@@ -55,6 +55,9 @@ export function buildAiSdkModel({
       return createOpenAI({ apiKey, baseURL, fetch }).chat(model);
     case "groq":
       return createOpenAI({ apiKey, baseURL }).chat(model);
+    case "chatgpt":
+      // `chatGptEditorModel` makes these: a plan has no key.
+      throw new Error("A ChatGPT plan is not used with a key");
     case "custom":
       return createOpenAI({
         apiKey,

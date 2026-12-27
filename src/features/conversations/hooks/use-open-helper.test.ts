@@ -8,7 +8,6 @@ import { useChatStore } from "../store/use-chat-store";
 import type { SwarmTask } from "../swarm-status";
 
 const data = vi.hoisted(() => ({ tasks: undefined as unknown[] | undefined }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("./use-agent-tasks", () => ({ useAgentTasks: (id: string | null) => (id ? data.tasks : undefined) }));
 
 import { closeHelper, openHelper, type OpenHelper, useOpenHelper } from "./use-open-helper";

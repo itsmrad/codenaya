@@ -1,5 +1,4 @@
-import { useCallback, useEffect } from "react";
-import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { useChatStore } from "../store/use-chat-store";
@@ -8,6 +7,7 @@ import { useAgentTasks } from "./use-agent-tasks";
 
 /** Which helper's window is open in the chat: `?helper=<message>.<task>`, so the browser's Back closes it and a reload keeps it. */
 const PARAM = "helper";
+const CHANGED = "helper-changed";
 
 /** The helper's row id, or null for the chat itself. */
 type Shown = { messageId: Id<"messages">; id: Id<"agentTasks"> } | null;
@@ -21,19 +21,40 @@ const addressOf = (shown: Shown) => {
 
 const shownNow = () => new URL(window.location.href).searchParams.get(PARAM) ?? "";
 
-export const openHelper = (messageId: Id<"messages">, id: Id<"agentTasks">) =>
+/**
+ * Follows the address itself, not `useSearchParams`: after a reload the router
+ * asks the server for each page of the history, and a second Back during that
+ * left it on the page before.
+ */
+const subscribe = (onChange: () => void) => {
+  window.addEventListener("popstate", onChange);
+  window.addEventListener(CHANGED, onChange);
+  return () => {
+    window.removeEventListener("popstate", onChange);
+    window.removeEventListener(CHANGED, onChange);
+  };
+};
+
+const replaceWith = (shown: Shown) => {
+  window.history.replaceState(null, "", addressOf(shown));
+  window.dispatchEvent(new Event(CHANGED));
+};
+
+export const openHelper = (messageId: Id<"messages">, id: Id<"agentTasks">) => {
   window.history.pushState({ helperFrom: shownNow() }, "", addressOf({ messageId, id }));
+  window.dispatchEvent(new Event(CHANGED));
+};
 
 /** To the chat, whatever is open. */
 export const closeHelper = () => {
-  if (shownNow()) window.history.replaceState(null, "", addressOf(null));
+  if (shownNow()) replaceWith(null);
 };
 
 /** To `parent`: back in the browser's history when that is where the user came from. */
 const returnTo = (parent: Shown) => {
   const from = (window.history.state as { helperFrom?: string } | null)?.helperFrom;
   if (from === (parent ? `${parent.messageId}.${parent.id}` : "")) window.history.back();
-  else window.history.replaceState(null, "", addressOf(parent));
+  else replaceWith(parent);
 };
 
 export interface OpenHelper {
@@ -46,8 +67,8 @@ export interface OpenHelper {
 
 /** The helper that is open over these messages, or null. One that is not in them, or gone, is left. */
 export const useOpenHelper = (messages: Doc<"messages">[] | undefined): OpenHelper | null => {
-  const shown = useSearchParams().get(PARAM);
-  const [messageId, id] = shown?.split(".") ?? [];
+  const shown = useSyncExternalStore(subscribe, shownNow, () => "");
+  const [messageId, id] = shown.split(".");
   const message = shown ? messages?.find((candidate) => candidate._id === messageId && candidate.mode === "swarm") : undefined;
   const tasks = useAgentTasks(message?._id ?? null);
   const path = message && tasks ? helperPath(tasks, id) : [];

@@ -74,12 +74,15 @@ import {
   ProviderKeyError,
   RUN_IMAGES_REFUSED_MESSAGE,
   isProviderKeyRejection,
-  keyFailureMessage,
+  keyRejectedReply,
   resolveRunModel,
   runStartRefusal,
 } from '@/features/ai-providers/server/resolve-run-model';
 import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
 import { isPlatformKeyRefusal } from '@/features/ai-providers/server/platform-model';
+import { PLAN_FAILURE_ENDINGS, planFailureOf, planFailureReply } from '@/features/ai-providers/server/chatgpt/plan-model';
+import type { PlanFailure } from '@/features/ai-providers/server/chatgpt/failures';
+import { CHATGPT_PROVIDER } from '@/features/ai-providers/registry';
 import { ModelRelayMiddleware, chatRelayUrl, createRelayTurns, isRelayFailure } from '@/features/ai-providers/server/model-relay';
 import { forceToolCall, withoutToolCalls, withPromptCache, withRequestSeen } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
@@ -384,6 +387,7 @@ export const processMessage = inngest.createFunction(
       internalKey, projectId, messageId, source: runModel.metering.source,
       refusalOf: policyRefusal(policy, { internalKey, messageId }),
       keyRefused: attempt > 0 ? runModel.keyRefused : undefined,
+      lastTry: attempt + 1 >= (maxAttempts ?? Infinity),
     });
 
     // What the user is asked about first. Nothing in a run that started before there was a choice.
@@ -440,9 +444,7 @@ export const processMessage = inngest.createFunction(
         await convex.mutation(api.system.updateMessageContent, {
           internalKey,
           messageId,
-          content: keyFailureMessage(
-            `Your ${key.label} key was rejected by the provider.`,
-          ),
+          content: keyRejectedReply(key),
           outcome: "error",
           ending: "key",
         });
@@ -455,6 +457,20 @@ export const processMessage = inngest.createFunction(
         throw error;
       }
       return await rejectKey(runKey);
+    };
+
+    /** Ends the run on what stopped its calls on the user's ChatGPT plan. */
+    const endRunOnPlanFailure = async (key: NonNullable<RunModel["key"]>, failure: PlanFailure) => {
+      if (failure === "sign_in") {
+        // OpenAI turned down a token that was still good by its date: only it can say if the sign-in is over.
+        const { rejected } = await step.run("check-chatgpt-sign-in", async () => await runModel.checkKey?.() ?? { rejected: false });
+        if (rejected) return await rejectKey(key);
+      }
+      const stopped = failure === "sign_in" ? "unavailable" : failure;
+      await step.run("chatgpt-plan-stopped", () => convex.mutation(api.system.updateMessageContent, {
+        internalKey, messageId, content: planFailureReply(stopped), outcome: "error", ending: PLAN_FAILURE_ENDINGS[stopped],
+      }));
+      return await unsuccessful();
     };
 
     const { checkKey } = runModel;
@@ -1479,6 +1495,8 @@ export const processMessage = inngest.createFunction(
         }));
         return await unsuccessful();
       }
+      const planFailure = runKey?.provider === CHATGPT_PROVIDER ? planFailureOf(error) : undefined;
+      if (runKey && planFailure) return await endRunOnPlanFailure(runKey, planFailure);
       if (isRelayFailure(error)) throw new NonRetriableError(error.message);
       return await endRunOnKeyRejection(error);
     }

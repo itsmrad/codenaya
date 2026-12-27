@@ -20,7 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { AUTO_MODEL_ID } from "@/features/ai-providers/auto-route";
 import { useAiProviderKeys, usePlatformModels } from "@/features/ai-providers/hooks/use-ai-providers";
-import { keyModels } from "@/features/ai-providers/registry";
+import { CHATGPT_PROVIDER, keyModels } from "@/features/ai-providers/registry";
 import { AgentModelSelect } from "@/features/conversations/components/agent-model-select";
 import { convexErrorMessage } from "@/lib/convex-error";
 
@@ -136,6 +136,7 @@ function useGoneModel({ keyId, modelId }: BotForm["model"]) {
   if (keyId) {
     const key = keys?.find((candidate) => candidate._id === keyId);
     if (keys && !key) return "Deleted API key";
+    if (key?.provider === CHATGPT_PROVIDER) return "Bots can't use a ChatGPT plan";
     return key && !keyModels(key).some((model) => model.id === modelId) ? `Unavailable model: ${modelId}` : null;
   }
   // Auto is always there: the server runs it on the default even when the list leaves it out.
@@ -369,6 +370,7 @@ export const BotEditorForm = ({
         <FieldLegend variant="label">Model</FieldLegend>
         <div className="relative">
           <AgentModelSelect
+            withoutPlan
             value={form.model}
             // The picker's key ids are strings; the server checks them.
             onValueChange={(model) => patch({ model: model as BotForm["model"] })}

@@ -5,8 +5,9 @@ import { NextResponse } from "next/server";
 
 import { convex } from "@/lib/convex-client";
 import { resolveCatalogModel, utilityModel } from "../platform";
-import { AI_PROVIDERS, PROVIDER_KEY_ERROR_CODE, modelIdsFor } from "../registry";
+import { AI_PROVIDERS, CHATGPT_PROVIDER, PROVIDER_KEY_ERROR_CODE, modelIdsFor } from "../registry";
 import { buildAiSdkModel } from "./ai-sdk-model";
+import { chatGptEditorModel, keyInvalidNote } from "./chatgpt/plan-model";
 import {
   AI_NOT_CONFIGURED_MESSAGE,
   isPlatformConfigured,
@@ -84,10 +85,17 @@ export async function resolveEditorModel({
     throw new ProviderKeyError(`Your default AI provider key no longer exists. ${settingsHint}`);
   }
   if (key.status === "invalid") {
-    throw new ProviderKeyError(`Your ${key.label} key was rejected by the provider. ${settingsHint}`);
+    throw new ProviderKeyError(keyInvalidNote(key));
   }
   if (!modelIdsFor(key).includes(modelId)) {
     throw new ProviderKeyError(`Your ${key.label} key no longer offers ${modelId}. ${settingsHint}`);
+  }
+
+  if (key.provider === CHATGPT_PROVIDER) {
+    return {
+      model: chatGptEditorModel({ internalKey, userId, model: modelId }),
+      key: { _id: key._id, userId: key.userId, label: key.label },
+    };
   }
 
   const apiKey = await openProviderKey(key);
@@ -145,6 +153,10 @@ export async function withEditorModel(
   try {
     return await generate(model);
   } catch (error) {
+    // A ChatGPT plan's: it says what to do, and only a refresh ends the sign-in.
+    if (error instanceof ProviderKeyError) {
+      return keyErrorResponse(error.message);
+    }
     if (!key && isPlatformKeyRefusal(error)) {
       return platformUnavailable();
     }

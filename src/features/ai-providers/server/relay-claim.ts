@@ -1,4 +1,5 @@
 import type { PlatformProviderId } from "../platform";
+import type { CHATGPT_PROVIDER } from "../registry";
 import type { StreamFormat } from "./stream-assembler";
 
 /**
@@ -32,17 +33,34 @@ export const RELAY_CLAIM_TTL_MS = 5 * 60_000;
 export const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 
 /** The one format the relay speaks to a provider, `buildAgentKitModel`'s for it. */
-export const relayFormat = (provider: PlatformProviderId): StreamFormat =>
+export const relayFormat = (provider: PlatformProviderId): TurnClaim["format"] =>
   provider === "anthropic" ? "anthropic" : "openai-chat";
 
-export interface RelayClaim {
+export interface TurnClaim {
   messageId: string;
   /** The model turn, as `upsertMessageSteps` numbers it in `endedTurn`. */
   turn: number;
   attempt: number;
   provider: PlatformProviderId;
-  format: StreamFormat;
+  format: Exclude<StreamFormat, "openai-responses">;
 }
+
+/**
+ * One call on a user's ChatGPT plan (ADR 0025), of any part of a run. It shows no live text, and
+ * nothing else can make the call: OpenAI answers these only as a stream.
+ */
+export interface PlanClaim {
+  messageId: string;
+  provider: typeof CHATGPT_PROVIDER;
+  /** OpenAI's API, as the Next server's settings name it. */
+  apiUrl: string;
+  /** From `sealForRelay`: Inngest keeps the claim in its history, so the token is never in it as it is. */
+  token: string;
+  /** Inngest makes no further try, so a failure must reach the run as an answer. */
+  lastTry: boolean;
+}
+
+export type RelayClaim = TurnClaim | PlanClaim;
 
 const KEY_PURPOSE = "codenaya/model-relay/v1";
 const HMAC = { name: "HMAC", hash: "SHA-256" };
@@ -77,6 +95,35 @@ export async function readRelayClaim(token: string | null, internalKey: string, 
     return expiresAt > now ? claim : null;
   } catch {
     // Not base64url: nothing we signed.
+    return null;
+  }
+}
+
+// ─── The user's token ───
+
+const TOKEN_PURPOSE = "codenaya/model-relay/token/v1";
+const IV_BYTES = 12;
+
+const tokenKey = async (internalKey: string, use: KeyUsage) =>
+  crypto.subtle.importKey(
+    "raw", await crypto.subtle.sign("HMAC", await importKey(encoder.encode(internalKey)), encoder.encode(TOKEN_PURPOSE)), "AES-GCM", false, [use]);
+
+/** Encrypts an access token for the relay, bound to the message whose run makes the call. */
+export async function sealForRelay(token: string, messageId: string, internalKey: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+  const sealed = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encoder.encode(messageId) }, await tokenKey(internalKey, "encrypt"), encoder.encode(token));
+  return toBase64Url(new Uint8Array([...iv, ...new Uint8Array(sealed)]));
+}
+
+/** The token in a claim, or null when it wasn't sealed by us for its message. */
+export async function openForRelay({ token, messageId }: PlanClaim, internalKey: string): Promise<string | null> {
+  try {
+    const bytes = fromBase64Url(token);
+    return new TextDecoder().decode(await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: bytes.slice(0, IV_BYTES), additionalData: encoder.encode(messageId) },
+      await tokenKey(internalKey, "decrypt"), bytes.slice(IV_BYTES)));
+  } catch {
     return null;
   }
 }
