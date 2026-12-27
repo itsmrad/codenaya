@@ -55,7 +55,7 @@ Codenaya is an AI website builder and agentic cloud IDE. You type a prompt; a co
 What it does today (each item maps to code in [`src/features`](src/features) and [`convex/`](convex), and to a flow in [FEATURES.md](FEATURES.md)):
 
 - **Prompt to working app.** The agent works through 17 file, build, scrape, env and skill tools, and must pass `checkBuild` (`tsc --noEmit` plus `vite build` in E2B) after its last write before a run can finish. A failed build gets bounded repair turns, then a server-side repair in a fresh sandbox. Errors the preview shows after a run are sent back to the agent once, automatically.
-- **Agent Swarm.** For large builds, an orchestrator writes the shared foundation and delegates 2–4 tasks to parallel worker agents (Haiku 5.5 by default), with optional Sonnet 5.5 sub-orchestrators. Each worker owns disjoint paths, and everything ends in one integration build gate. See [ADR 0013](docs/adr/0013-agent-swarm.md).
+- **Agent Swarm.** For large builds, an orchestrator writes the shared foundation and delegates 2–4 tasks to parallel worker agents (Haiku 5.5 by default), with optional Sonnet 5.5 sub-orchestrators. Each worker owns disjoint paths, and everything ends in one integration build gate. The orchestrator answers you while the workers run. See [ADR 0013](docs/adr/0013-agent-swarm.md) and [ADR 0027](docs/adr/0027-main-agent-waits-without-blocking.md).
 - **Build, Ask/Plan and Swarm modes** in the chat composer, plus image input, prompt enhancement, past conversations, cancel and retry.
 - **Cloud preview.** E2B sandboxes with a terminal, device sizes (desktop, tablet, mobile), project environment variables (secrets are sealed and never sent to the browser) and an in-browser engine option.
 - **Source control.** Every build run snapshots the project first (the last 20 checkpoints are kept). The Source Control pane shows history, per-run and per-file diffs, and restore, and GitHub sync pushes runs as commits to a `codenaya-sync` branch and pulls changes back.
@@ -199,7 +199,7 @@ flowchart TB
   gate -- "fail" --> integ
 ```
 
-Each worker is its own Inngest function run, started with parallel `step.invoke`, with its own step budget (20), cost cap ($0.50 at catalog price) and cancellation. A message has at most 8 agents. Swarm can be turned off with the Convex env var `SWARM_ENABLED`. Details and tradeoffs: [ADR 0013](docs/adr/0013-agent-swarm.md).
+Each worker is its own Inngest function run, with its own step budget (20), cost cap ($0.50 at catalog price) and cancellation. A message has at most 8 agents. Swarm can be turned off with the Convex env var `SWARM_ENABLED`. The orchestrator starts its workers with events and then waits without a model call until one reports or the user writes. Details and tradeoffs: [ADR 0013](docs/adr/0013-agent-swarm.md) and [ADR 0027](docs/adr/0027-main-agent-waits-without-blocking.md).
 
 ## Engineering facts
 

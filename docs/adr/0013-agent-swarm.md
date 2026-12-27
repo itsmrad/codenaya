@@ -1,6 +1,6 @@
 # 0013. Agent swarm: an orchestrator run that delegates to parallel workers
 
-- Status: Accepted
+- Status: Accepted; how the orchestrator waits for its workers is replaced by ADR 0027
 - Date: 2026-11-14
 - Related: ADR 0002 (agent runtime), ADR 0011 (credit metering), #503 (this ADR, e2e stub),
   #504 (`agentTasks` data layer), RELIABILITY PR-A (build gate) and PR-B (`verifyAndFix`)
@@ -34,7 +34,8 @@ Constraints from the code:
 - **Planning is a tool, `delegateTasks`.** The orchestrator writes the shared foundation
   itself, then calls `delegateTasks` once with 2-4 tasks. The plan is zod-validated; a bad
   plan returns `Error: …` so the model re-plans. A second call is refused.
-- **One `swarm-worker` Inngest function per task, via parallel `step.invoke`.** Each worker
+- **One `swarm-worker` Inngest function per task, via parallel `step.invoke`.** (Since ADR 0027 only
+  a sub-orchestrator awaits its workers this way; the orchestrator starts them with events.) Each worker
   gets its own run, step ids, step budget, retries, concurrency key and `cancelOn` (the
   parent's `message/cancel`). Results are collected with `Promise.allSettled`; a failed or
   unfinished worker is reported in the tool result, and the orchestrator finishes its
