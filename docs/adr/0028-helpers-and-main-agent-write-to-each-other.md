@@ -35,14 +35,33 @@ helper had finished the part it was about.
 
 ### Limits
 
-- Two messages from each helper, three to each, 600 characters each. Each message of a helper costs
-  one short turn of the main agent, so at most eight more in a swarm of four. These turns count
-  towards the 30 of ADR 0027.
+- **Per helper.** Two messages from each, three to each, 600 characters each. A third one is
+  refused in the helper's own turn and doesn't wake the main agent. A repeated one is stored once.
+- **Talk turns.** A helper that writes often doesn't multiply them, because three things bound them:
+  - All news that is there is read in one turn, whatever number of helpers and events sent it. So
+    messages that arrive during a turn cost one more turn together.
+  - A swarm of four sends at most eight messages, so they wake the main agent at most eight times.
+  - Each turn while helpers work counts towards the 30 of ADR 0027, with those for reports and for
+    the user. After that the main agent is woken only when all have reported, and it reads the
+    messages from the time between together with the reports.
 - Messages are data. Each side reads them under a note that says who wrote them and that task,
   files and permissions stay as they are. The guards on written paths don't read messages.
 - Keys are taken out of a message before it is stored, as it goes into the chat.
 - Only between the main agent and the helpers it started itself. A sub-orchestrator awaits its own
   workers and reads nothing meanwhile, so they have no such tool.
+
+### What a talk turn costs
+
+A talk turn sends the whole conversation again, so its price depends on the provider's prompt cache,
+which lasts 5 minutes. That is measured, not assumed: the run's row in `creditLedger` holds what the
+provider reported as read from the cache (`cacheReadTokens`) and written to it (`cacheWriteTokens`).
+A swarm's main agent has its own row, without an `agentTaskId`, and talk turns are part of it.
+
+On the development deployment, 4 swarm runs of November 2026 have these fields. Of the main agent's
+1.59 million input tokens, 83% were read from the cache (75% to 90% per run) and 17% written to it.
+Those runs still blocked while their helpers worked (ADR 0013). A clearly lower share in runs after
+ADR 0027 means that waits outlast the cache. The row holds totals, so it doesn't say which turn
+missed.
 
 ## Alternatives considered
 
