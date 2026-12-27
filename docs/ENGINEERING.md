@@ -353,3 +353,4 @@ if (notFound) return notFound;
 | [0020](adr/0020-server-message-queue.md) | Messages sent during a run wait on the server and start one after another |
 | [0021](adr/0021-web-push-alerts.md) | Alerts while Codenaya is closed: web push, sent from Convex |
 | [0024](adr/0024-answers-beside-a-run.md) | A question asked during a run is answered at once by a second, read-only run |
+| [0026](adr/0026-agent-machines.md) | Claude Code runs in a private machine per user and project; its sign-in never leaves it |

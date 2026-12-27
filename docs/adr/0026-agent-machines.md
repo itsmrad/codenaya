@@ -1,0 +1,195 @@
+# 0026. Agent machines: running Claude Code with the user's own sign-in
+
+- Status: Proposed
+- Date: 2026-12-27
+- Related: ADR 0001 (ownership), 0002 (agent runtime), 0011 (credits), 0015 (sandbox seam), 0019 (model relay), 0020 (queue)
+
+## Context
+
+Some users already pay for a Claude plan and want to build in Codenaya with it. They should
+pick a model under "Claude Code" in the chat, and the run should use Codenaya's files, tools,
+preview, checkpoints and Stop. It is a second harness beside our agent, not a replacement.
+
+Anthropic's rules decide the shape (read on 2026-12-27:
+[legal and compliance](https://code.claude.com/docs/en/legal-and-compliance),
+[Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)):
+
+- A platform may host Claude Code in sandboxes when the binary is unmodified, no built-in
+  sign-in method is removed or limited, each user signs in as themselves and pays Anthropic
+  directly, and the platform accepts Anthropic's Commercial Terms.
+- Developers may not collect, store or pass on Claude credentials or session tokens.
+- Products built on the Agent SDK may not offer claude.ai login without Anthropic's prior approval.
+- We may say in plain text that a machine runs Claude Code. The name may not be part of ours.
+
+The first and third rule pull in different directions for a product that does both. Only
+Anthropic can settle that, so the whole feature is behind a switch.
+
+## Decision
+
+### The switch
+
+`AGENT_MACHINES=true` turns it on. It is off by default and read on the server for every
+request, and the server refuses to create, open or check a machine while it is off. It stays
+off on the hosted site until Anthropic's approval is confirmed. Sign-out and delete always
+work, and with the switch off the sweep deletes every machine, so no login outlives it.
+
+### The machine
+
+One machine for one user and one project, in `agentMachines` (Convex). It is a sandbox behind
+the seam of ADR 0015, never the preview, which others may open through a link.
+
+- **Where.** On Codenaya's sandbox account by default. When the project or its owner chose a
+  connected account (`openChosenAccount`), there. The user's own computer is part 4. A failure on
+  a chosen account is an error, never a quiet start on ours.
+- **Vendor.** It needs a provider that can pause, which today is E2B. Without one, creating a
+  machine is refused.
+- **Its own tags.** Previews are found, counted, reused by the build check and killed by their
+  `userId` and `projectId` tags. A machine has neither. It carries `agentMachine`, `machineOwner`
+  and `machineProject`, so no preview path can stop it, write files to it or build in it, and
+  `getOwnedSandbox` answers "not found" for its id.
+- **Recipe.** There is no image of its own. `setup.sh` runs as root on the ordinary preview image at the first
+  start and does nothing when its version is already there. It installs the published Agent SDK and
+  the Claude Code that comes with it from a lockfile (exact versions and hashes, no install
+  scripts), and closes the machine as described below. Installing took 5 s in a local container. The same script
+  updates an old machine and works on a connected account, without a second template to build.
+
+### Signing in
+
+1. The browser asks our server to open the machine. The server checks the session, the origin and
+   that the project is the user's, wakes or creates the machine, and writes the SHA-256 of a
+   random ticket into it, with an expiry (60 s) and our site's origin.
+2. The browser connects to the machine itself, over `wss`, and sends the ticket as its first
+   message, not in the address, where a log could keep it. The machine accepts a ticket once.
+3. The machine runs `claude auth login` in a terminal. The user opens Anthropic's page from there and
+   types the code into that terminal. A second button starts `claude` itself, whose own login screen
+   has every other method, since we may not limit them.
+4. The server runs `claude auth status` in the machine with its output thrown away, because that names the
+   account. The exit code gives "signed in: yes or no", which is stored with a time. Nothing else is.
+
+There is no signing key and no new secret: whoever can write a ticket into the machine is our
+server. A ticket fits only the machine it was written to, and is gone after its use.
+
+### Keeping and ending the login
+
+The login is in `/home/agent` on the machine's disk. A pause keeps it and a delete ends it.
+Nothing copies it: a machine is never snapshotted, forked or used as a template, and a duplicated or
+remixed project starts without one. Swarm workers get none.
+
+Sign-out stops everything that `agent` runs, runs `claude auth logout`, then deletes that user's
+whole home, whatever the logout answered.
+
+### Limits, pause and delete
+
+Codenaya pays for machines on its account until part 3.
+
+- **The preview cap.** A machine doesn't use one of the 3 live previews, since a run needs both a
+  machine and a preview. It has a limit of its own: 3 machines per user, awake or paused, counted in
+  Convex when one is created, on any account. A 4th is refused, and the user deletes one. We never
+  delete a login to make room.
+- **Pause.** A machine pauses when its terminal closes, and 10 minutes after it was last opened in
+  any case. The provider does the second one itself (`onTimeout: pause`), so a crash of ours can't
+  leave one running. Requests from the internet don't wake it.
+- **Delete.** After 14 days without use, when the project or the account is deleted, or when the
+  user asks. The row goes only when the kill worked, so a failed one is tried again by the 5-minute sweep.
+- **Cost.** 2 vCPU and 2 GiB cost $0.000037 a second at E2B's list price: about $0.02 for a
+  10-minute sign-in, and at most $0.40 an hour for a user who keeps 3 awake. E2B says that paused
+  sandboxes cost no compute and don't count as concurrent. Awake ones share our account's
+  concurrency limit with the previews.
+
+## Threat model
+
+What we protect is the login. Who could want it:
+
+| Who | What holds | How it is checked |
+| --- | --- | --- |
+| Another Codenaya user, or a link visitor | Every request checks the owner; the sandbox id is never enough | Convex and route tests |
+| Someone who finds the machine's address | The port answers nothing without a fresh, unused ticket from our origin | Terminal tests |
+| Our own server, logs and database | The terminal's traffic doesn't pass them, and command output is dropped | Tests look for a planted login in both |
+| The project's code | A separate Linux user, see below | Container test |
+| Claude itself, told by a file to read the login | Not covered by part 1, which runs no chat. See part 2 | Part 2 |
+
+### Project code
+
+Anthropic says of Claude Code's own shell sandbox that it "isn't a security boundary", so it can only be an
+extra. The boundary is the kernel's: Claude Code runs as `agent`, whose home is `0700`, and project
+code runs as `user`.
+
+On its own that would hold nothing. E2B's sandboxes come with passwordless `sudo` for `user`, an
+empty root password, an SSH server that accepts it, and a world-writable `/usr/local`, where Node
+is. So `setup.sh` removes the setuid and setgid bits from every file, locks both passwords, stops
+SSH, and makes `/usr/local` root's. Then it tries, as `user`, to become root and to read `agent`'s home. If
+either works, it fails, and no terminal starts.
+
+Installs and previews also stay in the preview's sandbox, in all parts. What part 2 must run in the machine runs as `user`.
+
+### What remains exposed
+
+- **The sandbox provider and whoever holds its key.** On our account that is Codenaya's operators: with
+  the E2B key they could open a machine as root and read a login, or its paused disk and memory. The code
+  has no path that does, but this is a promise and not a technical barrier. On a connected account the
+  same holds for the user's own key, and for us while it is connected. E2B also ends the TLS
+  connection, so it could see what is typed into the terminal. The settings page says so in short.
+- **Kernel bugs.** `agent` and `user` share one kernel. The machine is a VM of one user, so such a bug opens
+  that user's own login only.
+- **The user's Codenaya session.** Whoever takes it over, or runs script on our site, can open the
+  machine's terminal and use the login.
+- **The login's local callback.** While `claude auth login` waits it also listens on localhost, which E2B
+  makes reachable from outside. Claude Code protects that itself (OAuth `state` and PKCE).
+- **A logout that Anthropic doesn't hear.** The files are gone, but the session may stay valid until it
+  expires. The user can end it in their Claude account.
+
+## Stages
+
+**Part 1 (this PR).** The switch, the machine, the recipe, the terminal, sign-out, delete, the state and a
+settings section.
+
+**Part 2: chat runs.** Proposed as four PRs.
+
+1. *Runner and isolation.* A runner in the machine calls `query()`, as `agent`. Claude Code's file tools run
+   in its own process and could read the login, and so could a link to it that project code leaves in the
+   project. So its built-in shell and file tools are off, and ours take their place over MCP, run by a
+   helper as `user`. A test must show that neither a command, a path nor a link reaches the login.
+   `CLAUDE_CODE_SHELL_PREFIX` could keep the built-in shell, if a test shows that it always applies.
+   `settingSources` leaves out the project's hooks and MCP servers.
+2. *Events and files.* The machine sends events to a Convex HTTP action with a token for one run, which can write only that
+   run's reply and files. They go through the same live steps, write checks and checkpoints as our agent's.
+   This doesn't carry the login.
+3. *Life of a run.* A run may outlast a web function (300 s): the machine works on alone, a run's lease extends its time while events
+   arrive, and the lost-run sweep ends it when they stop. Stop interrupts the query, then kills `agent`'s
+   processes. The session id is kept on the conversation; its transcript stays on the machine.
+4. *Picker.* Models under "Claude Code", shown only when signed in, on top of the provider registry as it is then.
+
+**Part 3: charging.** Seconds awake (machine time) and seconds of a run (orchestration), from times that our
+server records, into the ledger of ADR 0011. Never by token or model. Admins set both rates; they are 0
+until a price is named.
+
+**Part 4: the user's own computer.** The same runner, started by the user, connects out to Convex with a
+pairing token. Claude Code uses the sign-in that is already there. The runner never reads it, and we store
+only that the computer is connected.
+
+## Alternatives considered
+
+- **Keep the login in Convex, or take a `claude setup-token` token.** Forbidden, and we would hold it.
+- **Pass the terminal through our server or the provider's API.** Simpler, but the sign-in code would pass through us.
+- **Signed tickets.** They need a key in our environment or a secret per machine. A hash written into the machine needs neither.
+- **One machine per user for all projects.** One sign-in instead of several, but the code of one project would share a machine with
+  the login used for all. The user's order is one per project.
+- **An image of its own.** It saves the 5 s, but needs a build on our account and one on every connected account.
+- **Rely on Claude Code's sandbox settings alone.** See the threat model.
+
+## Consequences
+
+- A user signs in once per project, and again after 14 days without use.
+- The seam gains three small things: a sandbox that pauses at its timeout, running as root, and listing paused sandboxes by tag.
+- On a connected account a machine lives past the hour that ADR 0015 promises for everything we start there. Removing the
+  connection, or changing its key, stops it like everything else. If E2B doesn't answer for 70 minutes the
+  connection is dropped anyway, and a paused machine is then the user's to delete.
+- A provider that can't pause can't host machines.
+
+## Open questions
+
+For the user: Anthropic's approval for claude.ai login in a product on the Agent SDK, and Codenaya's
+acceptance of the Commercial Terms; the prices for part 3; whether 3 machines and 14 days are right.
+
+Only a real E2B sandbox can show: that the hardening works on E2B's own image, that a browser reaches the
+terminal through E2B's proxy, that the login survives a pause, and what storage of paused machines costs.
