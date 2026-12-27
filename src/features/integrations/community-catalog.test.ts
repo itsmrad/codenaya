@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { CODING_AGENT_SYSTEM_PROMPT } from "@/features/conversations/inngest/constants";
-import { setupQuestionsFor, withSetupAnswers } from "@/features/conversations/setup-questions";
+import { setupQuestionFor, withSetupAnswers } from "@/features/conversations/setup-questions";
 import { splitSuggestions } from "@/features/conversations/suggestions";
 import { PROVIDERS } from "./catalog";
 import catalogJson from "./community-catalog.json";
@@ -129,7 +129,7 @@ describe("visibleCommunityServers", () => {
   });
 
   it("keeps local-runtime names out of suggestions, setup and the agent prompt", () => {
-    const setup = setupQuestionsFor("a booking site with payments, login, email, analytics and hosting");
+    const setup = setupQuestionFor("a booking site with payments, login, email, analytics and hosting");
     const text = [
       JSON.stringify(setup),
       withSetupAnswers("bookings", { data: "On all my devices", payments: "Yes, they pay online" }),

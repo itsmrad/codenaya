@@ -169,11 +169,10 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       initialPrompt={handoff.draft?.prompt ?? linkedPrompt}
       initialMode={handoff.draft?.mode}
       initialFramework={handoff.draft?.framework}
-      initialDesignKit={handoff.draft?.designKit}
-      onSubmit={(prompt, mode, framework, designKit, planFirst) => {
+      onSubmit={(prompt, mode, framework, planFirst) => {
         dropLinkedPrompt();
-        // An unedited template prompt still creates from its template.
-        const templateId = handoff.draft?.prompt === prompt ? handoff.draft?.templateId : undefined;
+        // An unedited prompt still creates from its template, or in the look it was saved with when looks could be picked.
+        const { templateId, designKit } = handoff.draft?.prompt === prompt ? handoff.draft : {};
         const draft = { prompt, mode: mode === "build" ? undefined : mode, framework, designKit, templateId };
         const hadPending = peekPendingPrompt() !== null;
         return runProjectHandoff(draft, async () => {

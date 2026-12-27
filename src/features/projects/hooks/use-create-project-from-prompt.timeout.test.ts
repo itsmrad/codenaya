@@ -18,7 +18,7 @@ vi.mock("./use-start-pictures", () => ({ useUploadStartPictures: () => async () 
 vi.mock("./use-projects", () => ({ useUpdateProjectInstructions: () => vi.fn() }));
 vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: vi.fn(), forgetSetup: vi.fn() }));
 vi.mock("@/features/conversations/setup-questions", () => ({
-  setupQuestionsFor: () => [],
+  setupQuestionFor: () => undefined,
   withSetupAnswers: (text: string) => text,
   withSetupDecisions: () => undefined,
 }));
