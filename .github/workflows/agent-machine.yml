@@ -1,0 +1,35 @@
+name: Agent machine
+
+# The real setup, terminal and Claude Code in a container, to see that project code can't reach the
+# sign-in. It never signs in. Only for the code that runs inside a machine.
+on:
+  pull_request:
+    paths:
+      - src/features/agent-machine/machine.ts
+      - src/features/agent-machine/recipe/**
+      - src/features/agent-machine/server/**
+      - .github/workflows/agent-machine.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-machine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Project code can't reach the sign-in
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npm run -s test:agent-machine
