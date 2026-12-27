@@ -421,6 +421,20 @@ export const SANDBOX_REMOVE_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Opening an agent machine wakes or creates a sandbox, on our account by default. */
+export const AGENT_MACHINE_OPEN_RATE_LIMIT: RateLimitConfig = {
+  scope: "agent-machine-open",
+  limit: 10,
+  windowMs: 10 * 60_000,
+};
+
+/** Everything else on one: its state, closing, signing out and deleting. */
+export const AGENT_MACHINE_RATE_LIMIT: RateLimitConfig = {
+  scope: "agent-machine",
+  limit: 30,
+  windowMs: 60_000,
+};
+
 /** Connecting a hosting account tests its token with two requests to the host. */
 export const HOSTING_CONNECT_RATE_LIMIT: RateLimitConfig = {
   scope: "hosting-connect",
