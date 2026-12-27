@@ -3,7 +3,7 @@ function Demo({ c }: { c: Content }) {
   const total = c.things.reduce((sum, thing) => sum + thing.share, 0);
   return (
     <main>
-      <PosterHead name={c.name} links={c.nav.map((label, i) => ({ href: "#" + i, label }))} title={c.line} line={c.sub} facts={c.facts.slice(0, 2)} action={{ href: "#visit", label: c.action }} shape={(["circle", "arcs", "bar", "half"] as const)[c.name.length % 4]} corner={<ThemeSwitch first="system" />} />
+      <PosterHead name={c.name} links={c.nav.map((label, i) => ({ href: "#" + i, label }))} title={c.line} line={c.sub} facts={c.facts.slice(0, 2)} action={{ href: "#visit", label: c.action }} shape={(["circle", "quarters", "bar", "half"] as const)[c.name.length % 4]} corner={<ThemeSwitch first="system" />} />
       <Programme title={c.nav[0]} status={kept.length + " of " + c.things.length + " marked"} entries={c.things.map((t) => ({ id: t.name, numeral: t.value, title: t.name, text: t.note, kind: t.tag }))} kept={kept} onKeep={(id) => setKept(kept.includes(id) ? kept.filter((k) => k !== id) : [...kept, id])} />
       <Figure value={String(total)} title={c.asks[0].q}><p>{c.asks[0].a}</p></Figure>
       <section id="visit" className={cn(GRID, "gap-y-10 py-20 text-lg leading-snug")}>

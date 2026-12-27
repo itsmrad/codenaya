@@ -1,0 +1,21 @@
+function Demo({ c }: { c: Content }) {
+  const words = c.name.split(" ");
+  const name = words.reduce<string[]>((lines, word) => { const last = lines[lines.length - 1]; return last && (last.length < 7 || word.length < 5) && last.length + word.length < 14 ? [...lines.slice(0, -1), last + " " + word] : [...lines, word]; }, []);
+  const faces: Omit<Line, "text">[] = name.length > 2 ? [{ face: "shaded", tall: 1.25 }, { face: "italic" }, { face: "wood" }] : [{ face: "shaded", tall: 1.6 }, { face: "wood", tall: 1.1 }];
+  const half = Math.ceil(c.facts.length / 2);
+  const titles: Omit<Line, "text">[] = [{ face: "wood", tall: 1.7 }, { face: "slab", tall: 2 }, { face: "slab" }, { face: "italic" }, { face: "slab", tall: 1.8 }, { face: "slab", tall: 1.7 }];
+  return (
+    <div className="min-h-dvh bg-background pb-16">
+      <nav aria-label="Main" className="mx-auto flex max-w-[1120px] items-center justify-between gap-3 px-4 pt-2 text-lg font-bold md:px-6">{c.nav.map((n, i) => <Fragment key={n}>{i > 0 && <Star className="size-4" />}<a href={i === c.nav.length - 1 ? "#order" : "#notices"} className="flex min-h-11 items-center underline-offset-4 hover:underline">{n}</a></Fragment>)}</nav>
+      <main>
+        <Bill over={{ text: c.line, face: "slab", tall: 1.3 }} lines={name.map((text, i) => ({ text, ...faces[i] }))} under={[{ text: c.sub, face: "italic" }]} cut={<Art svg={c.art} className="h-auto" />} left={c.facts.slice(0, half)} right={c.facts.slice(half)} action={c.action} href="#order" />
+        <div id="notices" className="pt-6 md:pt-10">
+          <Notices notices={c.things.slice(0, 6).map((t, i) => ({ title: { text: t.name, ...titles[i] }, text: t.note, price: t.value, picture: i === 1 || i === 4 ? <Mark svg={c.marks[i === 1 ? 0 : 1] ?? ""} className="mx-auto size-24" /> : undefined }))}>
+            <div id="order" className="contents"><Coupon title={{ text: "Cut here and keep", face: "wood", tall: 1.2 }} unit="Number" stub="No." days={c.days} action="Send" onOrder={() => {}} /></div>
+          </Notices>
+        </div>
+      </main>
+      <footer className="mx-auto max-w-[1120px] px-4 pt-10 text-center text-lg font-semibold md:px-6"><Rule /><p className="pt-5">{c.name}. {c.asks[0].q} {c.asks[0].a}</p></footer>
+    </div>
+  );
+}

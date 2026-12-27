@@ -1,0 +1,25 @@
+function Demo({ c }: { c: Content }) {
+  const [who, setWho] = useState<string>();
+  const stages = c.nav.map((name) => ({ id: name, name, limit: Number(c.facts.find((fact) => fact.label === name)?.value) || undefined }));
+  const grounds = ["bg-field-3", "bg-field-1", "bg-field-2", "bg-field-1"];
+  const board = useBoard(stages, c.things.map((thing, index) => {
+    // Content that names no stage: spread over them.
+    const [named, mark = String(index % 3 === 0 ? 0 : 9)] = thing.tag.split("|"), stage = c.nav.includes(named) ? named : c.nav[index % c.nav.length], svg = mark && c.marks[Number(mark)];
+    return {
+      id: "t" + index, stage, title: thing.name, text: thing.note, who: c.people[index % c.people.length], due: thing.value,
+      steps: thing.share > 0 && thing.share < 100 ? 5 : undefined, done: Math.round(thing.share / 20), drawing: svg ? <div className={cn("size-full", grounds[Number(mark)])}><Mark svg={svg} className="size-full" /></div> : undefined,
+    };
+  }));
+  return (
+    <>
+      <header className="flex flex-wrap items-center justify-between gap-x-4 px-5 py-3.5 md:flex-nowrap">
+        <h1 className="min-w-0 flex-1 text-[26px] leading-tight font-extrabold tracking-tight md:text-[32px]">{c.name}<span className="ml-3 text-lg font-medium tracking-normal text-muted-foreground max-md:hidden">{c.sub}</span></h1>
+        <div role="group" aria-label="Show the cards of" className="flex gap-1 max-md:order-last max-md:-ml-3 max-md:w-full max-md:overflow-x-auto max-md:pt-1">
+          {c.people.map((name) => <button key={name} aria-pressed={who === name} onClick={() => setWho(who === name ? undefined : name)} className="h-11 shrink-0 rounded-full px-3 font-semibold hover:bg-secondary aria-pressed:bg-foreground aria-pressed:text-background md:px-4">{name}</button>)}
+        </div>
+        <ThemeSwitch first="system" />
+      </header>
+      <Wall board={board} who={who} />
+    </>
+  );
+}

@@ -14,10 +14,10 @@ export const photocopyZine: DesignKit = {
   radius: "0rem",
   rules: [
     "4 to 10 pages, black and white in turn.",
-    "Each page has one thing far too large: Loud lines of 4 to 11 letters, a picture, a number. Beside it typed lines of 18 to 21px, 24px from the edge, 72px from the foot.",
+    "Each page has one thing far too large: Huge lines of 4 to 11 letters, a picture, a number. Beside it typed lines of 18 to 21px, 24px from the edge, 72px from the foot.",
     "A picture lies on coloured paper: black shapes, or a photo in grayscale contrast-200, with Dots in the paper's colour over it. Tape says a date; an Arrow points at one Circled fact.",
     "Nothing pasted covers words; it lies crooked by 1 to 4 degrees.",
-    "An app opens on its CrossedList; the page beside it says in Loud how many are left.",
+    "An app opens on its CrossedList; the page beside it says in Huge how many are left.",
     "Vary: the ground, which pages are black, the ending.",
   ],
   sample: { about: "a gardeners' zine", topic: /\b(?:garden|zine|plants?)/i, names: [] },
@@ -40,7 +40,7 @@ export const Arrow = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 100 80" aria-hidden className={cn("h-20 w-25", className)} fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round"><path d="M5 8C12 50 44 66 90 58" /><path d="M72 42l20 16-22 16" /></svg>
 );
 // Each line a little wider than the page, whose edge cuts it
-export function Loud({ lines, as: Tag = "h2" }: { lines: string[]; as?: "h1" | "h2" | "p" }) {
+export function Huge({ lines, as: Tag = "h2" }: { lines: string[]; as?: "h1" | "h2" | "p" }) {
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const page = box.current!;

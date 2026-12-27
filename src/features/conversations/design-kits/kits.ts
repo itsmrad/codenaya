@@ -58,6 +58,13 @@ import { swissGrid } from "./swiss-grid";
 import { tabApp } from "./tab-app";
 import { terminalLines } from "./terminal-lines";
 import { tileBoard } from "./tile-board";
+import { docsShelf } from "./docs-shelf";
+import { oneQuestion } from "./one-question";
+import { paperSlips } from "./paper-slips";
+import { playbill } from "./playbill";
+import { taskColumns } from "./task-columns";
+import { monthPlanner } from "./month-planner";
+import { linkCard } from "./link-card";
 
 /** A new kit is one file and its line here. */
 export const DESIGN_KITS = {
@@ -120,6 +127,13 @@ export const DESIGN_KITS = {
   "tab-app": tabApp,
   "terminal-lines": terminalLines,
   "tile-board": tileBoard,
+  "docs-shelf": docsShelf,
+  "one-question": oneQuestion,
+  "paper-slips": paperSlips,
+  "playbill": playbill,
+  "task-columns": taskColumns,
+  "month-planner": monthPlanner,
+  "link-card": linkCard,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 

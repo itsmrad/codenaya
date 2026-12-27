@@ -15,7 +15,7 @@ export const coverIssue: DesignKit = {
   radius: "0.25rem",
   rules: [
     "Masthead: 3 to 10 letters, the strongest of a longer name, which then stands whole in strap; strap says plainly what this is.",
-    "The figure hides the lower third of two letters at most; nothing lies on its face. Cover lines hold facts.",
+    "The figure hides the lower third of two letters at most, on phones too; nothing lies on its face. Cover lines hold facts.",
     "A story: 90 to 200 words, one quote, one large drawing or photo that fills its page, else the quote does.",
     "Headings font-display from 26px, text 18px. No cards or pills. Last the back cover, a band in the same colour: the next issue, one button, facts in a row.",
     "Vary: the figure (a person, a coat, a fish, a chair). A lookbook has pieces and prices.",
@@ -37,7 +37,7 @@ function Masthead({ word }: { word: string }) {
     addEventListener("resize", fit);
     return () => removeEventListener("resize", fit);
   }, [word]);
-  return <h1 ref={box} aria-label={word} style={{ fontSize: size, marginBottom: size * -0.34 }} className="flex justify-between font-display leading-[0.86] font-bold uppercase">{[...word].map((letter, index) => <span key={index} aria-hidden>{letter}</span>)}</h1>;
+  return <h1 ref={box} aria-label={word} style={{ fontSize: size, marginBottom: size * -0.17 }} className="flex justify-between font-display leading-[0.86] font-bold uppercase">{[...word].map((letter, index) => <span key={index} aria-hidden>{letter}</span>)}</h1>;
 }
 export function Cover({ word, strap, issue, price, stories, onOpen, children }: Pages & { word: string; strap: string; issue: string; price: string; children: ReactNode }) {
   const lines = (from: number) => stories.slice(from, from + 2).map((story, index) => (

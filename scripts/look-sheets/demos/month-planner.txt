@@ -1,0 +1,24 @@
+function Demo({ c }: { c: Content }) {
+  const [hidden, setHidden] = useState<number[]>([]);
+  const first = iso(new Date()).slice(0, 8) + "01";
+  const [entries, setEntries] = useState<Entry[]>(() => c.things.map((thing, index) => {
+    // Content that names no days: spread over the month.
+    const [kind, from, to] = /^\d/.test(thing.tag) ? thing.tag.split("|").map(Number) : [index % c.nav.length, 2 + index * 3, 2 + index * 3 + (index % 3)];
+    return { id: "e" + index, title: thing.name, text: [thing.value, thing.note].filter(Boolean).join(", "), kind, from: addDays(first, from - 1), to: addDays(first, to - 1) };
+  }));
+  return (
+    <>
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 md:flex-nowrap lg:px-8">
+        <p className="min-w-0 flex-1 text-xl leading-tight font-extrabold">{c.name}</p>
+        <div role="group" aria-label="Show" className="flex gap-1 max-md:order-last max-md:-ml-3 max-md:w-full max-md:overflow-x-auto">
+          {c.nav.map((kind, index) => {
+            const on = !hidden.includes(index);
+            return <button key={kind} aria-pressed={on} onClick={() => setHidden(on ? [...hidden, index] : hidden.filter((one) => one !== index))} className="flex h-11 items-center gap-2 rounded-full px-3 font-semibold hover:bg-secondary not-aria-pressed:line-through"><i aria-hidden className={cn("size-4 rounded-full border-2 border-foreground", on && FIELDS[index % 4])} />{kind}</button>;
+          })}
+        </div>
+        <ThemeSwitch first="system" />
+      </header>
+      <Planner entries={entries.filter(({ kind }) => !hidden.includes(kind))} kinds={c.nav} drawing={<Art svg={c.art} />} onAdd={(entry) => setEntries([...entries, entry])} onRemove={(id) => setEntries(entries.filter((entry) => entry.id !== id))} />
+    </>
+  );
+}

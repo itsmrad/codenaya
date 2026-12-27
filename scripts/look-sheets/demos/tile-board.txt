@@ -1,4 +1,6 @@
 function Demo({ c }: { c: Content }) {
+  // The shared bakery draws its first four things, the contents of this kit draw things 3 to 5 after the first mark.
+  const shared = c.facts[0].label === "Open", drawn = (mark: number) => c.things[shared ? mark : mark + 2];
   const [on, setOn] = useState(true), [level, setLevel] = useState(c.things[2].share);
   const [done, setDone] = useState<string[]>([c.things[3].name]);
   const days = c.days.map((label, i) => ({ label, value: 4 + ((c.things[i % c.things.length].share * 7 + i * 5) % 17) }));
@@ -11,23 +13,23 @@ function Demo({ c }: { c: Content }) {
           <p className="mt-6 text-lg leading-snug">{c.things[0].note}</p>
         </Tile>
         <SwitchTile title={c.things[1].name} note={on ? c.things[1].value : "Off"} on={on} onChange={setOn} />
-        <LevelTile title={c.things[2].name} unit="%" value={level} onChange={setLevel} />
+        <LevelTile title={c.things[2].name} note={c.things[2].note} unit="%" value={level} onChange={setLevel} />
         <Tile size="list" title={c.nav[0]}>
           <ul className="mt-4 grid flex-1 grid-cols-1">{c.things.slice(3, 7).map(({ name, value }) => (
             <li key={name} className="grid border-t border-border"><label className="flex min-h-13 items-center gap-3 text-lg"><input type="checkbox" checked={done.includes(name)} onChange={() => setDone(done.includes(name) ? done.filter((n) => n !== name) : [...done, name])} className="size-6 shrink-0 accent-primary dark:[color-scheme:dark]" /><span className={cn("min-w-0 flex-1 truncate font-medium", done.includes(name) && "text-muted-foreground line-through")}>{name}</span><span className="text-muted-foreground">{value}</span></label></li>
           ))}</ul>
         </Tile>
-        <DotChart title={c.nav[1]} unit={c.nav[2]} days={days} />
-        <Tile size="small" className="overflow-hidden p-0 lg:p-0"><Art svg={c.art} className="absolute inset-0" /></Tile>
+        <DotChart title={c.nav[1]} unit={shared ? "" : c.nav[2]} days={days} />
+        <Tile size="small"><Mark svg={c.marks[3]} className="mt-4 min-h-24 w-full flex-1 lg:min-h-0" /><p className="mt-3 text-lg leading-tight font-semibold">{drawn(3).name}</p></Tile>
         <Tile size="strip" ground="second"><blockquote className="my-auto font-display text-2xl leading-tight font-bold text-balance">{c.asks[0].a}</blockquote></Tile>
       </Board>
       <div id="more"><Board>
         <Tile size="list" title={c.asks[1].q} ground="third"><p className="mt-auto font-display text-[clamp(30px,3vw,44px)] leading-[1.02] font-bold tracking-tight text-balance">{c.asks[1].a}</p></Tile>
-        <Tile size="huge" ground="second" className="min-h-80">
+        <Tile size="huge" className="min-h-80">
           <h2 className="font-display text-[clamp(34px,4.6vw,68px)] leading-[0.95] font-extrabold tracking-[-0.03em]">{c.nav[0]}</h2>
-          <div className="mt-auto flex items-end justify-between gap-3 pt-8">{c.marks.slice(1, 4).map((mark, i) => <figure key={i} className={["w-[28%]", "w-[46%]", "w-[26%]"][i]}><Mark svg={mark} className="h-auto w-full" /><figcaption className="mt-3 min-h-10 text-base lg:text-lg leading-tight font-semibold">{c.things[3 + i].name}</figcaption></figure>)}</div>
+          <div className="mt-auto flex items-end justify-between gap-3 pt-8">{c.marks.slice(1, 4).map((mark, i) => <figure key={i} className={["w-[28%]", "w-[46%]", "w-[26%]"][i]}><Mark svg={mark} className="h-auto w-full" /><figcaption className="mt-3 min-h-10 text-base lg:text-lg leading-tight font-semibold">{drawn(i + 1).name}</figcaption></figure>)}</div>
         </Tile>
-        <Tile size="strip"><p className="my-auto flex flex-wrap gap-x-6 gap-y-1 text-lg">{c.people.map((p) => <b key={p} className="font-semibold">{p}</b>)}</p></Tile>
+        <Tile size="strip" ground="second"><p className="my-auto flex flex-wrap gap-x-6 gap-y-1 text-lg">{c.people.map((p) => <b key={p} className="font-semibold">{p}</b>)}</p></Tile>
         <Tile size="tall" ground="loud" className="max-lg:col-span-2" title={c.facts[0].label}><p className="mt-2 font-display text-2xl leading-tight font-bold">{c.facts[0].value}</p><dl className="mt-auto grid gap-4 text-lg leading-snug">{c.facts.slice(1).map((f) => <div key={f.label}><dt className="font-semibold">{f.label}</dt><dd>{f.value}</dd></div>)}</dl></Tile>
       </Board></div>
     </main>

@@ -13,11 +13,11 @@ export const glassLayers: DesignKit = {
   fonts: { heading: ["Wix Madefor Display", [500, 600, 700]], text: ["Wix Madefor Text", [400, 500, 600]] },
   radius: "1.75rem",
   rules: [
-    "The scene is a real photo or 5 to 9 very large flat shapes; it never scrolls. A third of it stays free: one main panel, one sheet, two or three widgets.",
-    "All text lies on Glass, never on the scene. Glass keeps bg-card/80 and its text is foreground, told apart by size and weight. No glass inside glass: rows in it are bg-foreground/8.",
+    "The scene is a real photo or 5 to 9 very large flat shapes; it never scrolls. A third of it stays free: one main panel, one sheet over its edge, two or three widgets; no other overlap.",
+    "All text lies on Glass, never on the scene. Glass keeps bg-card/80 and its text is foreground. No glass inside glass: rows in it are bg-foreground/8.",
     "h1 clamp(34px,4vw,58px) font-bold in the main panel. Text 17-18px. Widgets differ in size and shape: one round, one wide.",
     "The dock switches the main panel and the scene glides a little; View takes the glass away.",
-    "Website: a form in the sheet, then panels of different width, left and right in turn, with free scene between.",
+    "Website: a form in the sheet, then panels of different width, left and right in turn, free scene between.",
     "Vary: the scene, what the sheet controls, the widgets' shapes, the dock at the left or below.",
   ],
   sample: { about: "a quiet place and its controls", topic: /\b(?:lodge|smart home)\b/i, names: [] },
@@ -26,14 +26,16 @@ export function Glass({ className, children }: { className?: string; children: R
   return <div className={cn("rounded-[32px] border border-card bg-card/80 shadow-xl backdrop-blur-2xl backdrop-saturate-150 dark:border-foreground/20", className)}>{children}</div>;
 }
 
-// src/components/scene.tsx: at runs from 0 to 1 and moves the view a little; nothing in here is text
+// src/components/scene.tsx: at, 0 to 1, moves the view a little
 export function Scene({ at, photo, children }: { at: number; photo?: string; children?: ReactNode }) {
   return (
     <div aria-hidden className="fixed inset-0 -z-1 overflow-hidden bg-background">
-      <div className="absolute inset-y-0 -left-[6%] w-[112%] motion-safe:transition-transform motion-safe:duration-1000 dark:opacity-65" style={{ transform: "translateX(" + (0.5 - at) * 9 + "%)" }}>
-        {/* DRAW HERE, in children: one place of this app, an svg with preserveAspectRatio="xMidYMid slice" and size-full: sky or wall in fill-field-1; hills, water or floor in fill-field-2 to 4 with long curves; one thing in fill-primary low at the right. No large part in fill-card: glass vanishes on it */}
+      <div className="absolute -inset-x-[6%] inset-y-0 motion-safe:transition-transform duration-1000 dark:opacity-35" style={{ transform: "translateX(" + (0.5 - at) * 9 + "%)" }}>
+        {/* DRAW HERE, in children: one place of this app, an svg with preserveAspectRatio="xMidYMid slice" and size-full: sky or wall in fill-field-1; hills, water or floor in fill-field-2 to 4 with long curves; one thing in fill-primary low at the right. No disc, nothing large in fill-card: glass vanishes */}
         {photo ? <img src={photo} alt="" className="size-full object-cover" /> : children}
       </div>
+      {/* In the dark one hue */}
+      <div className="absolute inset-0 hidden bg-[oklch(from_var(--background)_0.5_0.1_h)] mix-blend-color dark:block" />
     </div>
   );
 }
@@ -45,7 +47,7 @@ export function Layers({ name, aside, places, picked, onPick, scene, children }:
   return (
     <div className="min-h-dvh px-4 pt-4 pb-36 lg:pr-10 lg:pb-16 lg:pl-40">
       {scene}
-      <header className="flex items-center justify-between gap-4"><Glass className="rounded-full px-6 py-3"><a href="#" className="text-lg leading-tight font-semibold">{name}</a></Glass><Glass className="flex items-center gap-1 rounded-full p-1">{aside}</Glass></header>
+      <header className="mx-auto flex max-w-[1200px] items-center justify-between gap-4"><Glass className="rounded-full px-6 py-3"><a href="#" className="text-lg leading-tight font-semibold">{name}</a></Glass><Glass className="flex items-center gap-1 rounded-full p-1">{aside}</Glass></header>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-4 z-10 mx-auto w-fit lg:inset-x-auto lg:top-1/2 lg:bottom-auto lg:left-8 lg:-translate-y-1/2">
         <Glass className="flex gap-1 rounded-[40px] p-2 lg:flex-col lg:gap-3">
           {[...places, { id: "", label: "View", icon: Eye }].map(({ id, label, icon: Icon }) => (
@@ -60,12 +62,12 @@ export function Layers({ name, aside, places, picked, onPick, scene, children }:
   );
 }
 
-// src/components/front-pair.tsx: the sheet lies over the edge of the main panel
+// src/components/front-pair.tsx: the only overlap
 export function FrontPair({ main, sheet, above, below }: { main: ReactNode; sheet: ReactNode; above: ReactNode; below: ReactNode }) {
   return (
-    <section className="grid grid-cols-1 items-start lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+    <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <Glass className="p-6 pb-12 md:p-10 lg:pr-20">{main}</Glass>
-      <div className="relative -mt-6 grid gap-5 px-3 lg:mt-10 lg:-ml-12 lg:px-0">
+      <div className="relative -mt-6 grid content-between gap-5 px-3 lg:mt-0 lg:-ml-12 lg:px-0">
         <div className="flex flex-wrap items-center gap-5 max-lg:order-1 lg:pl-20">{above}</div>
         <Glass className="p-6 md:p-8">{sheet}</Glass>
         <div className="flex flex-wrap items-center gap-5 max-lg:order-2 lg:pl-20">{below}</div>
@@ -74,7 +76,7 @@ export function FrontPair({ main, sheet, above, below }: { main: ReactNode; shee
   );
 }
 
-// src/components/widget.tsx: with share a round one with a ring, else a wide one
+// src/components/widget.tsx: with share round with a ring, else wide
 export function Widget({ label, value, share }: { label: string; value: string; share?: number }) {
   if (share === undefined) return <Glass className="flex-1 px-6 py-5"><p className="text-base leading-tight">{label}<b className="mt-1 block font-display text-2xl leading-tight font-semibold">{value}</b></p></Glass>;
   return (
@@ -98,7 +100,7 @@ export function Rows({ rows, picked, onPick }: { rows: { id: string; name: strin
   );
 }
 
-// src/components/thick-slider.tsx: in the sheet
+// src/components/thick-slider.tsx
 export function ThickSlider({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
   return (
     <label className="relative flex h-16 items-center overflow-hidden rounded-full bg-foreground/15 px-6 focus-within:outline-3 focus-within:outline-foreground">

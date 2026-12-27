@@ -14,8 +14,8 @@ export const goodsShelf: DesignKit = {
   fonts: { heading: ["Funnel Display", [500, 600, 700, 800]] },
   radius: "0rem",
   rules: [
-    "Header: the name, the bag button flush in the right corner. Under it the h1, one strong sentence about what is sold, clamp(44px,7.4vw,116px), two lines; no banner. The goods begin on the first screen.",
-    "The wall runs from edge to edge, no gaps, no cards. The first good gets the largest cell.",
+    "Header: the name, the bag button flush in the right corner. Under it the h1, one clear sentence about what is sold, clamp(44px,7.4vw,116px), two lines, a long one four; no banner. The goods begin on the first screen.",
+    "The wall runs from edge to edge, no gaps, no cards. On phones all cells are one row high.",
     "Price and name are the loudest things in a cell. No stars, badges or crossed-out prices.",
     "Below the wall: delivery and returns as rows of large type.",
     "Vary: what the choices are (colour, size, weight, paper or cloth), the ground colours.",
@@ -39,7 +39,7 @@ export function useBag(goods: Good[]) {
 type Bag = ReturnType<typeof useBag>;
 
 // src/components/good-cell.tsx: type grows with the cell (cqw)
-const SHAPES = { full: "col-span-2 row-span-2 md:col-span-4", big: "col-span-2 row-span-2", tall: "row-span-2", small: "" };
+const SHAPES = { full: "col-span-2 md:col-span-4 md:row-span-2", big: "col-span-2 md:row-span-2", tall: "md:row-span-2", wide: "max-md:col-span-2", small: "" };
 type Shape = keyof typeof SHAPES;
 const GROUNDS = ["bg-field-1", "bg-field-2", "bg-field-3", "bg-field-4"];
 export function GoodCell({ good, shape, ground, bag }: { good: Good; shape: Shape; ground: string; bag: Bag }) {
@@ -52,9 +52,9 @@ export function GoodCell({ good, shape, ground, bag }: { good: Good; shape: Shap
         <p className="text-[clamp(34px,18cqw,112px)] leading-[0.85] font-extrabold tracking-[-0.04em]">{money(choice.price)}</p>
         <button onClick={() => bag.add(good.id + choice.name, 1)} aria-label={"Add " + good.name + ", " + choice.name} className="grid size-11 shrink-0 place-items-center rounded-full bg-field-foreground text-xl font-bold text-(--field-1) hover:scale-110 md:size-14">{count || <Plus className="size-6 stroke-3" />}</button>
       </div>
-      <div className={cn("pointer-events-none relative min-h-28 grow motion-safe:transition-transform motion-safe:group-hover:scale-105 [&>*]:absolute [&>*]:inset-0 [&>*]:size-full", { small: "-mt-3 mb-2 md:-mt-10", tall: "-mx-2 my-4 md:-mx-5", big: "my-2 md:-mt-10", full: "" }[shape])} style={{ color: choice.colour }}>{good.picture}</div>
+      <div className={cn("pointer-events-none relative -mt-1 mb-2 min-h-28 grow motion-safe:transition-transform motion-safe:group-hover:scale-105 [&>*]:absolute [&>*]:inset-0 [&>*]:size-full", shape === "tall" && "md:-mx-5 md:my-4")} style={{ color: choice.colour }}>{good.picture}</div>
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
-        <h3 className="max-w-md text-[clamp(20px,7.6cqw,48px)] leading-[1.05] font-bold">{good.name}{shape !== "small" && <span className="mt-2 block font-sans text-lg leading-snug font-medium max-md:hidden">{good.note}</span>}</h3>
+        <h3 className="max-w-md text-[clamp(20px,7.6cqw,48px)] leading-[1.05] font-bold">{good.name}{SHAPES[shape].includes("row") && <span className="mt-2 block font-sans text-lg leading-snug font-medium max-md:hidden">{good.note}</span>}</h3>
         <div role="group" aria-label={"Choice for " + good.name} className="-ml-2 flex">
           {good.choices.map(({ name, colour }, index) => (
             <button key={name} aria-pressed={index === picked} aria-label={name} onClick={() => setPicked(index)} className="group/one grid size-11 place-items-center text-lg font-semibold underline-offset-6 aria-pressed:underline aria-pressed:decoration-3">
@@ -68,7 +68,7 @@ export function GoodCell({ good, shape, ground, bag }: { good: Good; shape: Shap
 }
 
 // src/components/goods-wall.tsx: copy the patterns: any number of goods fills whole rows, no neighbours share a ground
-const PATTERNS = ["", "full3", "big2 big3", "tall3 tall1 big0", "big0 tall3 small2 small1", "big0 small3 small1 small2 small3"];
+const PATTERNS = ["", "full3", "big2 big3", "tall3 tall1 big0", "big0 tall3 small2 wide1", "big0 small3 small1 small2 small3"];
 const cellsFor = (count: number, block = 0): { shape: Shape; ground: string }[] => {
   const take = count < 6 ? count : count === 6 || count === 8 ? 3 : 4;
   return count ? [...PATTERNS[take].split(" ").map((cell) => ({ shape: cell.slice(0, -1) as Shape, ground: GROUNDS[(Number(cell.slice(-1)) + block * 2) % 4] })), ...cellsFor(count - take, block + 1)] : [];
@@ -84,7 +84,7 @@ export function GoodsWall({ goods, bag }: { goods: Good[]; bag: Bag }) {
         <div className="flex grow overflow-x-auto">{["All", ...new Set(goods.map((good) => good.kind))].map((name) => <button key={name} aria-pressed={kind === name} onClick={() => setKind(name)} className="h-16 border-r border-border px-5 whitespace-nowrap hover:bg-secondary aria-pressed:bg-foreground aria-pressed:text-background md:px-7">{name} {of(name).length}</button>)}</div>
         <select aria-label="Sort" value={sort} onChange={(event) => setSort(event.target.value)} className="mx-3 bg-background md:mx-6">{["Mixed", "Cheapest", "Dearest"].map((name) => <option key={name}>{name}</option>)}</select>
       </div>
-      <ul className="grid auto-rows-[minmax(290px,auto)] grid-flow-dense grid-cols-2 md:auto-rows-[minmax(340px,auto)] md:grid-cols-4">{shown.map((good, index) => <GoodCell key={good.id} good={good} {...cells[index]} bag={bag} />)}</ul>
+      <ul className="grid auto-rows-[minmax(274px,auto)] grid-flow-dense grid-cols-2 md:auto-rows-[minmax(340px,auto)] md:grid-cols-4">{shown.map((good, index) => <GoodCell key={good.id} good={good} {...cells[index]} bag={bag} />)}</ul>
     </section>
   );
 }

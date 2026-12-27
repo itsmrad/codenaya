@@ -13,12 +13,12 @@ export const tileBoard: DesignKit = {
   fonts: { heading: ["Gabarito", [500, 600, 700, 800]], text: ["Figtree", [400, 500, 600, 700]] },
   radius: "1rem",
   rules: [
-    "The first Board is the first screen, no header above it: name, h1 of at most 32 letters, one sentence and the one button stand in the huge tile. Its sizes fill 6 rows of 12 without a hole: huge, wide, small, tall, list, wide, small, strip, in this order. A second Board fills 4 rows: list, huge, strip, tall.",
-    "No two neighbours hold the same kind of thing. Every tile is an answer or a control from this subject; none is only an icon with a title and two lines of text.",
+    "The first Board is the first screen, no header above it: name, h1, one sentence and one button stand in the huge tile. Its sizes fill 6 rows of 12 without a hole: huge, wide, small, tall, list, wide, small, strip. A second Board fills 4 rows: list, huge, strip, tall.",
+    "No two neighbours hold the same kind of thing. Every tile is an answer or a control; none is only an icon with a title and two lines, none is empty; a picture is whole, never in its tile's colour, its name under it.",
     "One drawing leans over the lower wall of the huge tile by 36px, its foot above the small tile, never over words. Three tiles stay plain, the others take a field; two neighbours never share a colour.",
-    "Text is 18px, a tile's title 18px semibold, its number clamp(76px,10vw,150px) font-display leading-[0.8] at the foot of the tile. A list has 4 rows that share the height, with 1px lines between them.",
-    "Phone: two columns, wide things over both, small beside tall. What a switch or level sets is kept in the app's data.",
-    "Vary: which kind stands where, what the level fills (water, light, a jar), the wall's width, a photo in place of the drawing.",
+    "Text and titles are 18px, a number clamp(76px,10vw,150px) font-display leading-[0.8] at the foot of the tile. A list has 4 rows that share the height, 1px lines.",
+    "What a switch or level sets is kept in the app's data.",
+    "Vary: which kind stands where, what the level fills (water, light).",
   ],
   sample: { about: "a household's rooms", topic: /\b(?:household|rooms?|lamps?|heating)\b/i, names: [] },
   code: `// src/components/board.tsx: the dark ground shows as the walls between the tiles
@@ -44,9 +44,9 @@ export function Tile({ size, ground = "plain", title, className, children }: Loo
 // src/components/first-tile.tsx: drawing is one thing of the subject, its outline fills the square; corner holds the theme switch
 export function FirstTile({ name, title, line, action, corner, drawing }: { name: string; title: string; line: string; action: { href: string; label: string }; corner?: ReactNode; drawing: ReactNode }) {
   return (
-    <Tile size="huge" ground="first" className="z-10 min-h-[600px] lg:min-h-0 lg:p-9">
+    <Tile size="huge" ground="first" className="z-10 pb-60 lg:p-9">
       <div className="flex min-h-11 items-center justify-between gap-4 text-xl leading-tight font-bold">{name}{corner}</div>
-      <h1 className={cn("mt-6 max-w-[12ch] font-display font-extrabold tracking-[-0.035em] text-balance", title.length > 22 ? "text-[clamp(42px,4.8vw,72px)] leading-[0.95]" : "text-[clamp(48px,6vw,92px)] leading-[0.92]")}>{title}</h1>
+      <h1 className={cn("mt-6 font-display font-extrabold tracking-[-0.035em] text-balance wrap-break-word", title.length > 36 ? "max-w-[16ch] text-[clamp(36px,3.6vw,54px)] leading-none" : title.length > 22 ? "max-w-[12ch] text-[clamp(42px,4.8vw,72px)] leading-[0.95]" : "max-w-[12ch] text-[clamp(48px,6vw,92px)] leading-[0.92]")}>{title}</h1>
       <p className="mt-5 text-lg leading-snug lg:mt-auto lg:max-w-[42%]">{line}</p>
       <a href={action.href} className="mt-6 inline-flex h-13 items-center self-start rounded-full bg-primary px-7 text-lg font-semibold text-primary-foreground transition-transform hover:-translate-y-0.5">{action.label}</a>
       <div aria-hidden className="pointer-events-none absolute right-0 -bottom-7 size-60 lg:-right-3 lg:-bottom-9 lg:size-[min(48%,35vh)] [&_svg]:size-full">{drawing}</div>
@@ -54,7 +54,7 @@ export function FirstTile({ name, title, line, action, corner, drawing }: { name
   );
 }
 
-// src/components/controls.tsx: tiles that are one control, from edge to edge
+// src/components/controls.tsx: tiles that are one control
 export function SwitchTile({ title, note, on, onChange }: { title: string; note: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
     <button role="switch" aria-checked={on} onClick={() => onChange(!on)} className={cn("group flex min-w-0 flex-col justify-between gap-4 rounded-2xl bg-card p-5 text-left text-lg leading-tight aria-checked:bg-field-2 aria-checked:text-field-foreground lg:p-6", SIZES.small)}>
@@ -63,13 +63,14 @@ export function SwitchTile({ title, note, on, onChange }: { title: string; note:
     </button>
   );
 }
-// The tile fills like a glass; drag it or use the arrow keys.
-export function LevelTile({ title, unit, value, onChange }: { title: string; unit: string; value: number; onChange: (value: number) => void }) {
+// The tile fills like a measuring glass.
+export function LevelTile({ title, note, unit, value, onChange }: { title: string; note: string; unit: string; value: number; onChange: (value: number) => void }) {
   return (
     <label className={cn("relative isolate flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl bg-card bg-field-3 p-5 text-field-foreground has-focus-visible:outline-4 has-focus-visible:-outline-offset-8 has-focus-visible:outline-field-foreground lg:p-6", SIZES.tall)}>
       <span aria-hidden style={{ height: value + "%" }} className="absolute inset-x-0 bottom-0 -z-10 border-t-4 border-field-foreground bg-field-1" />
-      <span className="relative text-lg leading-tight font-semibold">{title}</span>
-      <span className="relative font-display text-[clamp(48px,5vw,76px)] leading-none font-extrabold tracking-[-0.04em] tabular-nums">{value}<small className="ml-1 font-sans text-lg font-semibold tracking-normal">{unit}</small></span>
+      {[...Array(19)].map((_, mark) => <i key={mark} aria-hidden style={{ bottom: mark * 5 + 5 + "%" }} className={cn("absolute right-0 -z-10 w-3 border-t-3 border-current", mark % 5 === 4 && "w-10")} />)}
+      <span className="text-lg leading-tight"><b className="block font-semibold">{title}</b>{note}</span>
+      <span className="font-display text-[clamp(48px,5vw,76px)] leading-none font-extrabold tracking-[-0.04em] tabular-nums">{value}<small className="ml-1 font-sans text-lg font-semibold tracking-normal">{unit}</small></span>
       <input type="range" min={0} max={100} value={value} onChange={(event) => onChange(Number(event.target.value))} className="absolute inset-0 size-full cursor-ns-resize touch-none opacity-0 [direction:rtl] [writing-mode:vertical-lr]" />
     </label>
   );

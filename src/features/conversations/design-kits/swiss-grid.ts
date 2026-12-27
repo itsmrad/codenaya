@@ -14,23 +14,22 @@ export const swissGrid: DesignKit = {
   radius: "0rem",
   rules: [
     "Everything starts on one of 12 columns and is flush left. No centred text, no boxes, no shadows, no icons but the small mark on a row.",
-    "One form per page, larger than anything else and cut by the right edge; words and buttons never lie on it. No second drawing, no pattern.",
-    "The h1 is 2 to 6 short words over 8 columns and names the thing itself. Three sizes only: headline, 28px titles and numerals of 44px, 18px text in columns of 3 or 4.",
+    "One form per page, larger than anything else and cut by the right edge; words and buttons never lie on it. No second drawing, no pattern, never concentric rings: they are a known shop's sign.",
+    "The h1 names the thing itself over 8 columns; a given headline is never shortened. Three sizes only: headline, 28px titles and numerals of 44px, 18px text in columns of 3 or 4.",
     "At least a third of the first screen stays empty, between the headline and the foot with date, place and the button.",
     "Entries have two to three kinds, each a column; one press on a kind shows it alone. With more than 10 entries the row of kinds stays: sticky top-0 bg-background. On phones the kind stands under the title.",
     "An app starts with the Programme under a one-line head: numeral = hour, amount or count in at most 5 signs, its unit goes into the text. The PosterHead is for sites.",
-    "Vary: the form (circle, arcs, bar, half), what the numerals count, which field the Figure stands on.",
+    "Vary: the form (circle, quarters, bar, half, a cropped outline of the subject), what the numerals count, which field the Figure stands on.",
   ],
   sample: { about: "a season of concerts", topic: /\b(?:concerts?|season|music)\b/i, names: [] },
-  code: `// src/components/form.tsx: the one form, a circle, arcs, a slanted bar or a half; or draw another as plain as these from the subject
-const ARCS = [[8, 6], [19, 8], [34, 12]];
-export function Form({ shape, className }: { shape: "circle" | "arcs" | "bar" | "half"; className?: string }) {
+  code: `// src/components/form.tsx: the one form, a circle, two quarters, a slanted bar or a half; or draw another as plain as these from the subject, never rings
+export function Form({ shape, className }: { shape: "circle" | "quarters" | "bar" | "half"; className?: string }) {
   return (
-    <svg viewBox="0 0 100 100" aria-hidden className={cn("pointer-events-none aspect-square overflow-visible fill-primary stroke-primary", className)}>
-      {shape === "circle" && <circle cx="50" cy="50" r="50" stroke="none" />}
-      {shape === "arcs" && ARCS.map(([radius, width]) => <circle key={radius} cx="50" cy="50" r={radius} fill="none" strokeWidth={width} />)}
-      {shape === "bar" && <path d="M42-45h30L42 260H12z" stroke="none" />}
-      {shape === "half" && <path d="M50 0a50 50 0 000 100z" stroke="none" />}
+    <svg viewBox="0 0 100 100" aria-hidden className={cn("pointer-events-none aspect-square overflow-visible fill-primary", className)}>
+      {shape === "circle" && <circle cx="50" cy="50" r="50" />}
+      {shape === "quarters" && <><path d="M50 0v50H0A50 50 0 0150 0z" /><path d="M50 50v50H0A50 50 0 0150 50z" /></>}
+      {shape === "bar" && <path d="M42-45h30L42 260H12z" />}
+      {shape === "half" && <path d="M50 0a50 50 0 000 100z" />}
     </svg>
   );
 }
@@ -38,9 +37,9 @@ export function Form({ shape, className }: { shape: "circle" | "arcs" | "bar" | 
 // src/components/poster-head.tsx
 const GRID = "grid grid-cols-1 gap-x-6 px-5 md:grid-cols-12 md:px-10";
 type Link = { href: string; label: string };
-export function PosterHead({ name, links, title, line, facts, action, shape, corner }: { name: string; links: Link[]; title: string; line: string; facts: { label: string; value: string }[]; action: Link; shape: "circle" | "arcs" | "bar" | "half"; corner?: ReactNode }) {
-  // The longest word fills the 8 columns.
-  const fit = { "--fit": 100 / Math.max(6, ...title.split(" ").map((word) => word.length)) + "vw" } as React.CSSProperties;
+export function PosterHead({ name, links, title, line, facts, action, shape, corner }: { name: string; links: Link[]; title: string; line: string; facts: { label: string; value: string }[]; action: Link; shape: "circle" | "quarters" | "bar" | "half"; corner?: ReactNode }) {
+  // The longest word fills the 8 columns; a long title gets smaller type.
+  const fit = { "--fit": "min(" + 100 / Math.max(6, title.length ** 0.5 * 1.1, ...title.split(" ").map((word) => word.length)) + "vw," + 100 / title.length ** 0.5 + "dvh)" } as React.CSSProperties;
   return (
     <header className="relative flex min-h-[min(100dvh,960px)] flex-col overflow-hidden">
       <Form shape={shape} className="absolute right-0 bottom-[4vw] w-[92vw] translate-x-1/2 md:top-[min(9vw,130px)] md:bottom-auto md:w-[min(50vw,740px)]" />
@@ -49,7 +48,7 @@ export function PosterHead({ name, links, title, line, facts, action, shape, cor
         {links.map(({ href, label }) => <a key={href} href={href} className="hidden min-h-11 items-center underline-offset-4 hover:underline md:col-span-2 md:flex">{label}</a>)}
         {corner && <div className="md:col-start-11 md:-ml-3">{corner}</div>}
       </div>
-      <h1 style={fit} className="relative max-w-full px-5 pt-6 text-[min(21vw,calc(var(--fit)*1.42))] leading-[0.88] font-semibold tracking-[-0.045em] text-balance md:max-w-[68vw] md:px-10 md:pt-10 md:text-[min(12.5vw,var(--fit))]">{title}</h1>
+      <h1 style={fit} className="relative max-w-full px-5 pt-6 text-[min(21vw,calc(var(--fit)*1.42))] leading-[0.92] font-semibold tracking-[-0.045em] text-balance md:max-w-[68vw] md:px-10 md:pt-10 md:text-[min(12.5vw,var(--fit))]">{title}</h1>
       <div className={cn(GRID, "relative mt-auto items-end gap-y-6 pt-16 pb-8 text-lg leading-snug max-md:max-w-[51vw] md:pb-10")}>
         <p className="md:col-span-3">{line}</p>
         {facts.map(({ label, value }) => <p key={label} className="text-balance md:col-span-2"><b className="block font-semibold">{label}</b>{value}</p>)}

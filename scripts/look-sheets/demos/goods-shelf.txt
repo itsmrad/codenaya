@@ -1,9 +1,15 @@
 const TINTS = [["Plain", "var(--card)"], ["Strong", "var(--primary)"], ["Dark", "var(--field-foreground)"]];
+/** A drawing cut to its own edges, so it fills the cell; never in a field colour, which may be the ground: "fill-card stroke-card". */
+function Fitted({ svg }: { svg: string }) {
+  const box = useRef<SVGSVGElement>(null);
+  useEffect(() => { const { x, y, width, height } = box.current!.getBBox(), pad = Math.max(2, ...[...box.current!.querySelectorAll("[stroke-width]")].map((line) => Number(line.getAttribute("stroke-width")) / 2)); box.current!.setAttribute("viewBox", [x - pad, y - pad, width + pad * 2, height + pad * 2].join(" ")); }, [svg]);
+  return <svg ref={box} viewBox="0 0 100 100" aria-hidden className="size-full" dangerouslySetInnerHTML={{ __html: svg.replace(/(fill|stroke)-field-\d/g, "$1-card") }} />;
+}
 function Demo({ c }: { c: Content }) {
   const goods: Good[] = c.things.map((t, i) => {
     const price = Number(t.value.replace(/[^\d.]/g, "")) || t.share, mark = c.marks[i % c.marks.length];
     const choices = mark.includes("current") ? [0, 1, 2].map((k) => TINTS[(i % 2 + k) % 3]).map(([name, colour]) => ({ name, colour, price })) : ["S", "M", "L"].map((name, k) => ({ name, price: k ? Math.round(price * (1 + k / 4)) : price }));
-    return { id: t.name, name: t.name, kind: t.tag, note: t.note, picture: <Mark svg={mark} className="size-full" />, choices };
+    return { id: t.name, name: t.name, kind: t.tag, note: t.note, picture: <Fitted svg={mark} />, choices };
   });
   const bag = useBag(goods);
   return (

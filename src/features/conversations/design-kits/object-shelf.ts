@@ -13,15 +13,15 @@ export const objectShelf: DesignKit = {
   fonts: { heading: ["Bowlby One", [400]], text: ["Rubik", [400, 500, 600, 700]] },
   radius: "0.625rem",
   rules: [
-    "The page is a room: wall, one cabinet nearly as wide as the screen, floor. The name stands on it in big capitals; its top board says in one sentence what this is.",
-    "Three to six things on a board, 12 to 24 in all, never two of one colour side by side. Price, time or number on the board's edge.",
-    "kind follows the real thing: spine for books and tapes, cover for sleeves, games, bags, jar for food, box for sets. Every cover and jar has its own drawing, in colours other than the field behind it.",
-    "The back tells all, with one button; what is taken leaves a gap on the board.",
-    "The floor (bg-sidebar) carries hours, how it works, address in plain columns. No other cards.",
+    "A room: wall, one cabinet almost full width, floor. The name stands on it in big capitals, always whole; the top board says what this is.",
+    "3 to 6 things on a board, 12 to 24 in all, never two of one colour side by side. Price or time on the board's edge.",
+    "kind: spine for books and tapes, cover for sleeves, games, bags, jar for food, box for sets. Each cover and jar has its own drawing, not in the colour behind it.",
+    "The back tells all, with one button; what is taken leaves a gap.",
+    "The floor (bg-sidebar): hours, how it works, address in plain columns.",
     "Vary: what stands on top, the boards, the kinds, what the button does (borrow, buy, play it).",
   ],
   sample: { about: "a cupboard full of films to borrow", topic: /\b(?:films?|movies?|video|rental)/i, names: [] },
-  code: `// src/components/shelf-item.tsx: one thing on the board. colour: 0 to 3
+  code: `// src/components/shelf-item.tsx: colour: 0 to 3
 export type ShelfThing = { id: string; name: string; kind: "cover" | "spine" | "jar" | "box"; colour: number; value: string; text: string; facts: [string, string][]; picture?: ReactNode };
 const FIELDS = ["bg-field-1", "bg-field-2", "bg-field-3", "bg-field-4"];
 const SIDES = "border-r-10 border-l-6 border-r-black/15 border-l-white/35 text-field-foreground";
@@ -43,7 +43,7 @@ export function ShelfItem({ item: { name, kind, colour, value, picture }, taken,
   );
 }
 
-// src/components/open-item.tsx: taken down and unfolded: front, spine, back
+// src/components/open-item.tsx: taken down: front, spine, back
 export function OpenItem({ item: { name, colour, text, value, facts, picture }, action, onTake, onClose }: { item: ShelfThing; action: string; onTake: () => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -66,15 +66,15 @@ export function OpenItem({ item: { name, colour, text, value, facts, picture }, 
   );
 }
 
-// src/components/cabinet.tsx: top: a drawn thing that stands beside the name; action: the button on the back
+// src/components/cabinet.tsx: top: a drawing beside the name; action: the button on the back
 const WIDTHS = ["md:col-span-7", "md:col-span-5", "md:col-span-5", "md:col-span-7"];
 export function Cabinet({ name, line, top, shelves, action }: { name: string; line: string; top?: ReactNode; shelves: { name: string; items: ShelfThing[] }[]; action: string }) {
   const [open, setOpen] = useState<ShelfThing>(), [taken, setTaken] = useState<string[]>([]);
-  const out = open && taken.includes(open.id);
+  const out = open && taken.includes(open.id), longest = Math.max(...name.split(" ").map((word) => word.length));
   return (
     <section className="mx-auto max-w-[1400px] px-3 md:px-8">
-      <div className="relative flex items-end justify-between gap-6 overflow-hidden px-3 pt-8 md:px-8">
-        <h1 className="-mb-[0.13em] font-display text-[clamp(44px,8vw,124px)] leading-[0.95] tracking-[-0.02em] text-balance uppercase">{name}</h1>
+      <div className="relative flex items-end justify-between gap-6 px-3 pt-8 md:px-8">
+        <h1 style={{ fontSize: "min(" + (name.length > 28 ? "max(32px,5vw)" : "clamp(44px,8vw,124px)") + ", " + 100 / longest + "vw)" }} className="mb-1.5 font-display leading-[0.95] tracking-[-0.02em] text-balance uppercase [text-box:trim-end_cap_alphabetic]">{name}</h1>
         <div className="hidden h-52 w-1/5 md:block">{top /* DRAW HERE: a plant, a lamp or a radio, its feet on the lower edge */}</div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 rounded-t-xl bg-primary px-5 py-6 text-primary-foreground md:px-8">

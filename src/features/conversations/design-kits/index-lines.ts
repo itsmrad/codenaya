@@ -2,7 +2,7 @@ import type { DesignKit } from "./kit";
 
 export const indexLines: DesignKit = {
   look: "ruled index: the whole content as one ruled table in big type from edge to edge, above it a sentence whose words are the filters, a picture beside the pointer, entries that unfold in place to a wide flat field",
-  asked: /\b(?:(?:neo-?)?brutalis[tm]|raw (?:web|html|look|design|site|website)|anti-?design|(?:like|as) (?:an? )?(?:archive|index|catalogue|directory|spreadsheet|inventory|register)|(?:archive|index|catalogue|directory|inventory) (?:look|style|page|feel)|ruled (?:lines|cells|table|boxes)|(?:just|only) (?:boxes and )?lines|(?:big|huge|giant) (?:list|table)|(?:list|table|index) of (?:all )?(?:my|our) (?:projects|works?|jobs|buildings|things))\b/gi,
+  asked: /\b(?:raw (?:web|html|look|design|site|website)|anti-?design|(?:like|as) (?:an? )?(?:archive|index|catalogue|directory|spreadsheet|inventory|register)|(?:archive|index|catalogue|directory|inventory) (?:look|style|page|feel)|ruled (?:lines|cells|table|boxes)|(?:just|only) (?:boxes and )?lines|(?:big|huge|giant) (?:list|table)|(?:list|table|index) of (?:all )?(?:my|our) (?:projects|works?|jobs|buildings|things))\b/gi,
   subject: /\b(?:archives?|inventor(?:y|ies)|catalogues?|director(?:y|ies)|registers?|collections? of|architects?|architecture|project lists?|museum collections?|bibliograph(?:y|ies)|discograph(?:y|ies)|filmograph(?:y|ies)|back catalogue)\b/gi,
   site: true,
   themes: [

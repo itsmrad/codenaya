@@ -12,28 +12,27 @@ export const tabApp: DesignKit = {
   fonts: { heading: ["Parkinsans", [500, 600, 700]], text: ["Figtree", [400, 500, 600, 700]] },
   radius: "1.75rem",
   rules: [
-    "The title of the open tab is the largest thing: two or three words.",
-    "Each kind has one field colour and one shape, everywhere. A card: drawing, name, one line, one button.",
-    "3 to 5 tabs, each a real page. A card opens its ThingPage: over all on phones, beside the 440px list on a computer. Forms are sheets.",
+    "The title of the open tab is the largest thing.",
+    "Each kind has one field colour and one shape, everywhere.",
+    "3 to 5 tabs, each a real page. A card opens its ThingPage: over all on phones, beside the 440px list on a computer.",
     "Vary: the shapes, the round button, what stands on the page of a thing.",
   ],
   sample: { about: "plants on a windowsill", topic: /\b(?:plants?|watering|windowsill)/i, names: [] },
   code: `// src/components/app-frame.tsx
-type Tab = { id: string; label: string; icon: LucideIcon };
-export function AppFrame({ tabs, tab, title, add, onTab, onAdd, children }: { tabs: Tab[]; tab: string; title: string; add: string; onTab: (id: string) => void; onAdd: () => void; children: ReactNode }) {
+export function AppFrame({ name, tabs, tab, title, add, onTab, onAdd, children }: { name: string; tabs: { id: string; label: string; icon: LucideIcon }[]; tab: string; title: string; add: string; onTab: (id: string) => void; onAdd: () => void; children: ReactNode }) {
   const [down, setDown] = useState(false);
   useEffect(() => {
-    const look = () => setDown(window.scrollY > 70);
+    const look = () => setDown(scrollY > 70);
     addEventListener("scroll", look);
     return () => removeEventListener("scroll", look);
   }, []);
   return (
     <div className="lg:pl-28">
-      <header className={cn("sticky top-0 z-10 flex h-16 items-center justify-between px-5 lg:px-9", down && "bg-background")}>
-        <span aria-hidden className={cn("text-xl font-bold", !down && "invisible")}>{title}</span><ThemeSwitch first="system" />
+      <header className={cn("sticky top-0 z-10 flex min-h-16 items-center justify-between px-5 lg:px-9", down && "bg-background")}>
+        <b className="text-xl leading-tight">{name}</b><ThemeSwitch first="system" />
       </header>
-      <main className="px-5 pb-48 lg:-mt-12 lg:px-9 lg:pb-8">
-        <h1 className="pt-3 pb-6 font-display text-[clamp(48px,4.8vw,76px)] leading-[0.95] font-semibold tracking-[-0.045em] lg:pr-16">{title}</h1>
+      <main className="px-5 pb-48 lg:px-9 lg:pb-8">
+        <h1 className="pb-6 wrap-break-word font-display text-[clamp(48px,4.8vw,76px)] leading-[0.95] font-semibold tracking-tighter">{title}</h1>
         {children}
       </main>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-10 flex justify-around bg-card pt-3 pb-4 lg:inset-y-0 lg:right-auto lg:w-28 lg:flex-col lg:justify-start lg:gap-5">
@@ -49,7 +48,9 @@ export function AppFrame({ tabs, tab, title, add, onTab, onAdd, children }: { ta
 }
 
 // src/components/kinds.tsx
-export const KINDS = ["rounded-full bg-field-1", "rounded-[24%] rounded-t-[50%] bg-field-2", "rounded-full rounded-tr-none bg-field-3"];
+// What is drawn on a field is dark in both modes.
+export const KINDS = ["rounded-full bg-field-1", "rounded-[24%] rounded-t-[50%] bg-field-2", "rounded-full rounded-tr-none bg-field-3"]
+  .map((kind) => kind + " text-field-foreground [--foreground:var(--field-foreground)] [--primary:oklch(from_var(--ring)_0.38_c_h)]");
 export function KindChips({ all, kinds, picked, onPick }: { all?: string; kinds: string[]; picked: number; onPick: (kind: number) => void }) {
   return (
     <div role="group" aria-label="Kind" className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]">
@@ -63,13 +64,13 @@ export function KindChips({ all, kinds, picked, onPick }: { all?: string; kinds:
 }
 
 // src/components/thing.tsx
-// DRAW HERE, as drawing: the thing in a 100 by 100 svg, large and flat, in fill-field-foreground and the fields of the other kinds
+// DRAW HERE, as drawing: the thing in a 100 by 100 svg, large and flat, in fill-primary, fill-field-foreground and the other kinds' fields
 type Thing = { id: string; name: string; text: string; kind: number; done: boolean; drawing: ReactNode };
 export function ThingCard({ thing: { id, name, text, kind, done, drawing }, open, action, onOpen, onDone }: { thing: Thing; open: boolean; action: string; onOpen: () => void; onDone: () => void }) {
   return (
     <li className={cn("flex items-center gap-2 rounded-[28px] bg-card p-3 pr-4", open && "lg:ring-3 lg:ring-foreground")}>
       <button id={id} onClick={onOpen} aria-current={open} className="flex min-w-0 flex-1 items-center gap-4 rounded-[28px] text-left">
-        <span aria-hidden className={cn("size-[76px] shrink-0 overflow-hidden p-2 text-field-foreground", KINDS[kind])}>{drawing}</span>
+        <span aria-hidden className={cn("size-[76px] shrink-0 overflow-hidden p-2", KINDS[kind])}>{drawing}</span>
         <span className="min-w-0"><b className="block text-xl leading-tight">{name}</b><span className="mt-1 block leading-snug text-muted-foreground">{text}</span></span>
       </button>
       <button onClick={onDone} aria-pressed={done} aria-label={action + ": " + name} className="group grid size-12 shrink-0 place-items-center rounded-full border-2 border-input hover:bg-secondary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"><Check className="invisible size-6 group-aria-pressed:visible" /></button>
@@ -78,10 +79,10 @@ export function ThingCard({ thing: { id, name, text, kind, done, drawing }, open
 }
 export function ThingPage({ thing: { name, kind, drawing }, open, onBack, children }: { thing: Thing; open: boolean; onBack: () => void; children: ReactNode }) {
   return (
-    <article className={cn("flex flex-col overflow-y-auto bg-card max-lg:fixed max-lg:inset-0 max-lg:z-20 lg:sticky lg:top-20 lg:h-[calc(100dvh-9.5rem)] lg:rounded-[28px]", !open && "max-lg:hidden")}>
-      <div style={{ borderRadius: 0 }} className={cn("grid min-h-72 flex-1 place-items-center text-field-foreground", KINDS[kind])}><div aria-hidden className="size-[min(38dvh,400px)]">{drawing}</div></div>
+    <article className={cn("flex flex-col overflow-y-auto bg-card max-lg:fixed max-lg:inset-0 max-lg:z-20 lg:sticky lg:top-20 lg:h-[calc(100dvh-12rem)] lg:rounded-[28px]", !open && "max-lg:hidden")}>
+      <div style={{ borderRadius: 0 }} className={cn("grid min-h-72 flex-1 place-items-center", KINDS[kind])}><div aria-hidden className="size-[min(38dvh,400px)]">{drawing}</div></div>
       {open && <button autoFocus onClick={onBack} aria-label="Back" className="absolute top-4 left-4 grid size-12 place-items-center rounded-full bg-card lg:hidden"><ArrowLeft className="size-6" /></button>}
-      <div className="p-6 text-lg lg:p-9"><h2 className="mb-3 font-display text-[clamp(34px,3.2vw,48px)] leading-none font-semibold tracking-[-0.035em]">{name}</h2>{children}</div>
+      <div className="p-6 text-lg lg:p-9"><h2 className="mb-3 font-display text-[clamp(34px,3.2vw,48px)] leading-none font-semibold tracking-tight">{name}</h2>{children}</div>
     </article>
   );
 }

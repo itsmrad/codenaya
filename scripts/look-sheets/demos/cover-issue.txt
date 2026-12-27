@@ -1,4 +1,7 @@
-const Cutout = ({ svg }: { svg: string }) => <svg viewBox="100 0 600 760" preserveAspectRatio="xMidYMax meet" className="size-full" aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />;
+// A scene loses its ground and its disc, and what had the colour of the cover gets another
+const NEXT: Record<string, string> = { "fill-primary": "fill-field-2", "fill-field-2": "fill-field-3" };
+const cut = (svg: string) => (/^<rect width='800'/.test(svg) ? svg.replace(/^<rect[^>]*>|<circle[^>]*fill-card[^>]*>/g, "").replace(/fill-primary|fill-field-2/g, (name) => NEXT[name]) + "<path d='M0 599h800v300H0z' class='fill-field-3'/>" : svg);
+const Cutout = ({ svg }: { svg: string }) => <svg viewBox={cut(svg) === svg ? "100 0 600 760" : "100 150 600 530"} preserveAspectRatio="xMidYMax meet" className="size-full" aria-hidden dangerouslySetInnerHTML={{ __html: cut(svg) }} />;
 function Demo({ c }: { c: Content }) {
   const [open, setOpen] = useState(0);
   const word = c.name.split(" ").reduce((a, b) => (b.length > a.length ? b : a));

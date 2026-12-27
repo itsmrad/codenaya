@@ -84,7 +84,7 @@ Under the MIT License:
   Used in: parts/count-down, parts/photo-box, parts/plan-compare
 - Bevel dc3ffb7, https://github.com/hiteshbandhu/bevel
   Copyright (c) 2026 the Bevel authors
-  Used in: parts/bill-slip
+  Used in: parts/bill-slip, paper-slips
 - big-calendar d18c9a5, https://github.com/lramos33/big-calendar
   Copyright (c) 2025 Leonardo Ramos
   Used in: parts/week-grid
@@ -108,7 +108,7 @@ Under the MIT License:
   Used in: parts/line-chart
 - GOV.UK Frontend 6.6.0, https://github.com/alphagov/govuk-frontend
   Copyright (C) 2017 Crown Copyright (Government Digital Service)
-  Used in: parts/check-answers
+  Used in: parts/check-answers, one-question
 - HyperUI bd3c26a, https://github.com/markmead/hyperui
   Copyright (c) Mark Mead
   Used in: parts/plan-compare
@@ -123,7 +123,7 @@ Under the MIT License:
   Used in: parts/ring-goal, parts/star-rating
 - Mantine UI 1375044, https://github.com/mantinedev/ui.mantine.dev
   Copyright (c) 2022 Vitaly Rtischev
-  Used in: parts/choice-cards
+  Used in: parts/choice-cards, docs-shelf
 - MOJ Frontend 13.1.0, https://github.com/ministryofjustice/moj-frontend
   Copyright (c) 2019 Ministry of Justice
   Used in: parts/file-drop, parts/sort-table
@@ -141,7 +141,7 @@ Under the MIT License:
   Used in: parts/chat-thread
 - shadcn/ui 4.24.1 and a3ba5d4, https://github.com/shadcn-ui/ui
   Copyright (c) 2023 shadcn
-  Used in: parts/chat-thread, parts/choice-cards, parts/file-drop
+  Used in: parts/chat-thread, parts/choice-cards, parts/file-drop, one-question
 - shadcn-chatbot-kit fe32b92, https://github.com/Blazity/shadcn-chatbot-kit
   Copyright (c) 2023 - 2024 shadcn, Blazity
   Used in: parts/chat-thread

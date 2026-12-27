@@ -3,7 +3,7 @@ import type { DesignKit } from "./kit";
 export const blockTown: DesignKit = {
   look: "block town: a toy town of blocks seen from above at a slant fills the first screen, each block with three flat shades; every building is a door to one part, lifts when touched and opens its panel; the same blocks stand as bars in a chart",
   asked: /\b(?:isometric|iso (?:view|style|city)|voxels?|low[- ]?poly|(?:toy|miniature|tiny|mini|little|model) (?:town|city|village|world|houses?)|diorama|city[- ]?build(?:er|ing)|cube world|blocky|building blocks|(?:made|built) (?:of|from|out of) (?:blocks|cubes)|simcity[- ]like)\b/gi,
-  subject: /\b(?:smart (?:city|village|town)|town (?:hall|centre|center|council)|village|neighbou?rhood|new (?:district|quarter)|housing (?:estate|project)|property develop\w*|industrial (?:park|estate)|business park|science park|campus|solar (?:village|park)|energy (?:island|village)|warehouses?|construction (?:site|company)|savings? (?:town|city)|toy bricks)\b/gi,
+  subject: /\b(?:smart (?:city|village|town)|town (?:hall|centre|center|council)|village|neighbou?rhood|new (?:district|quarter)|housing (?:estate|project)|property develop\w*|industrial (?:park|estate)|business park|science park|campus|solar (?:village|park)|energy (?:island|village)|savings? (?:town|city)|toy bricks)\b/gi,
   site: true,
   themes: [
     { light: ["#BFE4F5", "#F7FCFF", "#13293D", "#3D5468", "#B3261E", "#FFFFFF"], dark: ["#0F1F2E", "#1B3042", "#EAF4FA", "#A9BECD", "#FF9A8A", "#2B0A07"], fields: ["#8CCB62", "#FFCB3D", "#FF8D70", "#5BA7DB"] },
@@ -13,11 +13,11 @@ export const blockTown: DesignKit = {
   fonts: { heading: ["Lilita One", [400]], text: ["Hanken Grotesk", [400, 500, 600, 700]] },
   radius: "0.75rem",
   rules: [
-    "The town is the first screen, 11 by 11 steps on one slab: plots of 3 by 3 with streets of 1 between them, 5 to 8 named buildings, the rest park, water, trees. Name and h1 stand in the free corner top left.",
-    "A building is 4 to 10 pieces, from back to front and low to high; each has its own outline: a tower, a hall with a roof, steps, a chimney. Trees and lamps are pieces too.",
+    "The town is the first screen, 11 by 11 steps on one slab: plots of 3 by 3 with streets of 1 between them, 5 or 6 named buildings, the rest park, water, trees. Name and h1 stand whole in the corner top left.",
+    "A building is 4 to 10 pieces, back to front, low to high, with its own outline: tower, hall, steps. Tall ones at 0,0 4,0 0,4 8,0, at most 1.5 high at 4,8 8,8, a park at 4,4: so no label covers a front.",
     "fill-field-1 is grass, 4 water; walls and roofs mix the rest with fill-card, fill-primary, fill-foreground. No outlines, no shadows, nothing round.",
-    "On phones the town runs off both edges, below it a row for each part: Model, name, line.",
-    "Vary: the slab (island, roof, desk), what a building is (a service, a month, a room of a house), what the chart's bars carry on top.",
+    "On phones a row for each part below the town: Model, name, line.",
+    "Vary: the slab (island, desk), what a building is (a service, a month, a room), what the bars carry on top.",
   ],
   sample: { about: "a small town and its services", topic: /\b(?:town|village|city)/i, names: [] },
   code: `// src/components/block.tsx: x runs down to the right, y down to the left, z up; a step is 40 wide
@@ -43,28 +43,30 @@ export function Block({ at: [x, y, z], size: [w, d, h], fill, roof, windows }: P
   );
 }
 
-// src/components/town.tsx: a building's pieces count from its own corner; without a name it is only scenery
+// src/components/town.tsx: pieces count from the building's corner; without a name it is scenery
 export type Building = { id: string; at: [number, number]; pieces: Piece[]; name?: string; line?: string; text?: string; value?: string };
 const BOX = [-450, -170, 900, 650];
-const place = (x: number, y: number, box: number[]) => ({ left: ((x - box[0]) / box[2]) * 100 + "%", top: ((y - box[1]) / box[3]) * 100 + "%" });
+const place = ([x, y]: number[], box: number[]) => ({ left: ((x - box[0]) / box[2]) * 100 + "%", top: ((y - box[1]) / box[3]) * 100 + "%" });
 const topOf = (pieces: Piece[]) => Math.min(...pieces.map(({ at: [x, y, z], size }) => (x + y) * 20 - (z + size[2]) * 40));
+// where the label stands
+const tip = ({ at: [x, y], pieces }: Building) => flat(pieces.map(({ at: [a, b, c], size: [w, d, h] }): Spot => [x + a + w / 2, y + b + d / 2, c + h]).sort((a, b) => a[2] - b[2]).at(-1)!);
 export function Town({ ground, buildings, open, onOpen }: { ground: Piece[]; buildings: Building[]; open?: Building; onOpen: (building: Building) => void }) {
   const [near, setNear] = useState<string>();
-  const named = buildings.filter(({ name }) => name);
+  const touch = (id: string) => ({ onFocus: () => setNear(id), onBlur: () => setNear(undefined), onPointerEnter: () => setNear(id), onPointerLeave: () => setNear(undefined) });
   return (
-    <div className={cn("relative max-lg:-mx-[16%] motion-safe:transition-transform", open && "lg:-translate-x-1/16")}>
+    <div className={cn("relative motion-safe:transition-transform", open && "lg:-translate-x-1/16")}>
       <svg viewBox={BOX.join(" ")} aria-hidden className="block w-full overflow-visible">
         {ground.map((piece, index) => <Block key={index} {...piece} />)}
         {[...buildings].sort((a, b) => a.at[0] + a.at[1] - b.at[0] - b.at[1]).map((building) => (
           <g key={building.id} transform={"translate(" + flat([...building.at, 0]) + ")"}>
-            <g onClick={() => building.name && onOpen(building)} onPointerEnter={() => setNear(building.id)} onPointerLeave={() => setNear(undefined)} className={cn("motion-safe:transition-transform", building.name && "cursor-pointer", building.name && [near, open?.id].includes(building.id) && "-translate-y-5")}>
+            <g onClick={() => building.name && onOpen(building)} {...touch(building.id)} className={cn("motion-safe:transition-transform", building.name && "cursor-pointer", building.name && [near, open?.id].includes(building.id) && "-translate-y-5")}>
               {building.pieces.map((piece, index) => <Block key={index} {...piece} />)}
             </g>
           </g>
         ))}
       </svg>
-      {named.map((building) => (
-        <button key={building.id} onClick={() => onOpen(building)} onFocus={() => setNear(building.id)} onBlur={() => setNear(undefined)} onPointerEnter={() => setNear(building.id)} onPointerLeave={() => setNear(undefined)} style={place((building.at[0] - building.at[1]) * 40, (building.at[0] + building.at[1]) * 20 + topOf(building.pieces), BOX)} className="absolute h-11 -translate-x-1/2 -translate-y-[125%] rounded-lg bg-card px-3.5 text-lg font-semibold whitespace-nowrap after:absolute after:top-full after:left-1/2 after:h-6 after:w-1 after:bg-card hover:bg-primary hover:text-primary-foreground max-lg:hidden">{building.name}</button>
+      {buildings.filter(({ name }) => name).map((building) => (
+        <button key={building.id} onClick={() => onOpen(building)} {...touch(building.id)} style={place(tip(building), BOX)} className="absolute h-11 -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-lg bg-card px-3.5 text-lg font-semibold whitespace-nowrap after:absolute after:top-full after:left-1/2 after:h-3 after:w-1 after:bg-card hover:bg-primary hover:text-primary-foreground max-lg:hidden">{building.name}</button>
       ))}
     </div>
   );
@@ -87,9 +89,9 @@ export function BuildingPanel({ building, action, onClose }: { building: Buildin
   );
 }
 
-// src/components/block-chart.tsx: 4 to 7 bars, short names; the largest is five steps high
+// src/components/block-chart.tsx: 4 to 7 bars, short names
 export function BlockChart({ title, bars }: { title: string; bars: { name: string; value: number; label: string }[] }) {
-  const most = Math.max(...bars.map(({ value }) => value)), long = bars.length * 2, box = [-310, -215, long * 40 + 330, long * 20 + 275];
+  const most = Math.max(...bars.map(({ value }) => value)), long = bars.length * 2, box = [-400, -215, long * 40 + 420, long * 20 + 275];
   return (
     <figure className="text-left">
       <figcaption className="max-w-[16ch] font-display text-[clamp(32px,4.4vw,60px)] leading-none">{title}</figcaption>
@@ -98,7 +100,7 @@ export function BlockChart({ title, bars }: { title: string; bars: { name: strin
           <Block at={[-0.5, -0.5, -0.4]} size={[long, 2, 0.4]} fill="fill-card" />
           {bars.map(({ name, value }, index) => <Block key={name} at={[index * 2, 0, 0]} size={[1, 1, (value / most) * 5]} fill={["fill-primary", "fill-field-2", "fill-field-3", "fill-field-1"][index % 4]} windows />)}
         </svg>
-        <ul>{bars.map(({ name, label }, index) => <li key={name} style={place(index * 80 - 64, index * 40 + 60, box)} className="absolute -translate-x-full -translate-y-1/2 leading-none whitespace-nowrap lg:text-xl">{name} <b>{label}</b></li>)}</ul>
+        <ul>{bars.map(({ name, label }, index) => <li key={name} style={place([index * 80 - 64, index * 40 + 60], box)} className="absolute -translate-x-full -translate-y-1/2 leading-none whitespace-nowrap lg:text-xl">{name} <b>{label}</b></li>)}</ul>
       </div>
     </figure>
   );

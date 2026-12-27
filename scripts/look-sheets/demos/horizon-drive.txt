@@ -11,7 +11,7 @@ function Demo({ c }: { c: Content }) {
   return (
     <div className="pb-20 md:pb-24">
       <div className="relative">
-        <HorizonScene words={c.line.split(" ").slice(0, 3)} skyline={c.things.map((t) => t.share)} moving={moving} onMove={() => setMoving(!moving)}
+        <HorizonScene title={c.line} skyline={c.things.map((t) => t.share)} moving={moving} onMove={() => setMoving(!moving)}
           side={<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMax meet" className="size-full" dangerouslySetInnerHTML={{ __html: c.marks[0] }} />} />
         <header className="absolute inset-x-0 top-0 flex items-center gap-3 px-4 py-4 md:px-8">
           <a href="#" className="mr-auto flex min-h-11 items-center text-xl leading-tight font-bold text-balance md:text-2xl">{c.name}</a>

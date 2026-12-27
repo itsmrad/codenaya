@@ -1,8 +1,14 @@
+/** The kit asks for drawings whose foot is on the lower edge; the shared ones float, so they are set down. */
+const Standing = ({ svg }: { svg: string }) => {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { const drawing = box.current?.querySelector("svg"); if (drawing) { const { y, height } = drawing.getBBox(); drawing.setAttribute("viewBox", "0 " + Math.min(0, y + height - 100) + " 100 100"); } }, [svg]);
+  return <div ref={box} className="size-full"><Mark svg={svg} className="size-full" /></div>;
+};
 function Demo({ c }: { c: Content }) {
   const app = (c as { kind?: string }).kind === "app";
   const [gone, setGone] = useState<string[]>([]), [kept, setKept] = useState<string[]>([]), [typed, setTyped] = useState("");
-  const draw = (index: number) => (c.marks[index] ? <Mark svg={c.marks[index]} className="size-full" /> : undefined);
-  const things: Entry[] = c.things.slice(0, app ? 6 : 5).map((t, i) => ({ id: t.name, words: t.name, note: t.value, text: t.note, drawing: draw(i + 1), action: app ? <button onClick={() => setGone([...gone, t.name])} className={ACT}>{c.action}</button> : undefined }));
+  const draw = (index: number) => (c.marks[index] ? <Standing svg={c.marks[index]} /> : undefined);
+  const things: Entry[] = c.things.slice(0, app ? 6 : 5).map((t, i) => ({ id: t.name, words: t.name, note: t.value, text: t.note, drawing: draw(c.marks.length > c.things.length ? i + 1 : i) /* the shared drawings have none for the first line */, action: app ? <button onClick={() => setGone([...gone, t.name])} className={ACT}>{c.action}</button> : undefined }));
   const own: Entry[] = kept.map((words) => ({ id: words, words, note: "Today", action: <button onClick={() => setKept(kept.filter((other) => other !== words))} className={ACT}>{c.action}</button> }));
   if (app) {
     const found = [...own, ...things].filter(({ id, words, note }) => !gone.includes(id) && (words + note).toLowerCase().includes(typed.trim().toLowerCase()));

@@ -14,8 +14,8 @@ export const horizonDrive: DesignKit = {
   fonts: { heading: ["Racing Sans One", [400]], text: ["Exo 2", [400, 500, 600, 700]] },
   radius: "1.25rem",
   rules: [
-    "The scene fills the top from edge to edge; over its sky an absolute header: name, ThemeSwitch, on md one button. The title is one to three short words.",
-    "Site or event: the Dashboard with a sentence and the button, then Cassette (what is picked) beside Sides. Player: Cassette with back, play and next, and the road moves only while sound plays.",
+    "The scene fills the top; over its sky an absolute header: name, ThemeSwitch, on md one button. title is the whole headline, never cut.",
+    "Site or event: Dashboard with a sentence and the button, then Cassette (the picked) beside Sides. Player: Cassette with back, play, next; the road moves only while sound plays.",
     "max-w-[1160px], px-4, 64-96px between sections.",
     "Vary: the silhouettes (palms, pylons), what skyline and dial measure, the sides of the tape.",
   ],
@@ -36,7 +36,8 @@ function Road({ moving }: { moving: boolean }) {
   );
 }
 const SUN = [[80, 140], [232, 48], [294, 40], [348, 32], [398, 25], [442, 18]];
-export function HorizonScene({ words, skyline, side, moving, onMove }: { words: string[]; skyline: number[]; side: ReactNode; moving: boolean; onMove: () => void }) {
+export function HorizonScene({ title, skyline, side, moving, onMove }: { title: string; skyline: number[]; side: ReactNode; moving: boolean; onMove: () => void }) {
+  const words = title.split(" "), long = Math.max(4.6, title.length ** 0.5 * 1.1, ...words.map(({ length }) => length));
   return (
     <section className="relative h-[560px] overflow-hidden border-b-4 border-primary md:h-[min(86dvh,820px)]">
       <svg aria-hidden viewBox="-1200 0 2400 720" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 size-full">
@@ -46,17 +47,17 @@ export function HorizonScene({ words, skyline, side, moving, onMove }: { words: 
         {[-1, 1].map((half) => skyline.map((value, index) => <rect key={half * (index + 1)} x={half * (270 + index * 62) - 28} y={460 - (value / Math.max(...skyline)) * 150} width="56" height="200" className="fill-muted-foreground dark:fill-card" />))}
         <path d="M-1200 480H1200V720H-1200Z" className="fill-background" /><Road moving={moving} />
       </svg>
-      {/* DRAW HERE, as side: one tall silhouette, fill-foreground dark:fill-background, foot at the bottom; it stands left and, mirrored, right */}
+      {/* DRAW HERE, as side: one tall silhouette, fill-foreground dark:fill-background, foot at the bottom */}
       {["left-0", "right-0 -scale-x-100"].map((place) => <div key={place} aria-hidden className={cn("absolute bottom-[31%] h-[62%] w-24 md:w-72", place)}>{side}</div>)}
-      <h1 className="absolute inset-x-0 bottom-[31%] text-center font-display leading-[0.86] uppercase [-webkit-text-stroke:0.13em_var(--background)] [paint-order:stroke_fill]" style={{ fontSize: "min(190px," + 104 / Math.max(5, ...words.map((word) => word.length)) + "vw)" }}>
-        {words.map((word) => <span key={word} className="relative block">{word}<span aria-hidden style={{ color: "color-mix(in oklab, var(--primary) 65%, var(--foreground))" }} className="absolute inset-0 [clip-path:inset(52%_-9%_-9%)]">{word}</span></span>)}
+      <h1 aria-label={title} className="absolute inset-x-0 bottom-[31%] mx-auto max-w-[860px] text-center font-display leading-[0.86] text-balance uppercase [-webkit-text-stroke:0.13em_var(--background)] [paint-order:stroke_fill]" style={{ fontSize: "calc(min(880px,104vw,88dvh)/" + long + ")" }}>
+        {words.map((word, index) => <span key={index} className="relative mx-[0.12em] inline-block">{word}<span aria-hidden className="absolute inset-0 text-[color-mix(in_oklab,var(--primary)_65%,var(--foreground))] [clip-path:inset(52%_-9%_-9%)]">{word}</span></span>)}
       </h1>
-      <button onClick={onMove} aria-label={moving ? "Stop" : "Drive"} className="absolute right-4 bottom-28 grid size-12 place-items-center rounded-full bg-foreground text-background">{moving ? <Pause className="size-5" /> : <Play className="size-5" />}</button>
+      <button onClick={onMove} aria-label={moving ? "Stop" : "Drive"} className="absolute right-4 bottom-28 grid size-12 place-items-center rounded-full bg-foreground text-background">{moving ? <Pause /> : <Play />}</button>
     </section>
   );
 }
 
-// src/components/dashboard.tsx: share is 0 to 1
+// src/components/dashboard.tsx: share 0 to 1
 export function Dashboard({ value, label, share, readouts, children }: { value: string; label: string; share: number; readouts: { label: string; value: string }[]; children: ReactNode }) {
   return (
     <section className="relative mx-4 -mt-20 grid max-w-[1160px] grid-cols-1 items-center gap-10 rounded-3xl border border-border bg-card p-6 md:grid-cols-2 md:p-12 xl:mx-auto">
@@ -95,7 +96,7 @@ export function Sides({ sides, side, onSide, picked, onPick }: { sides: { name: 
       <div className="flex gap-3">{sides.map(({ name }, index) => <button key={name} aria-pressed={index === side} onClick={() => onSide(index)} className="h-12 flex-1 rounded-full border-2 border-foreground px-5 text-lg font-bold aria-pressed:bg-foreground aria-pressed:text-background">{name}</button>)}</div>
       <ol className="mt-4">{sides[side].tracks.map(({ name, note, value }, index) => (
         <li key={name} className="border-b border-border"><button onClick={() => onPick(index)} aria-current={index === picked} className="flex w-full items-center justify-between gap-5 py-4 text-left text-lg hover:text-primary aria-[current=true]:text-primary">
-          <span><b className="block text-xl leading-tight">{name}</b><span className="block leading-snug text-muted-foreground">{note}</span></span><b className="shrink-0 tabular-nums">{value}</b>
+          <span><b className="block text-xl leading-tight">{name}</b><span className="block leading-snug text-muted-foreground">{note}</span></span><b className="shrink-0">{value}</b>
         </button></li>
       ))}</ol>
     </div>

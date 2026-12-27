@@ -1,0 +1,18 @@
+function Demo({ c }: { c: Content }) {
+  const tags = [...new Set(c.things.map((thing) => thing.tag))].slice(0, 4);
+  const questions: Question[] = c.asks.map(({ q, a }, index) => {
+    const tag = tags[index];
+    if (!tag) return { id: "typed" + index, short: c.nav[index - tags.length] ?? q, title: q, help: index === tags.length ? undefined : a, unit: index === tags.length ? a : undefined, number: index === tags.length, optional: index > tags.length };
+    return { id: tag, short: tag, title: q, help: a, many: index === 1, options: c.things.flatMap((thing, place) => thing.tag === tag ? [{ id: thing.name, label: thing.name, note: thing.note, drawing: <Mark svg={c.marks[place % c.marks.length]} className="size-full max-h-64" /> }] : []).slice(0, 5) };
+  });
+  const [step, setStep] = useState(0), [answers, setAnswers] = useState<Answers>({}), [done, setDone] = useState(false);
+  if (done) return (
+    <Result title={c.facts[0].value} drawing={<Art svg={c.art} />}>
+      <p className="max-w-[34ch] text-xl leading-snug font-medium md:text-2xl">{c.sub}</p>
+      <dl className="grid gap-x-10 gap-y-4 sm:grid-cols-2">{c.facts.slice(1).map(({ label, value }) => <div key={label} className="border-t-2 border-field-foreground pt-3"><dt className="text-lg">{label}</dt><dd className="font-display text-2xl">{value}</dd></div>)}</dl>
+      <div className="flex flex-wrap items-center gap-4 text-lg font-bold"><a href="#" className="flex h-14 items-center rounded-full bg-primary px-8 text-xl text-primary-foreground">{c.action}</a><button onClick={() => setDone(false)} className="h-14 px-3 underline underline-offset-4">Change answers</button></div>
+    </Result>
+  );
+  if (step >= questions.length) return <Summary title="Is this right?" action="Show me" questions={questions} answers={answers} onStep={setStep} onSend={() => setDone(true)} />;
+  return <QuestionScreen name={c.name} line={c.line} questions={questions} step={step} answers={answers} onAnswer={(id, value) => setAnswers({ ...answers, [id]: value })} onStep={setStep} />;
+}
