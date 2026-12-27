@@ -114,7 +114,7 @@ What we protect is the login. Who could want it:
 | Our own server, logs and database | The terminal's traffic doesn't pass them, and command output is dropped | Tests look for a planted login in both |
 | The project's code | A separate Linux user, see below | Container test |
 | Anyone who reaches E2B's control port, project code included | It asks for a token that `user` can't get, see below | SDK test, and the setup's own check in every machine |
-| Claude itself, told by a file to read the login | Not covered by part 1, which runs no chat. See part 2 | Part 2 |
+| Claude itself, told by a file or a prompt to read the login | It has no tool that runs as `agent`, see "A run" | Container test with the real Claude Code |
 
 ### Project code
 
@@ -148,6 +148,30 @@ What E2B runs may differ from that source. So `setup.sh` asks the real daemon, a
 process as root and to read a file of root's. Unless both are refused with a 401, or if no daemon answers, the setup
 fails and no terminal starts. In a plain container it reports "not run", never "passed".
 
+### A run
+
+Claude Code can read the login, and its built-in tools run in its own process. So a file that tells Claude what to do,
+or a link in the project, could lead one of them there. Three programs joined by pipes keep them apart:
+
+- `runner.mjs` runs as `agent` and calls the Agent SDK's `query()`. All built-in tools are off (`tools: []`). Claude gets
+  `bash`, `read`, `write` and `edit` of ours, over MCP inside the runner.
+- `tools.mjs` runs as `user` and does what those four ask for. The kernel refuses it the login, by any path, link or command,
+  so it checks none itself. Project code is the same user and could answer for it, so the runner takes an answer only as
+  text for the model, of limited length.
+- `run.sh` starts both as root, passes the prompt in a file that `user` can't read, and at the end kills all that `user` still runs.
+
+Claude Code also reads things without a tool. With the first protection off, the planted login did go to the model, and with hooks on, a
+planted one ran. The connectors could not be tried without a real account:
+
+- `@/some/file` in a prompt puts that file into it, the login's too. `verbatimPrompts` sends the prompt as it is.
+- Hooks run commands as `agent`, so they are off. The project's settings, hooks, `CLAUDE.md` and MCP servers are never read,
+  since Claude Code is started in a folder of its own. The user's own settings are, because some ways to sign in are kept there.
+- A login brings along the mail, documents and other connectors of the user's Claude account. A project has no business with
+  them: `strictMcpConfig` and `ENABLE_CLAUDEAI_MCP_SERVERS=false` leave them out, and `dontAsk` refuses any tool but ours.
+
+The container test runs the real Claude Code with a planted login and a stand-in for Anthropic's API that makes the model try
+every way in, and looks for the login in all that would have been sent.
+
 ### Other places
 
 Installs and previews also stay in the preview's sandbox, in all parts. What part 2 must run in the machine runs as `user`.
@@ -175,12 +199,7 @@ settings section.
 
 **Part 2: chat runs.** Proposed as four PRs.
 
-1. *Runner and isolation.* A runner in the machine calls `query()`, as `agent`. Claude Code's file tools run
-   in its own process and could read the login, and so could a link to it that project code leaves in the
-   project. So its built-in shell and file tools are off, and ours take their place over MCP, run by a
-   helper as `user`. A test must show that neither a command, a path nor a link reaches the login.
-   `CLAUDE_CODE_SHELL_PREFIX` could keep the built-in shell, if a test shows that it always applies.
-   `settingSources` leaves out the project's hooks and MCP servers.
+1. *Runner and isolation* (built, nothing calls it yet). See "A run" above.
 2. *Events and files.* The machine sends events to a Convex HTTP action with a token for one run, which can write only that
    run's reply and files. They go through the same live steps, write checks and checkpoints as our agent's.
    This doesn't carry the login.
@@ -225,4 +244,5 @@ acceptance of the Commercial Terms.
 Checked on real E2B sandboxes on 2026-12-27: the setup and the check of `envd` pass on E2B's own image, a browser reaches
 the terminal through E2B's proxy, a file where the sign-in would be survives a pause, and a paused machine isn't woken by a
 request. E2B's docs say that only running sandboxes are billed and paused ones are kept until they are deleted. Still
-open: a real sign-in, and what the account's own usage page shows for a paused machine.
+open: a real sign-in, whether a run then really leaves the account's connectors out (Claude Code doesn't look for them when it
+talks to a stand-in for the API), and what the account's own usage page shows for a paused machine.
