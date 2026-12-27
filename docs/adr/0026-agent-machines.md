@@ -1,6 +1,6 @@
 # 0026. Agent machines: running Claude Code with the user's own sign-in
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Related: ADR 0001 (ownership), 0002 (agent runtime), 0011 (credits), 0015 (sandbox seam), 0019 (model relay), 0020 (queue)
 
@@ -29,8 +29,8 @@ Anthropic can settle that, so the whole feature is behind a switch.
 ### The switch
 
 `AGENT_MACHINES=true` turns it on. It is off by default and read on the server for every
-request, and the server refuses to create, open or check a machine while it is off. It stays
-off on the hosted site until Anthropic's approval is confirmed. Sign-out and delete always
+request, and the server refuses to create or open a machine while it is off. It stays
+off on the hosted site until Anthropic's approval is confirmed. Closing, sign-out and delete always
 work, and with the switch off the sweep deletes every machine, so no login outlives it.
 
 ### The machine
@@ -69,6 +69,13 @@ the seam of ADR 0015, never the preview, which others may open through a link.
 There is no signing key and no new secret: whoever can write a ticket into the machine is our
 server. A ticket fits only the machine it was written to, and is gone after its use.
 
+The terminal server runs as `agent`, never as `user` or root, from a folder that only root can write to. The
+tickets are in a folder that only `agent` and root can read or write. It listens on port 700: ports below 1024 are
+closed to `user`, so project code can't take the terminal's place and ask for the code itself.
+
+On a phone, opening Anthropic's page can cut the connection. So the program goes on for up to 10 minutes without a
+browser, and one with a new ticket gets the same terminal back.
+
 ### Keeping and ending the login
 
 The login is in `/home/agent` on the machine's disk. A pause keeps it and a delete ends it.
@@ -106,6 +113,7 @@ What we protect is the login. Who could want it:
 | Someone who finds the machine's address | The port answers nothing without a fresh, unused ticket from our origin | Terminal tests |
 | Our own server, logs and database | The terminal's traffic doesn't pass them, and command output is dropped | Tests look for a planted login in both |
 | The project's code | A separate Linux user, see below | Container test |
+| Anyone who reaches E2B's control port, project code included | It asks for a token that `user` can't get, see below | SDK test, and the setup's own check in every machine |
 | Claude itself, told by a file to read the login | Not covered by part 1, which runs no chat. See part 2 | Part 2 |
 
 ### Project code
@@ -119,6 +127,28 @@ empty root password, an SSH server that accepts it, and a world-writable `/usr/l
 is. So `setup.sh` removes the setuid and setgid bits from every file, locks both passwords, stops
 SSH, and makes `/usr/local` root's. Then it tries, as `user`, to become root and to read `agent`'s home. If
 either works, it fails, and no terminal starts.
+
+### E2B's control port
+
+A daemon of E2B's, `envd`, runs as root in every sandbox and starts processes as any user on port 49983, which is
+reachable from inside and outside. It is safe only because it asks for a token. We create the
+machine with `secure: true`, said explicitly and held by a test, because without it no token is set.
+
+`user` can't get that token. This is from E2B's source,
+[e2b-dev/infra at `e776f13`](https://github.com/e2b-dev/infra/tree/e776f13d5434a056a670bea7e4d7ef207431cc7c):
+
+- It is an HMAC of the sandbox's id with a seed that stays on E2B's servers (`packages/api/internal/sandbox/sandbox_envd_secret.go`).
+- In the machine only `envd` holds it, in the memory of a root process (`packages/envd/internal/api/auth.go`). It is not in the
+  environment or in `/run/e2b`, which name only the sandbox and its template.
+- The metadata address `169.254.169.254` answers any process, but only with the token's SHA-512
+  (`packages/orchestrator/pkg/sandbox/fc/mmds.go`). `/init` can be called without the token and refuses to change it to one
+  that doesn't match that hash (`packages/envd/internal/api/init.go`).
+
+What E2B runs may differ from that source. So `setup.sh` asks the real daemon, as `user` and without a token, to start a
+process as root and to read a file of root's. Unless both are refused with a 401, or if no daemon answers, the setup
+fails and no terminal starts. In a plain container it reports "not run", never "passed".
+
+### Other places
 
 Installs and previews also stay in the preview's sandbox, in all parts. What part 2 must run in the machine runs as `user`.
 
@@ -180,7 +210,7 @@ only that the computer is connected.
 ## Consequences
 
 - A user signs in once per project, and again after 14 days without use.
-- The seam gains three small things: a sandbox that pauses at its timeout, running as root, and listing paused sandboxes by tag.
+- The seam gains three small things: a sandbox that pauses at its timeout, running as root, and listing paused sandboxes by tag. A machine also asks for `secure: true` and public ports.
 - On a connected account a machine lives past the hour that ADR 0015 promises for everything we start there. Removing the
   connection, or changing its key, stops it like everything else. If E2B doesn't answer for 70 minutes the
   connection is dropped anyway, and a paused machine is then the user's to delete.
@@ -189,7 +219,7 @@ only that the computer is connected.
 ## Open questions
 
 For the user: Anthropic's approval for claude.ai login in a product on the Agent SDK, and Codenaya's
-acceptance of the Commercial Terms; the prices for part 3; whether 3 machines and 14 days are right.
+acceptance of the Commercial Terms; the prices for part 3.
 
-Only a real E2B sandbox can show: that the hardening works on E2B's own image, that a browser reaches the
+Only a real E2B sandbox can show: that the hardening and the check of `envd` pass on E2B's own image, that a browser reaches the
 terminal through E2B's proxy, that the login survives a pause, and what storage of paused machines costs.
