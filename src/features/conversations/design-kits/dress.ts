@@ -106,4 +106,5 @@ export const cssOf = ({ texture, fonts, depth }: Style) =>
 /** The parts in words, and the one idea as data. */
 export const styleLines = (style: Style) =>
   `Shape, above all: ${[SAYS.corners[style.corners], SAYS.lines[style.lines], SAYS.depth[style.depth], SAYS.space[style.space]].filter(Boolean).join("; ")}.
-One signature, whole, large on top: "${style.signature}".`;
+One signature, whole, large on top: "${style.signature}".
+Name and headline stand whole on the first screen.`;

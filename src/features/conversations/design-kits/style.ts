@@ -48,35 +48,35 @@ const optionsOf = ([, , , colours, fonts]: Row) => ({ colours: colours.split(" "
 /** Skeletons that hold for the subject in every world: a chat is a chat. Website, then app; the first row with any that matches. "loose": they give way to those of a look the person names. */
 const JOBS: [words: RegExp, site: DesignKitName[], app: DesignKitName[], loose?: "loose"][] = [
   [/\b(?:large print|(?:big|large|huge) (?:text|letters|print|buttons?)|elderly|seniors|grand(?:ma|pa|mother|father)|confused|medicines?|pills?)\b/i, ["large-print", "sober-site"], ["large-print"]],
-  [/\b(?:kids?|child(?:ren)?|toddlers?|(?:son|daughter),?(?: who)?(?: is)? [2-9]\b|(?:[2-9]|two|three|four|five|six|seven|eight|nine)[- ]years?[- ]olds?)\b/i, ["bright-shop", "drawn-site", "sticker-book"], ["big-buttons", "arcade", "sticker-book"]],
-  [/\b(?:cute\w*|kawaii|coquette|stickers?|scrap ?book)\b/i, ["sticker-book", "drawn-site", "bright-shop"], ["sticker-book", "small-drawings", "colour-blocks"], "loose"],
-  [/\b(?:wedding|invitation|rsvp|birthday party|housewarming)\b/i, ["invitation", "photo-names"], ["invitation"]],
-  [/\b(?:law(?:yers?| firm| office)?|legal|clinic|doctors?|dentists?|notary|accountants?|insurance|funeral|therapists?)\b/i, ["sober-site", "front-page", "quiet-luxury", "fixed-side"], ["warm-dashboard", "side-panel", "clean-table", "booking-board"]],
-  [/\b(?:software|saas|startup|developers?|api)\b/i, ["software-site", "loud-poster", "front-page", "bright-shop"], ["step-list", "warm-dashboard", "side-panel", "clean-table"], "loose"],
-  [/\b(?:hotel|hostel|rooms|guest ?house|holiday homes?|real estate)\b/i, ["photo-market", "photo-names", "quiet-luxury", "drawn-site", "front-page", "bright-shop", "fixed-side", "action-tiles"], ["booking-board", "photo-market"], "loose"],
-  [/\b(?:news|magazine|blog|newsletter)\b/i, ["front-page", "photo-names", "loud-poster", "quiet-luxury", "fixed-side"], ["quiet-page", "photo-feed", "ribbon-rows"], "loose"],
-  [/\b(?:portfolio|photograph\w*|gallery|exhibition)\b/i, ["photo-names", "quiet-luxury", "front-page", "loud-poster", "photo-market", "drawn-site", "bright-shop", "fixed-side", "action-tiles"], ["photo-feed", "photo-market"], "loose"],
+  [/\b(?:kids?|child(?:ren)?|toddlers?|(?:son|daughter),?(?: who)?(?: is)? [2-9]\b|(?:[2-9]|two|three|four|five|six|seven|eight|nine)[- ]years?[- ]olds?)\b/i, ["bright-shop", "drawn-site", "sticker-book", "block-town", "old-homepage", "tile-board", "action-tiles"], ["big-buttons", "arcade", "sticker-book", "pixel-quest", "tab-app", "card-deck"]],
+  [/\b(?:cute\w*|kawaii|coquette|stickers?|scrap ?book)\b/i, ["sticker-book", "drawn-site", "bright-shop", "old-homepage", "tile-board", "action-tiles"], ["sticker-book", "small-drawings", "colour-blocks", "tab-app", "card-deck", "pixel-quest"], "loose"],
+  [/\b(?:wedding|invitation|rsvp|birthday party|housewarming)\b/i, ["invitation", "photo-names", "deco-frame", "one-line", "card-deck", "cut-collage", "scroll-chapters", "swiss-grid", "cover-issue", "playbill", "link-card"], ["invitation", "card-deck", "tab-app", "one-question", "month-planner"]],
+  [/\b(?:law(?:yers?| firm| office)?|legal|clinic|doctors?|dentists?|notary|accountants?|insurance|funeral|therapists?)\b/i, ["sober-site", "front-page", "quiet-luxury", "fixed-side", "side-notes", "one-line", "swiss-grid", "index-lines", "scroll-chapters", "action-tiles", "docs-shelf"], ["warm-dashboard", "side-panel", "clean-table", "booking-board", "index-lines", "side-notes", "tab-app", "task-columns"]],
+  [/\b(?:software|saas|startup|developers?|api)\b/i, ["software-site", "loud-poster", "front-page", "bright-shop", "tile-board", "swiss-grid", "sheet-drawing", "scroll-chapters", "glass-layers", "side-notes", "index-lines", "docs-shelf"], ["step-list", "warm-dashboard", "side-panel", "clean-table", "tile-board", "terminal-lines", "side-notes", "task-columns"], "loose"],
+  [/\b(?:hotel|hostel|rooms|guest ?house|holiday homes?|real estate)\b/i, ["photo-market", "photo-names", "quiet-luxury", "drawn-site", "front-page", "bright-shop", "fixed-side", "action-tiles", "map-places", "scroll-chapters", "cover-issue", "card-deck", "object-shelf"], ["booking-board", "photo-market", "map-places", "tab-app"], "loose"],
+  [/\b(?:news|magazine|blog|newsletter)\b/i, ["front-page", "photo-names", "loud-poster", "quiet-luxury", "fixed-side", "cover-issue", "side-notes", "index-lines", "scroll-chapters", "swiss-grid", "playbill"], ["quiet-page", "photo-feed", "ribbon-rows", "side-notes", "index-lines", "tab-app"], "loose"],
+  [/\b(?:portfolio|photograph\w*|gallery|exhibition)\b/i, ["photo-names", "quiet-luxury", "front-page", "loud-poster", "photo-market", "drawn-site", "bright-shop", "fixed-side", "action-tiles", "index-lines", "swiss-grid", "cover-issue", "cut-collage", "one-line", "scroll-chapters", "object-shelf", "desk-windows", "tile-board", "link-card"], ["photo-feed", "photo-market", "index-lines", "tab-app"], "loose"],
   [/\b(?:chat(?:bot)?|messag(?:es|ing|er)|assistant)\b/i, [], ["friendly-chat"]],
-  [/\b(?:book(?:ing|ings)|appointments?|reservations?|rota|shifts?)\b/i, [], ["booking-board", "warm-dashboard", "clean-table"]],
-  [/\b(?:orders|inventory|stock|admin|invoices?|warehouse)\b/i, [], ["clean-table", "side-panel", "warm-dashboard"]],
-  [/\b(?:crm|clients?|customers?|leads|patients|recruit\w*)\b/i, [], ["side-panel", "clean-table", "warm-dashboard"]],
-  [/\b(?:podcasts?|radio|playlists?|(?:music|audio) player)\b/i, [], ["retro-dial", "colour-blocks"]],
-  [/\b(?:deploy\w*|builds?|logs|pipelines?|monitor\w*|incidents?)\b/i, [], ["step-list", "clean-table", "plain-numbers"], "loose"],
-  [/\b(?:games?|quests?|quiz\w*|flashcards?)\b/i, [], ["arcade", "big-buttons", "colour-blocks"], "loose"],
-  [/\b(?:anxi\w+|panic attacks?|stress(?! ?test)|calm\w*|(?:can'?t|cannot|cant) (?:sleep|focus))\b/i, [], ["calm-step", "small-drawings"], "loose"],
-  [/\b(?:journal|diary|notes?|writ(?:e|ing)|dreams)\b/i, [], ["quiet-page", "sticker-book", "small-drawings", "photo-feed"], "loose"],
-  [/\b(?:budget\w*|expenses?|money|savings?|sales|profit|invest\w*)\b/i, [], ["plain-numbers", "colour-blocks", "warm-dashboard"], "loose"],
-  [/\b(?:workouts?|gym|training|sessions?)\b/i, [], ["night-lime", "ribbon-rows", "colour-blocks", "warm-dashboard"], "loose"],
-  [/\b(?:feed|social|share|travel log|restaurants? i)\b/i, [], ["photo-feed", "photo-market"], "loose"],
-  [/\b(?:flights?|trains?|weather|departures?)\b/i, [], ["living-scene", "colour-blocks", "ribbon-rows"], "loose"],
-  [/\b(?:recipes?|plants?|collection|books|wardrobe)\b/i, [], ["small-drawings", "photo-feed", "quiet-page", "colour-blocks", "photo-market"], "loose"],
+  [/\b(?:book(?:ing|ings)|appointments?|reservations?|rota|shifts?)\b/i, [], ["booking-board", "warm-dashboard", "clean-table", "tab-app", "map-places", "month-planner"]],
+  [/\b(?:orders|inventory|stock|admin|invoices?|warehouse)\b/i, [], ["clean-table", "side-panel", "warm-dashboard", "index-lines", "task-columns", "paper-slips"]],
+  [/\b(?:crm|clients?|customers?|leads|patients|recruit\w*)\b/i, [], ["side-panel", "clean-table", "warm-dashboard", "index-lines", "tab-app", "task-columns"]],
+  [/\b(?:podcasts?|radio|playlists?|(?:music|audio) player)\b/i, [], ["retro-dial", "colour-blocks", "knob-panel", "tab-app", "index-lines"]],
+  [/\b(?:deploy\w*|builds?|logs|pipelines?|monitor\w*|incidents?)\b/i, [], ["step-list", "clean-table", "plain-numbers", "terminal-lines", "hud-console", "task-columns"], "loose"],
+  [/\b(?:games?|quests?|quiz\w*|flashcards?)\b/i, [], ["arcade", "big-buttons", "colour-blocks", "pixel-quest", "card-deck", "one-question"], "loose"],
+  [/\b(?:anxi\w+|panic attacks?|stress(?! ?test)|calm\w*|(?:can'?t|cannot|cant) (?:sleep|focus))\b/i, [], ["calm-step", "small-drawings", "one-line", "card-deck", "one-question"], "loose"],
+  [/\b(?:journal|diary|notes?|writ(?:e|ing)|dreams)\b/i, [], ["quiet-page", "sticker-book", "small-drawings", "photo-feed", "side-notes", "one-line", "card-deck", "tab-app"], "loose"],
+  [/\b(?:budget\w*|expenses?|money|savings?|sales|profit|invest\w*)\b/i, [], ["plain-numbers", "colour-blocks", "warm-dashboard", "tile-board", "tab-app", "index-lines", "paper-slips"], "loose"],
+  [/\b(?:workouts?|gym|training|sessions?)\b/i, [], ["night-lime", "ribbon-rows", "colour-blocks", "warm-dashboard", "knob-panel", "tab-app", "tile-board"], "loose"],
+  [/\b(?:feed|social|share|travel log|restaurants? i)\b/i, [], ["photo-feed", "photo-market", "tab-app", "map-places"], "loose"],
+  [/\b(?:flights?|trains?|weather|departures?)\b/i, [], ["living-scene", "colour-blocks", "ribbon-rows", "tile-board", "knob-panel", "glass-layers", "tab-app"], "loose"],
+  [/\b(?:recipes?|plants?|collection|books|wardrobe)\b/i, [], ["small-drawings", "photo-feed", "quiet-page", "colour-blocks", "photo-market", "tab-app", "object-shelf", "index-lines", "card-deck", "side-notes"], "loose"],
 ];
 /** Skeletons for all other subjects, by the tone of the world. Website, then app. */
 const TONE_KITS: Record<Tone, [site: DesignKitName[], app: DesignKitName[]]> = {
-  quiet: [["quiet-luxury", "photo-names", "front-page", "photo-market", "drawn-site", "sober-site", "fixed-side", "price-board", "day-programme"], ["plain-numbers", "ribbon-rows", "warm-dashboard", "small-drawings"]],
-  loud: [["loud-poster", "bright-shop", "photo-names", "drawn-site", "action-tiles", "price-board", "day-programme"], ["colour-blocks", "night-lime", "ribbon-rows"]],
-  warm: [["drawn-site", "photo-market", "bright-shop", "front-page", "photo-names", "price-board", "fixed-side", "action-tiles", "day-programme"], ["small-drawings", "warm-dashboard", "colour-blocks", "ribbon-rows"]],
-  play: [["bright-shop", "drawn-site", "sticker-book", "loud-poster", "action-tiles", "price-board"], ["small-drawings", "colour-blocks", "sticker-book", "ribbon-rows"]],
+  quiet: [["quiet-luxury", "photo-names", "front-page", "photo-market", "drawn-site", "sober-site", "fixed-side", "price-board", "day-programme", "one-line", "side-notes", "swiss-grid", "deco-frame", "cover-issue", "index-lines", "scroll-chapters", "card-deck", "playbill", "docs-shelf"], ["plain-numbers", "ribbon-rows", "warm-dashboard", "small-drawings", "one-line", "side-notes", "tab-app", "index-lines", "knob-panel", "month-planner", "paper-slips"]],
+  loud: [["loud-poster", "bright-shop", "photo-names", "drawn-site", "action-tiles", "price-board", "day-programme", "cut-collage", "swiss-grid", "tile-board", "cover-issue", "index-lines", "goods-shelf", "playbill", "link-card", "paper-slips"], ["colour-blocks", "night-lime", "ribbon-rows", "tile-board", "knob-panel", "goods-shelf", "tab-app", "index-lines", "task-columns", "paper-slips"]],
+  warm: [["drawn-site", "photo-market", "bright-shop", "front-page", "photo-names", "price-board", "fixed-side", "action-tiles", "day-programme", "object-shelf", "map-places", "cut-collage", "card-deck", "scroll-chapters", "goods-shelf", "side-notes", "paper-slips", "playbill", "link-card", "docs-shelf"], ["small-drawings", "warm-dashboard", "colour-blocks", "ribbon-rows", "tab-app", "object-shelf", "card-deck", "tile-board", "month-planner", "paper-slips", "task-columns"]],
+  play: [["bright-shop", "drawn-site", "sticker-book", "loud-poster", "action-tiles", "price-board", "tile-board", "cut-collage", "block-town", "old-homepage", "goods-shelf", "object-shelf", "one-question", "link-card"], ["small-drawings", "colour-blocks", "sticker-book", "ribbon-rows", "tab-app", "tile-board", "card-deck", "knob-panel", "one-question", "month-planner", "task-columns"]],
 };
 
 /** The colour a shade warmer or cooler, lighter or deeper: two postcards are not printed in the same red. */
@@ -162,7 +162,6 @@ export const worldsFor = (words: string, seed: string, recent: readonly string[]
   const all = `${words}\n${look}`;
   const [subjects, feels] = [keysIn(words, SUBJECTS), keysIn(all, FEELS)];
   const sober = SOBER.test(words);
-  if (sober) subjects.push("sober");
   const soft = wantsSoft(words);
   const noDark = refusesDark(all);
   const matches = matchLooks(words, look).filter(({ row: [name, , , , , parts], named }) => !recent.includes(name) && (named || !noDark || !parts.endsWith(" dark")));
@@ -171,7 +170,8 @@ export const worldsFor = (words: string, seed: string, recent: readonly string[]
     named || ((only !== "asked" || (look !== "" && score > 2)) && (feels.length > 0 || !(sober || soft) || tone === "quiet" || tone === "warm")))
     .map(({ row, score }) => {
       const suits = row[1].split(" ");
-      return { row, at: hash(`${seed}:${row[0]}`), score: score + feels.filter((feel) => suits.includes(feel)).length * 2 + (subjects.some((subject) => suits.includes(subject)) ? 1 : 0) };
+      // One that speaks of the subject comes first more often, not always.
+      return { row, at: hash(`${seed}:${row[0]}`) / (1 + 40 * score), score: score + feels.filter((feel) => suits.includes(feel)).length * 2 + (subjects.some((subject) => suits.includes(subject)) ? 1 : sober && suits.includes("sober") ? 0.5 : 0) };
     }).sort((a, b) => a.at - b.at);
   const best = Math.max(...scored.map(({ score }) => score));
   const fitting = scored.filter(({ score }) => score > 0 && score >= (asked || look ? best * NEAR : best - 1)).sort((a, b) => (asked || look ? 0 : Math.floor(b.score) - Math.floor(a.score)));

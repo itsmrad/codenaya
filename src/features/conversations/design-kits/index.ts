@@ -95,17 +95,19 @@ const firstMode = (theme: KitTheme, request: string, look: Look) =>
 const OWN_COLOURS: [RegExp, string][] = [
   // Words of the look and the rules.
   [/, near-black ground/g, ""], [/: near-black ground/g, ": plain ground"], [/a warm near-black page/g, "a plain page"], [/ in near-black or white/g, ""], [/off-white or soft black/g, "one pale tone"],
-  [/ in plain black and white/g, ""], [/\bdeep coloured/g, "coloured"], [/dark sidebar/g, "folding sidebar"], [/one dark band/g, "one coloured band"], [/a dark bar/g, "a coloured bar"], [/a dark floor/g, "a floor"], [/a darker block/g, "a quiet block"],
+  [/ in plain black and white/g, ""], [/\bdeep coloured/g, "coloured"], [/dark sidebar/g, "folding sidebar"], [/one dark band/g, "one coloured band"], [/a dark bar/g, "a coloured bar"], [/a dark floor/g, "a floor"], [/share dark walls/g, "share thick walls"],
+  [/black and white (?=pages|in turn)/g, "light and coloured "], [/pages are black/g, "pages are coloured"], [/black shapes/g, "flat shapes"], [/a darker block/g, "a quiet block"],
   [/Always the dark ground \(wrap it in className="dark"\), the sections below stand on the light one\./g, "It stands on the same ground as the sections below."], [/ For a daytime subject use the light ground in the first screen\./g, ""],
   [/one loud flat ground/g, "one flat ground"], [/one enormous black word, thick black lines/g, "one enormous word, thick lines"], [/blocks in red, pink and green/g, "blocks in the field colours"], [/always black/g, "always in the text colour"], [/Black bands/g, "Bands in the accent"],
-  [/The largest is ink, the others/g, "The largest is bg-primary, the others"], [/an ink pill/g, "a bg-primary pill"], [/in one strong colour/g, "in one colour"], [/almost no colour/g, "one colour, sparingly"], [/ \(coral\)/g, ""],
+  [/The largest is ink, the others/g, "The largest is bg-primary, the others"], [/an ink pill/g, "a bg-primary pill"], [/\bone strong colour/g, "one colour"], [/almost no colour/g, "one colour, sparingly"], [/ \(coral\)/g, ""],
   [/a (?:large )?white (page|business page|sheet|thread)/g, "a plain $1"], [/large white sheet/g, "large plain sheet"], [/\bbright (?=field|accent|colour|round|subject|scene)|(?<=flat )bright /g, ""],
   // A field is a ground: as text it is too pale on the page.
   [/, the second in the field-1 colour/g, ""], [/(?<![\w-])text-field-\d/g, "underline decoration-[0.06em] underline-offset-[0.1em]"],
   // Classes: ink fields take the accent, and a gentle accent is no text colour.
+  [/backdrop:bg-field-foreground/g, "backdrop:bg-black"], [/(?<=bg-field-foreground[^"]*)(?<![\w-])text-(?:field-\d|\(--field-\d\)|\(--fie\w*\))/g, "text-primary-foreground"],
   [/bg-field-foreground(?=[^"]*text-white)/g, "bg-primary"], [/(?<=bg-primary[^"]*)text-white(?!\/)|text-white\/80/g, "text-primary-foreground"], [/(?<=bg-foreground[^"]*)text-card(?!-)/g, "text-primary-foreground"],
   [/(?<=bg-foreground[^"]*)text-background/g, "text-primary-foreground"], [/bg-foreground(?![-/])/g, "bg-primary"], [/className="dark /g, 'className="'],
-  [/aria-pressed:text-primary(?!-)(?<!bg-primary-foreground[^"]*)/g, "aria-pressed:text-foreground aria-pressed:underline"], [/(?<!bg-primary-foreground[^"]*)(?<![\w-])text-primary(?!-)/g, "text-foreground"],
+  [/bg-field-foreground/g, "bg-primary"], [/aria-pressed:text-primary(?!-)(?<!bg-primary-foreground[^"]*)/g, "aria-pressed:text-foreground aria-pressed:underline"], [/(?<!bg-primary-foreground[^"]*)(?<![\w-])text-primary(?!-)/g, "text-foreground"],
 ];
 const inTheirColours = (text: string) => OWN_COLOURS.reduce((result, [from, to]) => result.replace(from, to), text);
 

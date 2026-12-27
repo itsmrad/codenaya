@@ -67,7 +67,7 @@ export const FEELS: Record<string, RegExp> = {
 export const SOBER = /\b(?:law(?:yers?)?|legal|attorneys?|solicitors?|clinic|doctors?|dentists?|funeral|therap\w+|bank\w*|insurance|accountants?|tax(?:es)?|notary|stress|anxiety|sleep|grief)\b/i;
 
 /** A public page, not a tool: "website to track my habits" and "website where I note my dreams" are apps. */
-const LANDING = /\b(?:landing|home) ?page\b/i;
+const LANDING = /\b(?:landing|home) ?page\b|\bportfolio\b(?! (?:track|app|manag|value|balance|of (?:stocks|shares|funds)))/i;
 const WEBSITE = /\bweb ?(?:site|page)\b|(?<!\b(?:construction|building|job|camp|on|off)[- ])\bsite\b/i;
 const TOOL = new RegExp([
   /\b(?:dashboard|track(?:er|ing)?|admin|manag(?:e|er|ing)|crm)\b/,

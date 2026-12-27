@@ -41,6 +41,13 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 /** How different two tones are to the eye: 0.02 is hardly seen. */
 const apart = ([l1, c1, h1]: Tone, [l2, c2, h2]: Tone) => Math.sqrt((l1 - l2) ** 2 + c1 ** 2 + c2 ** 2 - 2 * c1 * c2 * Math.cos(((h1 - h2) * Math.PI) / 180));
 
+/** A drawing in two fields nobody can tell apart, or in the colour of the page, vanishes: such a field goes behind the others. */
+const distinct = (fields: string[], ground: string) => {
+  const far = (hex: string, other: string, least: number) => apart(toOklch(hex), toOklch(other)) >= least;
+  const clear = fields.map((hex, at) => far(hex, ground, 0.06) && fields.slice(0, at).every((other) => !far(other, ground, 0.06) || far(hex, other, 0.08)));
+  return [...fields.filter((_, at) => clear[at]), ...fields.filter((_, at) => !clear[at])];
+};
+
 /** Also the pale lilacs that are too faint for `isPurple`. */
 const leansPurple = (hex: string) => {
   const [, chroma, hue] = toOklch(hex);
@@ -109,6 +116,7 @@ export const paletteFrom = (main: string, strength: Colours["strength"], second?
 
   if (soft) {
     const ground = plain(hexOf(tint(0.955, 0.028)));
+    const laid = distinct(fields, ground);
     const surface = plain(hexOf(tint(0.985, 0.01)));
     // A pastel has little colour left; its buttons take some more to be seen as pink or blue.
     const accent = plain(hexOf([clamp(leadL - 0.05, 0.79, 0.83), Math.min(0.09, leadC < 0.02 ? leadC : leadC * 1.5), leadH]));
@@ -120,9 +128,9 @@ export const paletteFrom = (main: string, strength: Colours["strength"], second?
     return {
       light: [ground, surface, text, quiet, accent, text],
       dark: [night, nightSurface, plain(hexOf(tint(0.89, 0.016))), plain(until(tint(0.75, 0.02), 0.01, [night, nightSurface], 5.2)), plain(hexOf(leadTint(0.74, 0.07))), plain(hexOf(tint(0.2, 0.02)))],
-      fields,
+      fields: laid,
       // Pale fields would glare on a dim page.
-      dimFields: fields.map((hex) => plain(readable(hexOf([clamp(toOklch(hex)[0] - 0.17, 0.62, 0.77), Math.min(toOklch(hex)[1], 0.06), toOklch(hex)[2]])))),
+      dimFields: laid.map((hex) => plain(readable(hexOf([clamp(toOklch(hex)[0] - 0.17, 0.62, 0.77), Math.min(toOklch(hex)[1], 0.06), toOklch(hex)[2]])))),
       soft: true,
       first: black ? "dark" : "light",
     };
@@ -143,7 +151,7 @@ export const paletteFrom = (main: string, strength: Colours["strength"], second?
       light: [ground, surface, text, quiet, ...(second && on && weakest(second, papers) >= 3 ? [second.toUpperCase(), on] as const : [text, inked ? surface : ground] as const)],
       dark: paletteFrom(main, "strong", second).dark,
       // A field in the colour of the page is none.
-      fields: [...given, hexOf([0.95, Math.min(0.045, mainC), mainH]), ...rest, ...[150, 210, 120].map((turn) => hexOf([0.9, 0.09, mainH + turn]))].filter((hex) => !inky(hex) && (purple || !leansPurple(hex))).map(clean).filter((hex) => apart(toOklch(hex), toOklch(ground)) >= 0.09).slice(0, 5),
+      fields: distinct([...given, hexOf([0.95, Math.min(0.045, mainC), mainH]), ...rest, ...[150, 210, 120].map((turn) => hexOf([0.9, 0.09, mainH + turn]))].filter((hex) => !inky(hex) && (purple || !leansPurple(hex))).map(clean).filter((hex) => apart(toOklch(hex), toOklch(ground)) >= 0.09), ground).slice(0, 5),
       first: "light",
     };
   }
@@ -168,7 +176,7 @@ export const paletteFrom = (main: string, strength: Colours["strength"], second?
   return {
     light: [ground, surface, text, quiet, ...day],
     dark: [night, nightSurface, nightText, plain(until(tint(0.74, 0.02), 0.01, [night, nightSurface], 5.2)), ...evening],
-    fields,
+    fields: distinct(fields, ground),
     ...(black ? { first: "dark" as const } : {}),
   };
 };

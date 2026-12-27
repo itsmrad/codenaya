@@ -15,11 +15,11 @@ const stem = (word: string) => {
 const wordsIn = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}|['’]/gu, "").replace(/\b(neo|sci|steam|cyber|vapou?r|synth|see)[- ](?=\w)/g, "$1").replace(/colour/g, "color").replace(/\bold[- ]?fashioned\b/g, "old").replace(/\bhand[- ](?=\w)/g, "hand").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const stemsOf = (text: string) => wordsIn(text).filter((word) => !FILLER.has(word)).map(stem);
 
-/** `sure`: nobody says it by chance, unlike "terminal" or "poster". */
+/** `sure`: nobody says it by chance, unlike "terminal", "wood look" or "split in two". */
 interface Entry { row: Row; names: { stems: string[]; sure: boolean }[]; stems: Set<string> }
 const LIBRARY: Entry[] = ROWS.map((row) => {
   const [names, says = ""] = (row[7] ?? "").split("|");
-  return { row, names: names.split(",").map((name) => ({ stems: stemsOf(name), sure: / |-|(?:ist|ism|core|punk|wave)$/.test(name) })).filter(({ stems }) => stems.length > 0), stems: new Set([row[0], names, says].flatMap(stemsOf)) };
+  return { row, names: names.split(",").map((name) => { const own = stemsOf(name); return { stems: own, sure: own.length > 1 || /(?:ist|ism|core|punk|wave)\b/.test(name) }; }).filter(({ stems }) => stems.length > 0), stems: new Set([row[0], names, says].flatMap(stemsOf)) };
 });
 /** In how many looks a word stands: a rare one says more. */
 const COUNT = new Map<string, number>();
@@ -39,8 +39,11 @@ const nearly = (a: string, b: string) => {
 const corrected = (one: string) => (one.length < 5 || COUNT.has(one) ? one : [...NAME_WORDS].find((name) => nearly(one, name)) ?? one);
 
 const holds = (stems: string[], name: string[]) => stems.some((_, at) => name.every((one, index) => stems[at + index] === one));
-/** Words that make the ones beside them words about looks. */
-const ABOUT_LOOKS = /\b(?:like|look(?:s|ing)?|styles?|styled|vibes?|feel(?:s|ing)?|themed?|aesthetics?|inspired|design(?:ed)?|\w+(?:core|punk|wave|ism|ist))\b/i;
+/** Words that make the ones beside them words about looks. A florist is not one. */
+const ABOUT_LOOKS = /\b(?:like|look(?:s|ing)?|styles?|styled|vibes?|feel(?:s|ing)?|themed?|aesthetics?|inspired|design(?:ed)?|\w+(?:core|punk|wave|ism)|(?:minimal|maximal|brutal|modern|futur|cub|surreal|constructiv|expression)ist)\b/i;
+
+/** What one or two words about the subject are worth together: less than a feeling, so that a law firm has more than the two looks that say "law". */
+const SUBJECT_MOST = 0.9;
 
 /** How well each look answers the words. `named`: they call it by its name. */
 export interface Match { row: Row; score: number; named: boolean }
@@ -57,8 +60,9 @@ export const matchLooks = (words: string, look = ""): Match[] => {
   return LIBRARY.flatMap(({ row, names, stems }) => {
     if (names.some((name) => refused.some((clause) => holds(clause, name.stems)))) return [];
     const named = names.some((name) => clauses.some((clause) => (name.sure || clause.strong) && holds(clause.stems, name.stems)));
-    let score = named ? 6 : 0;
-    for (const [one, share] of wanted) if (stems.has(one)) score += share * weight(one);
-    return [{ row, score, named }];
+    const hits = [...wanted].filter(([one]) => stems.has(one)).map(([one, share]) => ({ share, worth: share * weight(one) }));
+    const sum = hits.reduce((all, { worth }) => all + worth, 0);
+    const onlySubject = hits.length < 3 && hits.every(({ share }) => share < 1);
+    return [{ row, score: (named ? 6 : 0) + (onlySubject ? Math.min(SUBJECT_MOST, sum) : sum), named }];
   });
 };
