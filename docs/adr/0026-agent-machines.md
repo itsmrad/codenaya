@@ -97,7 +97,7 @@ Codenaya pays for machines on its account until part 3.
   any case. The provider does the second one itself (`onTimeout: pause`), so a crash of ours can't
   leave one running. Requests from the internet don't wake it.
 - **Delete.** After 14 days without use, when the project or the account is deleted, or when the
-  user asks. The row goes only when the kill worked, so a failed one is tried again by the 5-minute sweep.
+  user asks. The row goes only when the kill worked, and never while its sandbox may still be on the way, so a failed one is tried again by the 5-minute sweep.
 - **Cost.** 2 vCPU and 2 GiB cost $0.000037 a second at E2B's list price: about $0.02 for a
   10-minute sign-in, and at most $0.40 an hour for a user who keeps 3 awake. E2B says that paused
   sandboxes cost no compute and don't count as concurrent. Awake ones share our account's
@@ -124,7 +124,7 @@ code runs as `user`.
 
 On its own that would hold nothing. E2B's sandboxes come with passwordless `sudo` for `user`, an
 empty root password, an SSH server that accepts it, and a world-writable `/usr/local`, where Node
-is. So `setup.sh` removes the setuid and setgid bits from every file, locks both passwords, stops
+is. So `setup.sh` removes the setuid and setgid bits and the file capabilities from every file, locks both passwords, stops
 SSH, and makes `/usr/local` root's. Then it tries, as `user`, to become root and to read `agent`'s home. If
 either works, it fails, and no terminal starts.
 
@@ -189,9 +189,10 @@ settings section.
    processes. The session id is kept on the conversation; its transcript stays on the machine.
 4. *Picker.* Models under "Claude Code", shown only when signed in, on top of the provider registry as it is then.
 
-**Part 3: charging.** Seconds awake (machine time) and seconds of a run (orchestration), from times that our
-server records, into the ledger of ADR 0011. Never by token or model. Admins set both rates; they are 0
-until a price is named.
+**Part 3: charging.** Machine time: the seconds a machine is awake on Codenaya's sandbox account, from times that our
+server records, at the provider's cost × 1.25, into the ledger of ADR 0011. That is the default, and an admin can
+change it. On a user's connected account or own computer machine time is free, since it costs us nothing. A separate
+rate for orchestration exists and is 0. Neither depends on tokens or the model, and AI credits keep the markup they have.
 
 **Part 4: the user's own computer.** The same runner, started by the user, connects out to Convex with a
 pairing token. Claude Code uses the sign-in that is already there. The runner never reads it, and we store
@@ -219,7 +220,7 @@ only that the computer is connected.
 ## Open questions
 
 For the user: Anthropic's approval for claude.ai login in a product on the Agent SDK, and Codenaya's
-acceptance of the Commercial Terms; the prices for part 3.
+acceptance of the Commercial Terms.
 
 Only a real E2B sandbox can show: that the hardening and the check of `envd` pass on E2B's own image, that a browser reaches the
 terminal through E2B's proxy, that the login survives a pause, and what storage of paused machines costs.
