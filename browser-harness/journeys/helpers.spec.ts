@@ -56,6 +56,8 @@ const seed = async (app: App) => {
 };
 
 const line = (app: App, title: string) => app.page.getByRole("button", { name: new RegExp(`^Open ${title}, `) });
+/** What became of a helper, said below the lines above. */
+const ended = (app: App, words: string) => app.page.getByRole("button", { name: words, exact: true });
 const windowOf = (app: App, title: string) => app.page.getByRole("region", { name: title, exact: true });
 const transcript = (app: App) => app.page.getByRole("log").first();
 const scrollTop = (log: Locator) => log.evaluate((element) => {
@@ -72,7 +74,7 @@ test("a running helper: watch it work, and come back to the same place and the s
   await expect(line(app, "Hero section"), "a lead's worker is in the lead's window").toHaveCount(0);
   await expect(page.getByText("Build the footer for the bakery")).toHaveCount(0);
   // The chat opens at its end.
-  await expect(line(app, "Map")).toBeInViewport({ ratio: 1 });
+  await expect(ended(app, "Map failed")).toBeInViewport({ ratio: 1 });
   await app.look("helpers-chat-running");
 
   await app.box.fill("And make the bread bigger");
@@ -130,7 +132,7 @@ test("a finished and a failed helper, and what can be done with them after the r
   await app.look("helpers-window-finished");
   await menu.getByRole("button", { name: "Back to orchestrator" }).click();
 
-  await line(app, "Map").click();
+  await ended(app, "Map failed").click();
   const map = windowOf(app, "Map");
   await expect(map.getByText("The map needs a key that this project does not have.")).toBeVisible();
   await app.look("helpers-window-failed");
@@ -184,7 +186,7 @@ test("a helper that asks says so in the chat, and is answered in either place", 
   await app.open();
   await expect(line(app, "Footer")).toHaveAccessibleName("Open Footer, Needs your answer");
   await expect(page.getByTestId("chat-panel").getByText("Should the footer show the opening hours?")).toBeVisible();
-  await expect(line(app, "Map"), "the question takes room, and the chat stays at its end").toBeInViewport({ ratio: 1 });
+  await expect(ended(app, "Map failed"), "the question takes room, and the chat stays at its end").toBeInViewport({ ratio: 1 });
   await app.look("helpers-chat-question");
   await line(app, "Footer").click();
   const footer = windowOf(app, "Footer");
