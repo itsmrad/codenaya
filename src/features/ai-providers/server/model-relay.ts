@@ -28,25 +28,30 @@ export const RELAY_ATTEMPTS = 2;
 let warnedUrl = false;
 
 /**
- * Where the relay is, or null while streaming is off. The one place that decides. Both settings are
- * read here, on the Next server; Convex only serves the route. The URL is never built from a
- * deployment's name: its host also holds the region, and a wrong one is a plain 404.
+ * Where the relay is, or null when this server isn't told. Convex only serves the route. The URL is
+ * never built from a deployment's name: its host also holds the region, and a wrong one is a plain 404.
  */
-export function chatRelayUrl(): string | null {
-  if (process.env.CHAT_STREAMING?.trim() !== "true") return null;
+export function relayUrl(): string | null {
   try {
     const url = new URL(MODEL_RELAY_PATH, process.env.NEXT_PUBLIC_CONVEX_SITE_URL?.trim());
     // The platform key goes there. `.convex.cloud` is the same deployment's API, which has no HTTP routes.
     const usable = url.protocol === "https:" && !url.hostname.endsWith(".convex.cloud");
     if (usable || ["localhost", "127.0.0.1"].includes(url.hostname)) return url.href;
   } catch {
-    // Missing or no URL: reported below.
+    // Missing or no URL.
   }
-  if (!warnedUrl) {
+  return null;
+}
+
+/** Where the main agent's turns are streamed, or null while that is off (`CHAT_STREAMING`). The one place that decides. */
+export function chatRelayUrl(): string | null {
+  if (process.env.CHAT_STREAMING?.trim() !== "true") return null;
+  const url = relayUrl();
+  if (!url && !warnedUrl) {
     warnedUrl = true;
     console.warn("[model-relay] CHAT_STREAMING is on, but NEXT_PUBLIC_CONVEX_SITE_URL is not the https URL of a .convex.site host. Replies are not streamed.");
   }
-  return null;
+  return url;
 }
 
 /** The relay's reply says the turn failed for good. Inngest has stored it as a success, so a retry meets it again. */

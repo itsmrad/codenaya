@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { RELAY_CLAIM_TTL_MS, type RelayClaim, readRelayClaim, signRelayClaim } from "./relay-claim";
+import { type PlanClaim, RELAY_CLAIM_TTL_MS, type RelayClaim, openForRelay, readRelayClaim, sealForRelay, signRelayClaim } from "./relay-claim";
 
 const KEY = "internal-key";
 const NOW = 1_700_000_000_000;
@@ -24,6 +24,18 @@ describe("relay claims", () => {
     ]) {
       expect(await readRelayClaim(bad, KEY, NOW), String(bad)).toBeNull();
     }
+  });
+
+  it("carries a user's token that only the relay can read, and only for its own message", async () => {
+    const plan: PlanClaim = {
+      messageId: "m1", provider: "chatgpt", apiUrl: "https://api.openai.com/v1", lastTry: false, token: await sealForRelay("user-token", "m1", KEY),
+    };
+    const signed = await signRelayClaim(plan, KEY, NOW);
+    expect(atob(signed.split(".")[0].replaceAll("-", "+").replaceAll("_", "/"))).not.toContain("user-token");
+    expect(await openForRelay(plan, KEY)).toBe("user-token");
+    expect(await openForRelay({ ...plan, messageId: "m2" }, KEY)).toBeNull();
+    expect(await openForRelay(plan, "other-key")).toBeNull();
+    expect(await openForRelay({ ...plan, token: "user-token" }, KEY)).toBeNull();
   });
 
   it("isn't signed with the internal key itself", async () => {

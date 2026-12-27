@@ -1,7 +1,8 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
-import { NextResponse } from 'next/server';
+import { type NextFetchEvent, type NextRequest, NextResponse } from 'next/server';
 import { fetchQuery } from 'convex/nextjs';
 import { api } from '../convex/_generated/api';
+import { ownCallbackUrl } from '@/features/ai-providers/chatgpt-plan';
 import { validShareToken } from '@/features/share/preview-policy';
 
 import { ownerPreviewProject } from '@/features/projects/server/owner-preview';
@@ -17,7 +18,7 @@ const LANDING_PATH = '/landing';
 // Routes are protected where they read data (`auth.protect()` in pages,
 // `requireUserId()` in route handlers), not here. The URLs tell
 // `auth.protect()` where to send signed-out visitors.
-export default clerkMiddleware(
+const withClerk = clerkMiddleware(
   async (auth, request) => {
     if (request.nextUrl.pathname === LANDING_PATH) return NextResponse.redirect(new URL('/', request.url), 308);
     // Page loads only: the router keeps what its own fetches return, and a kept landing page would outlive a sign-in.
@@ -48,6 +49,13 @@ export default clerkMiddleware(
   },
   { signInUrl: SIGN_IN_URL, signUpUrl: SIGN_UP_URL },
 );
+
+// Before Clerk, which would start a session of its own on the other host.
+const proxy: typeof withClerk = (request: NextRequest, event: NextFetchEvent) => {
+  const ownCallback = ownCallbackUrl(request);
+  return ownCallback ? NextResponse.redirect(ownCallback) : withClerk(request, event);
+};
+export default proxy;
 
 export const config = {
   matcher: [

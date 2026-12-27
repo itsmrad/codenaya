@@ -26,6 +26,7 @@ function KeySheet({ providerKey, onClose }: { providerKey: ProviderKey | undefin
   const removeKey = useMutation(api.aiProviders.remove);
   const [testing, setTesting] = useState(false);
 
+  const chatGpt = providerKey?.provider === "chatgpt";
   const details = providerKey && [
     AI_PROVIDERS[providerKey.provider].label,
     providerKey.maskedPreview,
@@ -34,8 +35,17 @@ function KeySheet({ providerKey, onClose }: { providerKey: ProviderKey | undefin
   ];
   const description =
     providerKey?.status === "invalid"
-      ? `${AI_PROVIDERS[providerKey.provider].label} rejected this key. Runs that use it fail until you replace it.`
+      ? chatGpt
+        ? "The ChatGPT sign-in has ended. Connect it again in Settings on the website."
+        : `${AI_PROVIDERS[providerKey.provider].label} rejected this key. Runs that use it fail until you replace it.`
       : details?.filter(Boolean).join(" · ");
+
+  // Only the server can sign out at OpenAI, so it deletes the account's access too.
+  const disconnect = async () => {
+    const { ok, data } = await postApi<{ revoked?: boolean }>("/api/ai-providers/chatgpt/disconnect", {}, getToken);
+    if (!ok) throw new Error(data.error);
+    if (!data.revoked) toast.error("ChatGPT is disconnected here, but OpenAI didn't confirm it. You can also disconnect Codenaya in ChatGPT's settings.");
+  };
 
   const test = async () => {
     if (!providerKey) return;
@@ -56,25 +66,28 @@ function KeySheet({ providerKey, onClose }: { providerKey: ProviderKey | undefin
     if (!providerKey) return;
     onClose();
     const confirmed = await confirm({
-      title: `Delete ${providerKey.label}?`,
-      message: "The stored key is deleted and cannot be recovered. If it is your default, new runs go back to Codenaya's models.",
-      confirmLabel: "Delete key",
+      title: chatGpt ? "Disconnect ChatGPT?" : `Delete ${providerKey.label}?`,
+      message: chatGpt
+        ? "Codenaya signs out of your ChatGPT account and deletes its access. If one of its models is your default, new runs go back to Codenaya's models."
+        : "The stored key is deleted and cannot be recovered. If it is your default, new runs go back to Codenaya's models.",
+      confirmLabel: chatGpt ? "Disconnect" : "Delete key",
       destructive: true,
     });
     if (!confirmed) return;
-    removeKey({ keyId: providerKey._id }).catch((error) => toast.error(errorMessage(error, "Unable to remove this key")));
+    (chatGpt ? disconnect() : removeKey({ keyId: providerKey._id })).catch((error) =>
+      toast.error(chatGpt ? "Couldn't disconnect ChatGPT. Try again." : errorMessage(error, "Unable to remove this key")));
   };
 
   return (
     <Sheet visible={providerKey !== undefined} title={providerKey?.label ?? ""} description={description} onClose={onClose}>
       <SheetRow
         icon={<FlaskConical size={18} color={c.foreground} />}
-        label={testing ? "Testing..." : "Test key"}
+        label={testing ? "Testing..." : chatGpt ? "Test" : "Test key"}
         disabled={testing}
         trailing={testing ? <ActivityIndicator size="small" color={c.mutedForeground} /> : undefined}
         onPress={test}
       />
-      <SheetRow icon={<Trash2 size={18} color={c.destructive} />} label="Delete key" destructive onPress={confirmDelete} />
+      <SheetRow icon={<Trash2 size={18} color={c.destructive} />} label={chatGpt ? "Disconnect" : "Delete key"} destructive onPress={confirmDelete} />
     </Sheet>
   );
 }

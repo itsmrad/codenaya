@@ -37,12 +37,13 @@ import {
   AI_PROVIDER_IDS,
   AI_PROVIDERS,
   MAX_CUSTOM_MODEL_IDS,
-  type AiProviderId,
 } from "../registry";
 import {
   addAiProviderKey,
   aiProviderRequestError,
 } from "../hooks/use-ai-providers";
+
+type KeyProvider = (typeof AI_PROVIDER_IDS)[number];
 
 /** Model ids entered one per line (commas also work). */
 const parseModelIds = (value: string) => [
@@ -95,7 +96,7 @@ export const AddProviderKeyDialog = ({
 
   const form = useForm({
     defaultValues: {
-      provider: "openrouter" as AiProviderId,
+      provider: "openrouter" as KeyProvider,
       apiKey: "",
       label: "",
       baseUrl: "",
@@ -157,7 +158,7 @@ export const AddProviderKeyDialog = ({
                   <Select
                     value={field.state.value}
                     onValueChange={(value) =>
-                      field.handleChange(value as AiProviderId)
+                      field.handleChange(value as KeyProvider)
                     }
                   >
                     <SelectTrigger id={field.name} className="w-full">

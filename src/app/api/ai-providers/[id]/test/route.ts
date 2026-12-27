@@ -1,4 +1,7 @@
 import { requireUserId } from "@/features/auth/server/require-user-id";
+import { CHATGPT_PROVIDER } from "@/features/ai-providers/registry";
+import { CHATGPT_OFF_MESSAGE, checkChatGpt } from "@/features/ai-providers/server/chatgpt/access";
+import { chatGptConfig } from "@/features/ai-providers/server/chatgpt/config";
 import { openProviderKey } from "@/features/ai-providers/server/sealed-key";
 import {
   testConnection,
@@ -30,6 +33,23 @@ function jsonError(error: string, status: number) {
   return Response.json({ ok: false, error }, { status });
 }
 
+/** A ChatGPT account has no key: its sign-in is checked, which also brings its models up to date. */
+async function testChatGpt(internalKey: string, userId: string, keyId: Id<"aiProviderKeys">) {
+  if (!chatGptConfig()) return jsonError(CHATGPT_OFF_MESSAGE, 404);
+  try {
+    const read = () => convex.query(api.aiProviders.getChatGpt, { internalKey, userId });
+    const works = await checkChatGpt({ internalKey, read });
+    await convex.mutation(api.system.updateAiProviderKeyStatus, {
+      internalKey, keyId, userId,
+      status: works ? "active" : "invalid", statusMessage: works ? undefined : "The sign-in has ended.",
+    });
+    return works ? Response.json({ ok: true, status: "active" }) : jsonError("Your ChatGPT sign-in has ended. Reconnect it.", 400);
+  } catch (error) {
+    console.error("[ai-providers/test] could not check ChatGPT", error);
+    return jsonError("ChatGPT couldn't be checked. Try again in a few minutes.", 502);
+  }
+}
+
 export async function POST(_request: Request, { params }: RouteParams) {
   const { userId, unauthorized } = await requireUserId();
   if (unauthorized) return unauthorized;
@@ -57,6 +77,8 @@ export async function POST(_request: Request, { params }: RouteParams) {
     key = null;
   }
   if (!key) return jsonError("Key not found", 404);
+
+  if (key.provider === CHATGPT_PROVIDER) return await testChatGpt(internalKey, userId, key._id);
 
   let apiKey: string;
   try {

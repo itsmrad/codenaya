@@ -1,5 +1,6 @@
 import dynamic from "next/dynamic";
 
+import { PlanUsageNote } from "@/features/ai-providers/components/plan-usage-note";
 import { ApprovalPrompt } from "@/features/integrations/components/approval-prompt";
 import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
 import { useWaitingQuestions } from "@/features/integrations/hooks/use-run-questions";
@@ -40,6 +41,7 @@ export const ChatNotices = ({ projectId, conversationId, model, mode, continuing
       {(!model.keyId || continuingSwarm) && (
         <LowCreditsNotice modelId={model.modelId} swarmMode={mode === "swarm"} continuingSwarm={continuingSwarm} />
       )}
+      <PlanUsageNote keyId={model.keyId} />
       <FreeLimitsNote />
       {conversationId && <ChatMemory conversationId={conversationId} />}
     </>

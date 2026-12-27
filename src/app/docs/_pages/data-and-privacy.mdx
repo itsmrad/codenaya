@@ -20,12 +20,12 @@ Secret environment variables and chats are never part of any of these.
 
 - Your account details
 - Your projects: files, checkpoints, conversations and settings
-- Keys, secret variables and the credentials of connected services, all encrypted
+- Keys, the access to a connected ChatGPT account, secret variables and the credentials of connected services, all encrypted
 - Records of purchases, if you made any
 
 ## What leaves Codenaya
 
-- **To the model:** your messages, the chat so far and the files that the agent needs. They reach the provider of the model you chose through services that the [Privacy Policy](/privacy) names. With [your own key](/docs/own-key), it is your own account at the provider.
+- **To the model:** your messages, the chat so far and the files that the agent needs. They reach the provider of the model you chose through services that the [Privacy Policy](/privacy) names. With [your own key](/docs/own-key) or your ChatGPT plan, it is your own account at the provider.
 - **To the sandbox:** your files and environment variables, to run the app. The machine is thrown away when the preview ends.
 - **To connected services:** what the agent sends when it uses them.
 - **To your own Vercel account:** when you press **Publish**, the app's files and public variables, and the secret ones only if you turn that on.
@@ -38,11 +38,13 @@ Open its menu on the dashboard and choose **Delete**. Files, chats, variables an
 
 ## Delete a key or a connection
 
-- Model keys: **Settings**, **AI providers**
+- Model keys and your ChatGPT account: **Settings**, **AI providers**
 - Connected services: **Settings**, **Integrations**
 
-Deleting it here does not block the key at the provider. If you think someone else has it, make it invalid there.
+Deleting it here does not block the key at the provider. Only **Disconnect** for ChatGPT also ends the access at OpenAI. If you think someone else has it, make it invalid there.
 
 ## Delete your account
+
+If you connected ChatGPT, disconnect it first, so OpenAI ends the access too.
 
 Write to us at the address in the [Privacy Policy](/privacy), from the email address of your account. You can ask for a copy of your data in the same way. Records of purchases are kept for {BILLING_RECORD_RETENTION_MONTHS} months after that.
