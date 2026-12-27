@@ -16,15 +16,20 @@ const moveBy = (state: ReturnType<typeof useStickToBottomContext>["state"], pixe
  * Keeps the chat at its end when its own box gets taller: the browser then
  * scrolls it back, which the library takes for the reader scrolling up. It
  * ignores that only while the messages change size, so this says they do.
- * When the box gets shorter, as above a question, nobody scrolls: this does.
+ * When the box gets shorter, as above a question, nobody scrolls: this does,
+ * by no more than that. New messages are the library's to glide to.
  */
 const keepEndOnOwnResize = (state: ReturnType<typeof useStickToBottomContext>["state"], scroller: Element) => {
+  let height = scroller.clientHeight;
   const observer = new ResizeObserver(() => {
+    const shorterBy = height - scroller.clientHeight;
+    height = scroller.clientHeight;
     state.resizeDifference ||= 1;
     // As the library does: the scroll event may come a frame later, and is looked at after a timeout.
     requestAnimationFrame(() => setTimeout(() => (state.resizeDifference = 0), 1));
     // A scroll under way finds the new end by itself.
-    if (state.isAtBottom && !state.animation && state.scrollDifference > 0) moveBy(state, state.scrollDifference);
+    const left = state.scrollDifference;
+    if (state.isAtBottom && !state.animation && left > 0 && left <= shorterBy + 1) moveBy(state, left);
   });
   observer.observe(scroller);
   return () => observer.disconnect();
