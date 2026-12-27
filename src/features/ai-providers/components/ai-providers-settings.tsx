@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { PlusIcon, WalletIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -14,8 +14,8 @@ import { ChatGptPlanSection } from "./chatgpt-plan-section";
 import { DefaultModelSelect } from "./default-model-select";
 import { ProviderKeyCard } from "./provider-key-card";
 
-/** `chatGpt`: this server can sign users in to ChatGPT. */
-export const AiProvidersSettings = ({ chatGpt }: { chatGpt: boolean }) => {
+/** `chatGpt`: this server can sign users in to ChatGPT. `claudePlan`: the section of another feature, where that is on. */
+export const AiProvidersSettings = ({ chatGpt, claudePlan }: { chatGpt: boolean; claudePlan?: ReactNode }) => {
   const allKeys = useAiProviderKeys();
   const chatGptAccount = allKeys?.find(({ provider }) => provider === CHATGPT_PROVIDER);
   const keys = allKeys?.filter(({ provider }) => provider !== CHATGPT_PROVIDER);
@@ -46,6 +46,7 @@ export const AiProvidersSettings = ({ chatGpt }: { chatGpt: boolean }) => {
       </Alert>
 
       {allKeys && <ChatGptPlanSection account={chatGptAccount} available={chatGpt} />}
+      {claudePlan}
 
       <SettingsSection
         title="API keys"
