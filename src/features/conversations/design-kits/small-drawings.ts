@@ -53,7 +53,7 @@ export function TileRow({ items, picked, onPick }: { items: { id: string; label:
       {items.map(({ id, label, title, drawing }) => (
         <button key={id} aria-pressed={picked === id} onClick={() => onPick(id)} className="group rounded-3xl bg-card px-3 pt-4 pb-5 text-center transition duration-200 hover:-translate-y-1 aria-pressed:ring-3 aria-pressed:ring-primary">
           <span className="text-[15px] font-semibold text-muted-foreground">{label}</span>
-          <Drawing name={drawing} className="mt-2 size-full transition duration-500 group-hover:rotate-12" />
+          <Drawing name={drawing} className="mt-2 aspect-square size-auto w-full transition duration-500 group-hover:rotate-12" />
           <b className="mt-2.5 block text-[17px] leading-tight font-semibold">{title}</b>
         </button>
       ))}

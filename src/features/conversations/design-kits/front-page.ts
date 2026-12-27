@@ -16,7 +16,7 @@ export const frontPage: DesignKit = {
   rules: [
     "Page: max-w-[1320px] px-5 md:px-10. The masthead is clamp(44px,8.8vw,126px) font-semibold, centred, over a 5px rule; the date and one useful fact stand above it in 15px sans, the sections below it.",
     "Lead story two thirds wide: a true photo 500px high if there is one, else none and no block for it, headline clamp(40px,5.2vw,74px) leading-[0.98], summary 22px. Beside it three short stories. Then four columns between hairlines.",
-    "All stories are in the serif (font-display), with headlines from 26px; names, times and controls in the sans. Section names in the accent, no pills, cards or shadows.",
+    "Headlines are in the serif (font-display), from 26px; names, times and controls in the sans. Section names in the accent, no pills, cards or shadows.",
     "Vary: one column as a large number or a quote, the lead's side, a flat yellow strip for the newsletter. Real headlines with a fact in them.",
   ],
   sample: { about: "a town's paper", topic: /\b(?:news|paper)/i, names: [] },
@@ -27,7 +27,7 @@ export function Masthead({ name, date, fact, sections, current, onSection }: { n
       <p className="flex h-14 items-center justify-between gap-5 text-[15px] text-muted-foreground"><span>{date}</span><span>{fact}</span></p>
       <h1 className="border-b-[5px] border-foreground pt-3 pb-6 text-center font-display text-[clamp(44px,8.8vw,126px)] leading-none font-semibold tracking-[-0.035em] text-balance">{name}</h1>
       <nav aria-label="Sections" className="flex gap-6 overflow-x-auto border-b border-foreground py-4 font-semibold md:justify-center md:gap-9">
-        {sections.map((section) => <button key={section} aria-pressed={current === section} onClick={() => onSection(section)} className="text-[17px] whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:text-primary">{section}</button>)}
+        {sections.map((section) => <button key={section} aria-pressed={current === section} onClick={() => onSection(section)} className="-my-2 min-h-11 text-[17px] whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:text-primary">{section}</button>)}
       </nav>
     </header>
   );

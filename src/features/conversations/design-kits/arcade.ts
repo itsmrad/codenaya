@@ -23,7 +23,7 @@ export const arcade: DesignKit = {
 // @utility steps { clip-path: polygon(8px 0, calc(100% - 8px) 0, calc(100% - 8px) 8px, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 8px calc(100% - 8px), 0 calc(100% - 8px), 0 8px, 8px 8px); }
 
 // src/components/pixel.tsx: one letter per pixel, "." is empty
-const INK: Record<string, string> = { "1": "var(--field-1)", "2": "var(--field-2)", "3": "var(--field-3)", "4": "var(--field-4)", w: "#FFFFFF", k: "#0B0C0A" };
+const INK: Record<string, string> = { "1": "var(--field-1)", "2": "var(--field-2)", "3": "var(--field-3)", "4": "var(--field-4)", w: "var(--foreground)", k: "var(--background)" };
 const GLYPHS = {
   tick: ["........", ".......1", "......11", "1....11.", "11..11..", ".1111...", "..11....", "........"],
   // DRAW HERE in the same way, 8 rows of 8: a figure, its goal, and one glyph per kind of item in this app
@@ -42,7 +42,7 @@ export function Track({ points, total, level, figure, goal }: { points: number; 
   const at = total ? (points / total) * 86 : 0;
   return (
     <section className="steps my-9 bg-card p-7" aria-label={points + " of " + total + " points"}>
-      <div className="relative h-16">
+      <div className="relative h-16 overflow-x-clip">
         {Array.from({ length: 20 }, (_, index) => index * 4.5 + 3).filter((x) => x > at + 5).map((x, index) => (
           <span key={x} aria-hidden className={cn("absolute top-1/2 -translate-1/2", index % 5 === 4 ? "size-5 bg-field-1" : "size-2.5 bg-muted-foreground/60")} style={{ left: x + "%" }} />
         ))}

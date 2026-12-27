@@ -86,8 +86,8 @@ export type FontPairName = keyof typeof FONT_PAIRS;
 
 const CORNERS = ["sharp", "soft", "round"] as const;
 const LINES = ["none", "thin", "thick"] as const;
-const DEPTHS = ["flat", "lifted", "hard"] as const;
-const TEXTURES = ["plain", "paper", "dots", "grid", "stripes"] as const;
+const DEPTHS = ["flat", "lifted", "hard", "glass", "clay", "raised", "bevel", "glow"] as const;
+const TEXTURES = ["plain", "paper", "dots", "grid", "stripes", "halftone", "scanlines", "checks", "ruled", "waves", "zigzag", "terrazzo", "stars", "weave", "tiles", "sunburst", "orbs"] as const;
 const SPACES = ["airy", "normal", "dense"] as const;
 
 /** One person's look, composed: a kit is only its skeleton. */
