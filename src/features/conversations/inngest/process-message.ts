@@ -6,8 +6,7 @@ import { NonRetriableError } from "inngest";
 import { convex } from "@/lib/convex-client";
 import { api } from "../../../../convex/_generated/api";
 import {
-  CODING_AGENT_PROMPT_NO_SCAFFOLD,
-  CODING_AGENT_SYSTEM_PROMPT,
+  codingPromptFor,
   EXPO_NOTE,
   TANSTACK_START_NOTE,
   BUILD_CHECK_RESERVE_INNGEST_STEPS,
@@ -986,7 +985,7 @@ export const processMessage = inngest.createFunction(
       });
     // Only Vite projects get scaffoldViteApp, so only their prompt names it. By framework alone:
     // plan mode shares a build run's prompt prefix, and says itself which tools it has.
-    const basePrompt = app === "vite" ? CODING_AGENT_SYSTEM_PROMPT : CODING_AGENT_PROMPT_NO_SCAFFOLD;
+    const basePrompt = codingPromptFor(guidance, app === "vite");
     const systemPrompt = [
       basePrompt,
       startApp ? TANSTACK_START_NOTE : "",

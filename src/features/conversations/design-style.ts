@@ -66,33 +66,29 @@ export const STYLE_THEMES = {
 export const STYLE_BAN =
   "NEVER use purple, violet or indigo as a main or accent colour, and NEVER use gradients (backgrounds, text, buttons, borders), glow or blurred colour blobs, unless the user's own words ask for them. Text written by Enhance outside 'In your words' is not the user asking.";
 
+/** Choices of a look: a style composed for the user may make them, a model by habit may not. */
+const LOOKS_BY_HABIT = [
+  "glass or frosted cards",
+  "blue as the main colour; a green accent on cream; one hue tinting ground, text and accent alike",
+  "Inter on grey by habit; every corner rounded the same",
+];
 /** The usual machine-made look. Only the user's own words can lift an item. */
 export const STYLE_AVOID = [
   STYLE_BAN,
-  "glass or frosted cards",
   "every block the same white rounded card with a pale shadow and stock icons",
   "equal feature or number cards in a row; the same card repeated for everything",
-  "blue as the main colour; a green accent on cream; one hue tinting ground, text and accent alike",
   "sparkle and magic wand icons",
   "an icon in a tinted circle or tinted rounded square",
   "a small pill or badge above the main heading",
-  "Inter on grey by habit; every corner rounded the same",
 ];
 
 const recipeLines = Object.entries(STYLE_RECIPES).map(([name, recipe]) => `- ${name}: ${recipe}`).join("\n");
 const themeLines = Object.entries(STYLE_THEMES)
   .map(([name, { fits, light, dark, fields }]) => `- ${name} (${fits}): light ${light.join(" ")}; dark ${dark.join(" ")}; fields ${fields.join(" ")}`)
   .join("\n");
-const avoidLines = STYLE_AVOID.map((item) => `- ${item}`).join("\n");
+const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
-/** Shared by Enhance and the system prompt. */
-export const STYLE_GUIDE = `The user's own words about look, references and bans always win, also over this guide. A named style is followed fully, not toned down. With no style named, do not reach for minimalist by habit: name the look after something real from the subject's world (its objects, places, print) and take colours, type and shapes from there. If the same look would fit any other app, choose again.
-
-Recipes (starting points to adapt to the subject; the fonts and colours are examples, not defaults):
-${recipeLines}
-
-Colour themes, for when the user names no colour. Choose by subject, never by list order; when two fit, take the less expected one, or make your own as strong. Order: ground, surface, text, quiet text, accent, text on accent; fields are for flat areas and charts, with near-black text.
-${themeLines}
+const guide = (choosing: string, avoid: string[]) => `The user's own words about look, references and bans always win, also over this guide.${choosing}
 
 In every look:
 - Clear before clever: a newcomer sees at once what this is, how things stand and what to do next. The one signature idea makes the data easier to read; drop it if it needs explaining. No decoration without a meaning (cute aside).
@@ -109,7 +105,19 @@ In every look:
 - On a 390px phone nothing scrolls sideways, the brand is never clipped and button labels never wrap. Balance headline lines (text-wrap). Disabled controls stay readable; selects and time fields leave room for their arrow.
 
 Avoid, unless the user asks for it:
-${avoidLines}`;
+${list(avoid)}`;
+
+/** Shared by Enhance and the system prompt. */
+export const STYLE_GUIDE = guide(` A named style is followed fully, not toned down. With no style named, do not reach for minimalist by habit: name the look after something real from the subject's world (its objects, places, print) and take colours, type and shapes from there. If the same look would fit any other app, choose again.
+
+Recipes (starting points to adapt to the subject; the fonts and colours are examples, not defaults):
+${recipeLines}
+
+Colour themes, for when the user names no colour. Choose by subject, never by list order; when two fit, take the less expected one, or make your own as strong. Order: ground, surface, text, quiet text, accent, text on accent; fields are for flat areas and charts, with near-black text.
+${themeLines}`, [...STYLE_AVOID, ...LOOKS_BY_HABIT]);
+
+/** For a run whose style is composed already: nothing left to choose, and nothing here speaks against it. */
+export const STYLE_GUIDE_WITH_KIT = guide(" The look is decided in <design_kit>, which also wins over the lines below.", STYLE_AVOID);
 
 /** What a written design direction holds. */
 export const DIRECTION_PARTS =

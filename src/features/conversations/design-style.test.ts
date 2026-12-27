@@ -5,7 +5,7 @@ import { contrastRatio as contrast } from "@/features/projects/theme";
 
 import { STYLE_AVOID, STYLE_BAN, STYLE_GUIDE, STYLE_RECIPES, STYLE_THEMES, directionSection } from "./design-style";
 import {
-  CODING_AGENT_PROMPT_NO_SCAFFOLD, CODING_AGENT_SYSTEM_PROMPT, FIRST_BUILD_APP_NOTE, NEXT_FIRST_BUILD_APP_NOTE,
+  CODING_AGENT_PROMPT_NO_SCAFFOLD, CODING_AGENT_SYSTEM_PROMPT, codingPromptFor, FIRST_BUILD_APP_NOTE, NEXT_FIRST_BUILD_APP_NOTE,
   START_FIRST_BUILD_APP_NOTE, SWARM_ORCHESTRATOR_NOTE,
 } from "./inngest/constants";
 import { isPurple } from "./inngest/tools/banned-styles";
@@ -41,6 +41,17 @@ describe("one style guide", () => {
       expect(note).toContain("first set the design direction, tokens and fonts");
     }
     expect(SWARM_ORCHESTRATOR_NOTE).toContain("before the stubs and before any worker starts");
+  });
+
+  it("does not argue with a composed style, and is shorter beside one", () => {
+    const [plain, styled] = ["", '\n<design_kit name="arcade">'].map((guidance) => codingPromptFor(guidance, true));
+    expect(plain).toBe(CODING_AGENT_SYSTEM_PROMPT);
+    for (const line of [...Object.values(STYLE_RECIPES), "Colour themes, for when", "glass or frosted cards", "blue as the main colour", "Write 3 realistic testimonials", "4. DESIGN TOKENS"]) {
+      expect(plain).toContain(line);
+      expect(styled).not.toContain(line);
+    }
+    for (const line of [STYLE_BAN, "4.5:1", "light AND dark mode", "3. COMPONENT SELECTION"]) expect(styled).toContain(line);
+    expect(plain.length - styled.length).toBeGreaterThan(8_000);
   });
 
   it("keeps the contrast and dark mode rules", () => {
