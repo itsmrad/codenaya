@@ -46,7 +46,7 @@ test.describe.serial("agent swarm run", () => {
   let page: Page;
   let keyId: Id<"aiProviderKeys"> | undefined;
   let projectId: Id<"projects"> | undefined;
-  /** Set by the cancel test: workers' model calls wait on it. */
+  /** Set by the test that watches a helper: workers' model calls wait on it. */
   let workerGate: Promise<void> | undefined;
 
   test.beforeAll(async ({ browser }) => {
@@ -99,7 +99,7 @@ test.describe.serial("agent swarm run", () => {
     const trigger = page.getByRole("combobox", { name: "Agent model" });
     await trigger.click();
     await page.getByRole("group", { name: new RegExp(label) }).getByRole("option", { name: STUB_MODEL }).click();
-    await expect(trigger).toHaveText(STUB_MODEL);
+    await expect(trigger).toContainText(STUB_MODEL);
     const modes = page.getByRole("radiogroup", { name: "Message mode" });
     await modes.getByRole("radio", { name: "Swarm" }).click();
     await expect(modes.getByRole("radio", { name: "Swarm" })).toBeChecked();
@@ -108,11 +108,12 @@ test.describe.serial("agent swarm run", () => {
     const input = page.getByPlaceholder("Describe a change or ask a question…");
     await input.fill(PROMPT);
     await input.press("Enter");
-    return (await sent).postDataJSON() as { conversationId: string; model: unknown; mode: string };
+    return (await sent).postDataJSON() as { mode: string };
   };
 
-  const board = () => page.getByRole("region", { name: "Swarm board" }).last();
-  const row = (name: string) => board().getByRole("button", { name });
+  /** A helper's line in the open chat. */
+  const line = (title: string, status: string) => page.getByRole("button", { name: `Open ${title}, ${status}`, exact: true });
+  const windowOf = (title: string) => page.getByRole("region", { name: title, exact: true });
 
   test("the orchestrator delegates two pages and both workers finish with their files", async () => {
     test.setTimeout(240_000);
@@ -120,13 +121,13 @@ test.describe.serial("agent swarm run", () => {
     expect((await sendSwarm()).mode).toBe("swarm");
 
     await expect(page.getByText(ORCHESTRATOR_REPLY)).toBeVisible({ timeout: 180_000 });
-    await expect(row("Orchestrator: Coordinate the build, Done")).toBeVisible();
     for (const { title, path } of TASKS) {
-      const worker = row(`Worker: ${title}, Done`);
-      await expect(worker).toBeVisible();
-      await expect(worker).toContainText(path);
+      await line(title, "Done").click();
+      const helper = windowOf(title);
+      await expect(helper.getByText(`Build the ${title.toLowerCase()}.`)).toBeVisible();
+      await expect(helper.getByText(`Wrote ${path}.`)).toBeVisible();
+      await helper.getByRole("button", { name: "Back to orchestrator" }).click();
     }
-    await expect(board().getByText(/^Swarm · 2 workers · \d+:\d\d · 2 done$/)).toBeVisible();
 
     // Both files landed in the one file tree; the explorer lives on the Code tab.
     await page.getByRole("tab", { name: "Code" }).click();
@@ -138,29 +139,32 @@ test.describe.serial("agent swarm run", () => {
     expect(errors.filter((error) => !error.includes("webcontainer-api.io"))).toEqual([]);
   });
 
-  test("a new message cancels a running swarm", async () => {
+  test("a running helper is watched in its own window, and the draft waits in the chat", async () => {
     test.setTimeout(240_000);
     let release!: () => void;
     workerGate = new Promise<void>((resolve) => {
       release = resolve;
     });
     try {
-      const { conversationId, model } = await sendSwarm();
+      await sendSwarm();
       for (const { title } of TASKS) {
-        await expect(row(`Worker: ${title}, Running`)).toBeVisible({ timeout: 120_000 });
+        await expect(line(title, "Running")).toBeVisible({ timeout: 120_000 });
       }
+      // The message box stays usable, and what is in it waits there.
+      const input = page.getByPlaceholder("Describe a change or ask a question…");
+      await input.fill("A draft for later");
+      await line(TASKS[0].title, "Running").click();
+      await expect(windowOf(TASKS[0].title).getByRole("button", { name: "Stop this helper" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(line(TASKS[0].title, "Running")).toBeFocused();
+      await expect(input).toHaveValue("A draft for later");
 
-      // The composer is disabled mid-run, so this posts the next message the way it sends one.
-      const next = `swarm e2e follow-up ${Date.now()}`;
-      const response = await page.request.post("/api/messages", { data: { conversationId, message: next, model } });
-      expect(response.ok()).toBe(true);
-
-      await expect(row("Orchestrator: Coordinate the build, Cancelled")).toBeVisible({ timeout: 60_000 });
-      for (const { title } of TASKS) {
-        await expect(row(`Worker: ${title}, Cancelled`)).toBeVisible();
-      }
-      // The new message runs as a normal build.
-      await expect(page.getByText(AGENT_REPLY)).toBeVisible({ timeout: 120_000 });
+      // It goes on, and ends while its window is open.
+      await line(TASKS[0].title, "Running").click();
+      release();
+      await expect(windowOf(TASKS[0].title).getByText(`Wrote ${TASKS[0].path}.`)).toBeVisible({ timeout: 60_000 });
+      await page.keyboard.press("Escape");
+      await expect(line(TASKS[0].title, "Done")).toBeFocused();
     } finally {
       workerGate = undefined;
       release();

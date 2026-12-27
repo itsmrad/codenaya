@@ -12,6 +12,7 @@ vi.mock("convex/react", async (original) => ({
   ...(await original<object>()),
   useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) =>
     args === "skip" ? undefined : results[getFunctionName(query)],
+  useQueries: () => ({}),
   useMutation: () => () => undefined,
 }));
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined, useRestoreInfo: () => undefined }));
@@ -63,11 +64,12 @@ it("says that a running reply is writing", () => {
   expect(renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true }))).toContain("Writing…");
 });
 
-it("shows a running swarm's live steps on the agent board", () => {
+it("counts a running swarm's live steps on the agent board", () => {
   results["conversations:getByProject"] = [{ _id: reply.conversationId }];
   results["conversations:getMessages"] = [{ ...reply, mode: "swarm" }];
+  results["conversations:getActiveRun"] = { messageId: reply._id, steps: [{ ...writing, status: "done" }], firstBuild: false };
   results["agentTasks:listForMessage"] = [];
-  expect(renderToStaticMarkup(createElement(ProjectSwarmBoard, { projectId }))).toContain("hero.tsx");
+  expect(renderToStaticMarkup(createElement(ProjectSwarmBoard, { projectId, onShowChat: () => {} }))).toContain("1 step done");
 });
 
 it("keeps a run that has been quiet for long a running run", () => {

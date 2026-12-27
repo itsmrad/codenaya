@@ -6,7 +6,6 @@ import { isMacPlatform } from "@/lib/hooks/use-is-mac";
 import { isFindKey } from "@/lib/shortcuts";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
-import type { ChatMessage } from "../hooks/use-conversations";
 import { useChatStore } from "../store/use-chat-store";
 import { useTranscriptScroll } from "../transcript-scroll";
 import { JumpToMessage } from "./jump-to-message";
@@ -21,26 +20,32 @@ export const TranscriptTools = ({
   conversationId,
   messages,
   panelRef,
+  active = true,
 }: {
   conversationId: Id<"conversations"> | null;
-  messages: ChatMessage[] | undefined;
+  /** What the transcript shows; undefined while it loads. */
+  messages: readonly unknown[] | undefined;
   /** The whole chat panel: the shortcut for Find works in all of it. */
   panelRef: RefObject<HTMLElement | null>;
+  /** False while a helper's window covers this chat: Find then means that window. */
+  active?: boolean;
 }) => {
   const { scrollTo, scrollToEnd, isAtEnd } = useTranscriptScroll();
   const [finding, setFinding] = useState(false);
   const closeFind = useCallback(() => setFinding(false), []);
+  if (finding && !active) closeFind();
 
   // For the button in the chat's header, and on a phone the one in the project menu.
   const hasMessages = Boolean(messages?.length);
   useEffect(() => {
-    if (!hasMessages) return;
+    if (!hasMessages || !active) return;
     const openFind = () => setFinding(true);
     useChatStore.setState({ openFind });
     return () => useChatStore.setState((state) => (state.openFind === openFind ? { openFind: null } : state));
-  }, [hasMessages]);
+  }, [hasMessages, active]);
 
   useEffect(() => {
+    if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const panel = panelRef.current;
       if (!panel || !isFindKey(event, isMacPlatform())) return;
@@ -53,7 +58,7 @@ export const TranscriptTools = ({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [panelRef]);
+  }, [panelRef, active]);
 
   return (
     <>
@@ -65,8 +70,8 @@ export const TranscriptTools = ({
           variant="outline"
           onClick={(event) => {
             scrollToEnd();
-            // The button goes away: from the keyboard, on to the message box. Not after a tap, which would open a phone's keyboard.
-            if (event.detail === 0) panelRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
+            // The button goes away: from the keyboard, on to the message box, or a helper's name where there is none. Not after a tap, which would open a phone's keyboard.
+            if (event.detail === 0) panelRef.current?.querySelector<HTMLElement>("textarea, [data-helper-title]")?.focus({ preventScroll: true });
           }}
           className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-popover text-popover-foreground shadow-md dark:bg-popover max-md:size-11 pointer-coarse:size-11"
         >

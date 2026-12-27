@@ -5,7 +5,7 @@ import { hasInternalKey, seedSwarmConversation } from "./chat-fixtures";
 import { hasClerkCredentials, signInAsSpecUser } from "./clerk-auth";
 import { userConvexClient } from "./convex-client";
 
-// #525: the Agent board workspace mode opens projects on the swarm board,
+// #525: the Agent board workspace mode opens projects on the agent board,
 // seeded as in chat-swarm-board.spec.ts. No LLM runs.
 test.describe("agent board workspace mode", () => {
   test.skip(
@@ -37,9 +37,15 @@ test.describe("agent board workspace mode", () => {
       await expect(views.getByRole("tab", { name: "Board" })).toHaveAttribute("aria-selected", "true", {
         timeout: 60_000,
       });
-      await expect(
-        page.getByRole("region", { name: "Agent board" }).getByRole("region", { name: "Swarm board" }),
-      ).toBeVisible();
+      const lines = page.getByRole("region", { name: "Agent board" });
+      await expect(lines.getByRole("button", { name: "Open Hero section, Done" })).toBeVisible();
+      // A line opens its window in the chat beside the board.
+      await lines.getByRole("button", { name: "Open Hero section, Done" }).click();
+      const hero = page.getByRole("region", { name: "Hero section", exact: true });
+      await expect(hero.getByText("Added the hero section.")).toBeVisible();
+      await expect(lines).toBeVisible();
+      await hero.getByRole("button", { name: "Back to Page sections" }).click();
+      await page.getByRole("button", { name: "Back to orchestrator" }).click();
       await expect(views.getByRole("tab", { name: "Code" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Open code for this session" })).toBeVisible();
 
