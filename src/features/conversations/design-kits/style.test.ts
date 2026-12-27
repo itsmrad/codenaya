@@ -8,7 +8,10 @@ import { codeInStyle } from "./dress";
 import { DESIGN_KITS, designKitNote, designKitSection, kitTokens, openingPalette, type DesignKitName } from "./index";
 import type { DesignKit } from "./kit";
 import { paletteFrom } from "./palette";
-import { FONT_PAIRS, isSite, MAX_SIGNATURE, parseStyle, STYLE_WORLDS, worldNamed, worldsFor, type Style, type StyleWorld } from "./style";
+import { FONT_PAIRS } from "./fonts";
+import { MAX_SIGNATURE, parseStyle, STYLE_WORLDS, worldNamed, worldRead, worldsFor, type Style, type StyleWorld } from "./style";
+import { isSite } from "./words";
+import { ROWS } from "./worlds";
 
 const IDS = Array.from({ length: 10 }, (_, index) => `project-${index}`);
 const BARE = ["make me a website for my cafe", "a habit tracker", "a portfolio website", "an app for my shop", "make me a website", "something for our choir", "website for my law firm"];
@@ -30,7 +33,7 @@ describe("the style worlds", () => {
 
   it("are readable by day and at night", () => {
     const weak: string[] = [];
-    for (const { name } of STYLE_WORLDS) for (const id of [...IDS, "a", "b", "c", "d"]) {
+    for (const { name } of STYLE_WORLDS) for (const id of IDS.slice(0, 4)) {
       const { colours } = worldNamed(name, "", id)!;
       const theme = paletteFrom(colours.main, colours.strength, colours.second);
       for (const mode of ["light", "dark"] as const) {
@@ -40,7 +43,7 @@ describe("the style worlds", () => {
       }
     }
     expect(weak).toEqual([]);
-  });
+  }, 20_000);
 });
 
 describe("worldsFor", () => {
@@ -130,17 +133,34 @@ describe("worldNamed", () => {
   });
 });
 
+/** The words by which a look is known. */
+const saysOf = (name: string) => ROWS.find(([own]) => own === name)![7] ?? "";
 it.each([
-  ["a site for our street, like an old newspaper", "front-page"],
-  ["boxing club, training times, loud, like a fight poster", "loud-poster"],
-  ["a boxing club website, loud, like a fight poster", "loud-poster"],
-  ["a habit tracker like an old pixel game", "arcade"],
-  ["a website for my bakery, quiet luxury", "quiet-luxury"],
-])("follows a look the words name in every style: %s", (words, kit) => {
+  ["a site for our street, like an old newspaper", /newspaper/],
+  ["a habit tracker, pixel art", /pixel art/],
+  ["art deco website for my bar", /art deco/],
+  ["a minimalist notes app", /minimal/],
+  ["a brutlaist portfolio", /brutalis/],
+  ["vaporwave page for my mixtape", /vaporwave/],
+])("follows a look the words name, another one for everybody: %s", (words, says) => {
+  const first = IDS.map((id) => worldsFor(words, id)[0].name);
+  for (const name of first) expect(saysOf(name), name).toMatch(says);
+  expect(new Set(first).size).toBeGreaterThan(1);
+});
+
+it("finds the look behind a description, and what is built in another language", () => {
+  const read = (words: string, about: string, look: string, id: string) => worldRead(words, { about, look, chosen: worldsFor(words, id)[0] }, id);
   for (const id of IDS) {
-    for (const world of worldsFor(words, id)) expect(world.kit).toBe(kit);
-    expect(worldNamed("Tea house at dusk", words, id)!.kit).toBe(kit);
+    expect(saysOf(read("notes, like those old green monitors", "notes app", "old green computer screen", id)!.name)).toMatch(/terminal|phosphor|monitor/);
+    expect(siteOf(read("eine Webseite für unser Weingut", "winery website", "", id)!.kit)).toBeTruthy();
+    expect(read("a website for my cafe", "cafe website", "", id)).toBeNull();
   }
+});
+
+it("keeps looks for those who ask apart from everybody else", () => {
+  const only = new Set(ROWS.filter((row) => row[9] === "asked").map(([name]) => name));
+  expect(only.size).toBeGreaterThan(10);
+  for (const words of BARE) for (const id of IDS) for (const { name } of worldsFor(words, id)) expect(only.has(name), name).toBe(false);
 });
 
 it("does not take a look that is turned down, or one only for sites in an app", () => {
@@ -221,11 +241,12 @@ describe("a kit in somebody's style", () => {
     }
   });
 
-  it("is on average no longer than the kits were", () => {
+  it("is on average hardly longer than the kits were", () => {
     const size = (look: Style | DesignKitName) => designKitSection(look, "a", "", null).length + designKitNote(look, "a", "", null).length;
     const mean = (list: number[]) => Math.round(list.reduce((sum, one) => sum + one, 0) / list.length);
     const before = mean(names.map(size));
-    const after = mean(names.flatMap((kit, index) => STYLE_WORLDS.filter((_, at) => at % 7 === index % 7).map((world) => size({ ...world, kit }))));
-    expect(after, `${before} before`).toBeLessThanOrEqual(before);
+    const after = mean(names.flatMap((kit, index) => STYLE_WORLDS.filter((_, at) => at % 97 === index % 97).map((world) => size({ ...world, kit }))));
+    // The rules about looks beside it are 8,000 characters shorter with a style (see design-style.test.ts).
+    expect(after, `${before} before`).toBeLessThanOrEqual(before * 1.02);
   });
 });

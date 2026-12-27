@@ -51,15 +51,18 @@ export const asks = (words: string, name: RegExp) =>
     return at >= 0 && !NEGATION.test(clause.slice(0, at));
   });
 
+/** Looks that are made of purple and of colours that run into each other: who names one wants them. */
+export const LOOKS_OF_BOTH = /\b(?:vapou?r ?wave|synth ?wave|out ?run|aurora|holograph\w*|iridescen\w+)\b/i;
+
 /**
  * The lines with a banned look, as "path:line: text". `userWords` is all the
  * user wrote for this app; what it asks for is allowed.
  */
 export const bannedStyles = (files: ProjectFile[], userWords: string): string[] => {
   const purple = !asks(userWords, /\b(?:purple|violet|indigo|lilac|lavend[ae]r|plum|magenta|fuchsia|mauve|wisteria|orchid|periwinkle|aubergine|eggplant|amethyst|baingani|jamuni|beguni)/i) &&
-    !everyColour(userWords).some(isPurple);
-  const gradient = !asks(userWords, /\bgradient/i);
-  const blob = !asks(userWords, /\b(?:glow|blob|blur)/i);
+    !asks(userWords, LOOKS_OF_BOTH) && !everyColour(userWords).some(isPurple);
+  const gradient = !asks(userWords, /\bgradient/i) && !asks(userWords, LOOKS_OF_BOTH);
+  const blob = !asks(userWords, /\b(?:glow|blob|blur|aurora)/i);
   const found: string[] = [];
   for (const { path, content } of files) {
     if (!SOURCE_FILE.test(path)) continue;

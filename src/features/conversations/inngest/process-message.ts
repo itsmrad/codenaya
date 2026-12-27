@@ -22,7 +22,7 @@ import {
 } from "./constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { designKitNote, designKitSection, isDesignKit, pickDesignKit } from "../design-kits";
-import { parseStyle, worldNamed, worldsFor, type Style } from "../design-kits/style";
+import { parseStyle, STYLE_WORLDS, worldNamed, worldRead, worldsFor, type Style } from "../design-kits/style";
 import { createSearchFilesTool } from './tools/search-files';
 import { createReadFilesTool } from './tools/read-files';
 import { createListFilesTool } from './tools/list-files';
@@ -908,11 +908,12 @@ export const processMessage = inngest.createFunction(
         return null;
       }))) || [];
     const picked = composes && pickedWorld ? worldNamed(pickedWorld.name, words, pickedWorld.seed) : null;
-    const worlds = picked ? [picked] : !reads ? [] : worldsFor(words, projectId, recentStyles.flatMap((used) => Object.values(used)), STARTING_WORLDS);
+    const recent = recentStyles.flatMap((used) => Object.values(used));
+    const worlds = picked ? [picked] : !reads ? [] : worldsFor(words, projectId, recent, STARTING_WORLDS);
     // What the person means (feeling, wishes, look), read once an app is to be started: nothing is built yet, or only the starter.
     const readPerson = async (): Promise<Reading | null> => {
       try {
-        const read = parseReading(await askSmallModel(READING_AGENT_NAME, readingPrompt(worlds), words, "record-reading-usage"), worlds);
+        const read = parseReading(await askSmallModel(READING_AGENT_NAME, readingPrompt(worlds), words, "record-reading-usage"), worlds, (said) => worldRead(words, said, projectId, recent));
         // A saved theme already holds the colours they picked.
         return read && projectTheme ? { ...read, coloursAsked: false } : read;
       } catch (error) {
@@ -932,7 +933,7 @@ export const processMessage = inngest.createFunction(
     const designKit = style?.kit ?? pickedKit;
     if (style) {
       // Only a name of ours is kept, nothing a model or the user wrote.
-      const world = worlds.find(({ name }) => name === style.name)?.name;
+      const world = STYLE_WORLDS.find(({ name }) => name === style.name)?.name;
       await step.run("save-style-used", () =>
         convex.mutation(api.system.saveStyleUsed, { internalKey, projectId, style: { kit: style.kit, fonts: style.fonts, ...(world ? { world } : {}) } })
           .catch((error) => { console.error("[process-message] saving the style failed", error); }));

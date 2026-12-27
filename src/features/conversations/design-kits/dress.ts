@@ -1,4 +1,5 @@
-import { FONT_PAIRS, type FontPairName, type Style } from "./style";
+import { FONT_PAIRS, NARROW, WIDE, type FontPairName } from "./fonts";
+import type { Style } from "./style";
 
 /** Each kind of part: what the agent reads about it. The code below is changed to match. */
 const SAYS = {
@@ -12,8 +13,6 @@ const SAYS = {
 } satisfies { [Part in "corners" | "lines" | "depth" | "space"]: Record<Style[Part], string> };
 
 const RADIUS = { sharp: "0rem", soft: "0.625rem", round: "1.5rem" };
-/** Headings in these run out of a phone at the size of a normal face. */
-const WIDE: readonly FontPairName[] = ["unbounded", "bungee", "orbitron", "chango", "syne", "space-mono", "jetbrains-mono", "ibm-plex-mono", "special-elite", "titan-one", "shrikhand", "alfa-slab-one", "archivo-black", "limelight", "rye", "cinzel"];
 
 const shadow = (value: string) => `border: 0; box-shadow: ${value};`;
 /** What the class `surface` means for the depths no utility class has. */
@@ -102,7 +101,7 @@ export const radiusOf = ({ corners }: Style) => RADIUS[corners];
 /** What goes into the theme file beside the tokens. */
 export const cssOf = ({ texture, fonts, depth }: Style) =>
   // Big names in a list or a link are headings to the eye, whatever their tag.
-  `${oneWeight(fonts) ? "* { font-synthesis: none; }\n" : ""}h1, h2, h3, [class*="[clamp"] { font-family: var(--font-display); overflow-wrap: break-word; }${TILES[texture] ? `\nbody { background-image: ${TILES[texture]}; }` : ""}${[GROUNDS[texture], SURFACES[depth]].filter(Boolean).map((css) => `\n${css}`).join("")}${texture === "plain" ? "" : "\nNo bg-background wrappers over it."}${WIDE.includes(fonts) ? "\nWide face: headings a third smaller." : ""}`;
+  `${oneWeight(fonts) ? "* { font-synthesis: none; }\n" : ""}h1, h2, h3, [class*="[clamp"] { font-family: var(--font-display); overflow-wrap: break-word; }${TILES[texture] ? `\nbody { background-image: ${TILES[texture]}; }` : ""}${[GROUNDS[texture], SURFACES[depth]].filter(Boolean).map((css) => `\n${css}`).join("")}${texture === "plain" ? "" : "\nNo bg-background wrappers over it."}${WIDE.includes(fonts) ? "\nWide face: headings a third smaller." : NARROW.includes(fonts) ? "\nNarrow face: headings a third larger." : ""}`;
 
 /** The parts in words, and the one idea as data. */
 export const styleLines = (style: Style) =>

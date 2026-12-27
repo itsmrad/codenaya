@@ -38,6 +38,9 @@ const until = ([l, c, h]: Tone, step: number, on: string[], ratio = READABLE): s
 };
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
+/** How different two tones are to the eye: 0.02 is hardly seen. */
+const apart = ([l1, c1, h1]: Tone, [l2, c2, h2]: Tone) => Math.sqrt((l1 - l2) ** 2 + c1 ** 2 + c2 ** 2 - 2 * c1 * c2 * Math.cos(((h1 - h2) * Math.PI) / 180));
+
 /** Also the pale lilacs that are too faint for `isPurple`. */
 const leansPurple = (hex: string) => {
   const [, chroma, hue] = toOklch(hex);
@@ -49,6 +52,7 @@ const leansPurple = (hex: string) => {
  * soft: the page and its large areas are tones of it, nothing is deep or glaring; it starts light.
  * normal: it is the accent, as named, on calm surfaces.
  * strong: the same accent, with a page tinted by it and full fields.
+ * full: the page itself is that colour, by day.
  * `second` is the first field; next to a pale or black main colour, which is a ground, it is the accent.
  */
 export const paletteFrom = (main: string, strength: Colours["strength"], second?: string): KitTheme => {
@@ -78,6 +82,8 @@ export const paletteFrom = (main: string, strength: Colours["strength"], second?
     const [l, c, h] = toOklch(hex);
     return c < 0.1 && l < 0.78 ? hexOf([0.82, c, h]) : readable(hex);
   };
+  /** Taking the purple out can make it muddy again. */
+  const clean = (hex: string): string => { const next = plain(field(hex)); return next === hex ? hex : clean(next); };
   /** Black lifted is a plain grey, and no field. */
   const inky = (hex: string) => toOklch(hex)[0] < 0.3 && toOklch(hex)[1] < 0.04;
   const fieldL = soft ? [0.9, 0.87, 0.92, 0.84, 0.89] : [0.8, 0.84, 0.88, 0.76, 0.86];
@@ -89,7 +95,7 @@ export const paletteFrom = (main: string, strength: Colours["strength"], second?
   const own = soft ? hexOf(leadTint(clamp(leadL, 0.86, 0.92), 0.08)) : lead;
   const rest = [...others.slice(1), others[0]];
   const fields = [...(given.some(inky) ? rest.splice(0, 1) : given), // White on a white page is no field.
-    ...(pale && !swap && !soft ? [] : [own]), ...rest].filter((hex) => !inky(hex)).slice(0, 5).map(field).map(plain);
+    ...(pale && !swap && !soft ? [] : [own]), ...rest].filter((hex) => !inky(hex)).slice(0, 5).map(clean);
 
   const onto = (accent: string, tones: string[]) => tones.find((tone) => contrastRatio(tone, accent) >= READABLE);
   /** The accent as named where some text reads on it, else moved a little. */
@@ -122,21 +128,43 @@ export const paletteFrom = (main: string, strength: Colours["strength"], second?
     };
   }
 
-  const strong = strength === "strong";
+  if (strength === "full" && !pale && !black) {
+    // A middling colour moves to where text reads on it, whichever way is shorter.
+    const [up, down] = [until([mainL, mainC, mainH], 0.01, [FIELD_TEXT], 7), until([mainL, mainC, mainH], -0.01, ["#FFFFFF"], 5.6)];
+    const inked = toOklch(up)[0] - mainL <= mainL - toOklch(down)[0];
+    const ground = plain(inked ? up : down);
+    const [groundL, groundC] = toOklch(ground);
+    const surface = plain(hexOf([inked ? 0.975 : groundL - 0.07, inked ? 0.012 : groundC, mainH]));
+    const papers = [ground, surface];
+    const text = inked ? plain(until(tint(0.22, 0.04), -0.01, papers, 6.8)) : "#FFFFFF";
+    const quiet = plain(until(tint(inked ? 0.38 : 0.88, 0.04), inked ? -0.01 : 0.01, papers));
+    const on = second && onto(second, ["#FFFFFF", text, FIELD_TEXT]);
+    return {
+      light: [ground, surface, text, quiet, ...(second && on && weakest(second, papers) >= 3 ? [second.toUpperCase(), on] as const : [text, inked ? surface : ground] as const)],
+      dark: paletteFrom(main, "strong", second).dark,
+      // A field in the colour of the page is none.
+      fields: [...given, hexOf([0.95, Math.min(0.045, mainC), mainH]), ...rest, ...[150, 210, 120].map((turn) => hexOf([0.9, 0.09, mainH + turn]))].filter((hex) => !inky(hex) && (purple || !leansPurple(hex))).map(clean).filter((hex) => apart(toOklch(hex), toOklch(ground)) >= 0.09).slice(0, 5),
+      first: "light",
+    };
+  }
+
+  const strong = strength !== "normal";
   const ground = plain(hexOf(pale ? [Math.max(mainL, 0.94), mainC, mainH] : tint(strong ? 0.94 : 0.985, strong ? 0.045 : 0.006)));
   const surface = plain(hexOf(tint(strong || pale ? 0.985 : 1, strong || pale ? 0.012 : 0)));
   const papers = [ground, surface, ...fields.filter((hex) => contrastRatio(FIELD_TEXT, hex) > 8)];
   const text = plain(until(tint(0.24, 0.035), -0.01, papers, 7));
   const quiet = plain(until(tint(0.48, 0.03), -0.01, papers, 4.9));
-  const night = plain(hexOf(tint(strong ? 0.2 : 0.18, strong ? 0.035 : 0.01)));
-  const nightSurface = plain(hexOf(tint(strong ? 0.26 : 0.235, strong ? 0.045 : 0.014)));
+  // Bottle green or navy, strong, is the dark page itself.
+  const deep = strong && mainL < 0.36 && mainC >= 0.04;
+  const night = plain(hexOf(deep ? [mainL, mainC, mainH] : tint(strong ? 0.2 : 0.18, strong ? 0.035 : 0.01)));
+  const nightSurface = plain(hexOf(deep ? [mainL + 0.06, mainC, mainH] : tint(strong ? 0.26 : 0.235, strong ? 0.045 : 0.014)));
   const nightText = plain(hexOf(tint(0.95, 0.01)));
   // White or cream alone cannot be a button on a white page, nor black on a black one: there the text's tone is it.
   const day: [string, string] = pale && !swap ? [text, ground]
     : black ? [main.toUpperCase(), (second && onto(main, [second])) || "#FFFFFF"]
     : accentOf([leadL, leadC, leadH], -0.01, ["#FFFFFF", text, FIELD_TEXT], [ground], 1.25);
   const evening: [string, string] = black && !swap ? [nightText, night]
-    : accentOf(black ? toOklch(second!) : [leadL, leadC, leadH], 0.01, ["#FFFFFF", night, FIELD_TEXT], [night, nightSurface], 3);
+    : accentOf(black || (deep && second) ? toOklch(second!) : [leadL, leadC, leadH], 0.01, ["#FFFFFF", night, FIELD_TEXT], [night, nightSurface], 3);
   return {
     light: [ground, surface, text, quiet, ...day],
     dark: [night, nightSurface, nightText, plain(until(tint(0.74, 0.02), 0.01, [night, nightSurface], 5.2)), ...evening],
