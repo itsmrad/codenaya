@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 // Vendor names arrive in any case ("OpenAI", "openai"); match them lowercased.
 const ICONS: Record<string, IconType> = {
   openai: SiOpenai,
+  chatgpt: SiOpenai,
   anthropic: SiAnthropic,
   google: SiGooglegemini,
   gemini: SiGooglegemini,

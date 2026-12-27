@@ -142,6 +142,8 @@ export const aiProviderValidator = v.union(
   v.literal("anthropic"),
   v.literal("groq"),
   v.literal("custom"),
+  // A ChatGPT account the user signed in with, not a key (ADR 0025).
+  v.literal("chatgpt"),
 );
 
 /** Providers the Codenaya platform key can run on (`NEXT_PUBLIC_AI_PROVIDER`). */
@@ -599,6 +601,8 @@ export const messageEndingValidator = v.union(
   v.literal("build_unverified"),
   // Its files were put back to how they were before it.
   v.literal("undone"),
+  // The usage limit of the user's ChatGPT plan.
+  v.literal("plan_limit"),
 );
 
 /** What the agent asks about first: only deletions, or every change. */
@@ -1630,6 +1634,17 @@ export default defineSchema({
     modelIds: v.optional(v.array(v.string())),
     // Pictures the agent may make on this key in one run. Unset is off.
     imagesPerRun: v.optional(v.number()),
+    // ChatGPT only: the account's models, as OpenAI lists them.
+    models: v.optional(v.array(v.object({ id: v.string(), label: v.string() }))),
+    // ChatGPT only. The sealed secret holds the tokens; `secretRef` changes with them.
+    chatgpt: v.optional(v.object({
+      // OpenAI's id of the account at this client. Never shown.
+      subject: v.string(),
+      clientId: v.string(),
+      accessExpiresAt: v.number(),
+      // One refresh at a time: OpenAI's refresh tokens work once.
+      refreshLease: v.optional(v.object({ id: v.string(), expiresAt: v.number() })),
+    })),
 
     ...sealedKeyFields,
     status: keyStatusValidator,

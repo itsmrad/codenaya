@@ -45,6 +45,8 @@ const CLOSED_POLL_INTERVAL_MS = 400;
 const POPUP_WIDTH = 620;
 const POPUP_HEIGHT = 780;
 
+const START_URL = "/api/integrations/oauth/start";
+
 const FALLBACK_ERROR =
   "Unable to start the sign-in flow. Please try again.";
 
@@ -159,12 +161,13 @@ const readStartError = async (error: unknown): Promise<string> => {
 export const requestAuthorizationUrl = async (
   popup: Pick<Window, "close">,
   body: { providerId: string; projectId?: string; connectionId?: string },
+  startUrl = START_URL,
 ): Promise<
   { ok: true; authorizationUrl: string } | { ok: false; error: string }
 > => {
   try {
     const result = await ky
-      .post("/api/integrations/oauth/start", {
+      .post(startUrl, {
         json: body,
         timeout: START_TIMEOUT_MS,
       })
@@ -204,7 +207,8 @@ export interface UseOAuthPopupResult {
   reset: () => void;
 }
 
-export const useOAuthPopup = (): UseOAuthPopupResult => {
+/** `startUrl`: the route that prepares the sign-in, when it is not an integration's. */
+export const useOAuthPopup = (startUrl = START_URL): UseOAuthPopupResult => {
   const [state, setState] = React.useState<OAuthPopupState>("idle");
   const [error, setError] = React.useState<string | null>(null);
 
@@ -295,7 +299,7 @@ export const useOAuthPopup = (): UseOAuthPopupResult => {
         providerId,
         projectId,
         connectionId,
-      });
+      }, startUrl);
       if (!started.ok) {
         settle("error", started.error);
         return;
@@ -345,7 +349,7 @@ export const useOAuthPopup = (): UseOAuthPopupResult => {
 
       popup.location.href = started.authorizationUrl;
     },
-    [settle],
+    [settle, startUrl],
   );
 
   return { state, error, start, reset };

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import { DEFAULT_AGENT_MODEL_ID } from "../src/features/conversations/agent-models";
-import { AI_PROVIDERS, IMAGES_PER_RUN_OPTIONS, MAX_MODEL_ID_LENGTH, modelIdsFor } from "../src/features/ai-providers/registry";
+import { AI_PROVIDERS, CHATGPT_PROVIDER, IMAGES_PER_RUN_OPTIONS, MAX_MODEL_ID_LENGTH, type ProviderModel, modelIdsFor } from "../src/features/ai-providers/registry";
 import { Doc, Id } from "./_generated/dataModel";
 import { MutationCtx, QueryCtx, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
@@ -26,6 +26,8 @@ export interface AiProviderKeySummary {
   label: string;
   baseUrl?: string;
   modelIds?: string[];
+  /** A ChatGPT account's models. */
+  models?: ProviderModel[];
   maskedPreview: string;
   fingerprint?: string;
   status: Doc<"aiProviderKeys">["status"];
@@ -45,6 +47,7 @@ export function toKeySummary(doc: Doc<"aiProviderKeys">): AiProviderKeySummary {
     label: doc.label,
     baseUrl: doc.baseUrl,
     modelIds: doc.modelIds,
+    models: doc.models,
     maskedPreview: doc.maskedPreview,
     fingerprint: doc.fingerprint,
     status: doc.status,
@@ -103,22 +106,29 @@ export const list = query({
 });
 
 /** Deletes a key. A default that pointed at it falls back to the platform. */
+async function deleteKey(ctx: MutationCtx, { _id: keyId, userId }: Doc<"aiProviderKeys">) {
+  await ctx.db.delete("aiProviderKeys", keyId);
+
+  const preferences = await getPreferencesRow(ctx, userId);
+  if (preferences?.defaultKeyId === keyId) {
+    await ctx.db.patch("userAiPreferences", preferences._id, {
+      defaultKeyId: undefined,
+      defaultModelId: DEFAULT_AGENT_MODEL_ID,
+      updatedAt: Date.now(),
+    });
+  }
+}
+
 export const remove = mutation({
   args: { keyId: v.id("aiProviderKeys") },
   handler: async (ctx, { keyId }) => {
     const identity = await verifyAuth(ctx);
-    await assertKeyOwner(ctx, keyId, identity.subject);
-
-    await ctx.db.delete("aiProviderKeys", keyId);
-
-    const preferences = await getPreferencesRow(ctx, identity.subject);
-    if (preferences?.defaultKeyId === keyId) {
-      await ctx.db.patch("userAiPreferences", preferences._id, {
-        defaultKeyId: undefined,
-        defaultModelId: DEFAULT_AGENT_MODEL_ID,
-        updatedAt: Date.now(),
-      });
+    const key = await assertKeyOwner(ctx, keyId, identity.subject);
+    // Only the Next server can open its tokens, and so end the session at OpenAI.
+    if (key.provider === CHATGPT_PROVIDER) {
+      throw appError("INVALID_ARGUMENT", "Disconnect ChatGPT instead of deleting it");
     }
+    await deleteKey(ctx, key);
   },
 });
 
@@ -161,6 +171,168 @@ export const setPreferences = mutation({
         ...fields,
       });
     }
+  },
+});
+
+// ─── ChatGPT accounts (ADR 0025) ───
+//
+// A user has at most one. The Next server signs in, seals the tokens and
+// refreshes them; these functions only keep the row.
+
+const sealedTokens = {
+  secretRef: v.string(),
+  kekProvider: v.string(),
+  kekKeyId: v.string(),
+  wrappedDek: v.string(),
+  ciphertext: v.string(),
+  iv: v.string(),
+  authTag: v.string(),
+};
+
+const chatGptRow = (ctx: QueryCtx, userId: string) =>
+  ctx.db
+    .query("aiProviderKeys")
+    .withIndex("by_user_and_provider", (q) => q.eq("userId", userId).eq("provider", CHATGPT_PROVIDER))
+    .unique();
+
+/** The user's ChatGPT row with its sealed tokens. */
+export const getChatGpt = query({
+  args: { internalKey: v.string(), userId: v.string() },
+  handler: async (ctx, { internalKey, userId }): Promise<Doc<"aiProviderKeys"> | null> => {
+    validateInternalKey(internalKey);
+    return await chatGptRow(ctx, userId);
+  },
+});
+
+/** Stores a finished sign-in. Another account than the connected one changes nothing. */
+export const saveChatGpt = mutation({
+  args: {
+    internalKey: v.string(),
+    userId: v.string(),
+    /** The account's email, or a stand-in: what the owner sees. */
+    account: v.string(),
+    subject: v.string(),
+    clientId: v.string(),
+    accessExpiresAt: v.number(),
+    models: v.array(v.object({ id: v.string(), label: v.string() })),
+    ...sealedTokens,
+  },
+  returns: v.union(v.literal("saved"), v.literal("other_account")),
+  handler: async (ctx, { internalKey, userId, account, subject, clientId, accessExpiresAt, models, ...sealed }) => {
+    validateInternalKey(internalKey);
+    const existing = await chatGptRow(ctx, userId);
+    if (existing && existing.chatgpt?.subject !== subject) return "other_account";
+
+    const now = Date.now();
+    const fields = {
+      ...sealed,
+      models,
+      maskedPreview: account,
+      // Without a lease: a refresh under way can't put the old tokens back.
+      chatgpt: { subject, clientId, accessExpiresAt },
+      status: "active" as const,
+      statusMessage: undefined,
+      lastTestedAt: now,
+      updatedAt: now,
+    };
+    if (existing) await ctx.db.patch("aiProviderKeys", existing._id, fields);
+    else {
+      await ctx.db.insert("aiProviderKeys", {
+        ...fields, userId, provider: CHATGPT_PROVIDER, label: AI_PROVIDERS[CHATGPT_PROVIDER].label, createdAt: now,
+      });
+    }
+    return "saved";
+  },
+});
+
+/** Stores what OpenAI lists for the account now. */
+export const setChatGptModels = mutation({
+  args: {
+    internalKey: v.string(),
+    keyId: v.id("aiProviderKeys"),
+    models: v.array(v.object({ id: v.string(), label: v.string() })),
+  },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, keyId, models }) => {
+    validateInternalKey(internalKey);
+    const key = await ctx.db.get("aiProviderKeys", keyId);
+    if (key?.provider === CHATGPT_PROVIDER) await ctx.db.patch("aiProviderKeys", keyId, { models });
+    return null;
+  },
+});
+
+/**
+ * Lets one caller refresh the tokens it read as `secretRef`. "changed" when they were replaced
+ * since, "busy" while another caller holds the lease.
+ */
+export const claimChatGptRefresh = mutation({
+  args: {
+    internalKey: v.string(),
+    keyId: v.id("aiProviderKeys"),
+    secretRef: v.string(),
+    leaseId: v.string(),
+    leaseMs: v.number(),
+  },
+  returns: v.union(v.literal("acquired"), v.literal("busy"), v.literal("changed")),
+  handler: async (ctx, { internalKey, keyId, secretRef, leaseId, leaseMs }) => {
+    validateInternalKey(internalKey);
+    const key = await ctx.db.get("aiProviderKeys", keyId);
+    if (!key?.chatgpt || key.secretRef !== secretRef) return "changed";
+    const now = Date.now();
+    if (key.chatgpt.refreshLease && key.chatgpt.refreshLease.expiresAt > now) return "busy";
+    await ctx.db.patch("aiProviderKeys", keyId, {
+      chatgpt: { ...key.chatgpt, refreshLease: { id: leaseId, expiresAt: now + leaseMs } },
+    });
+    return "acquired";
+  },
+});
+
+/**
+ * Ends a refresh: with new tokens, with nothing (OpenAI could not be asked), or because the
+ * sign-in is over. False when the caller's lease is gone, and then nothing changes.
+ */
+export const endChatGptRefresh = mutation({
+  args: {
+    internalKey: v.string(),
+    keyId: v.id("aiProviderKeys"),
+    leaseId: v.string(),
+    outcome: v.union(
+      v.object({ kind: v.literal("refreshed"), accessExpiresAt: v.number(), ...sealedTokens }),
+      v.object({ kind: v.literal("failed") }),
+      v.object({ kind: v.literal("signed_out") }),
+    ),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, { internalKey, keyId, leaseId, outcome }) => {
+    validateInternalKey(internalKey);
+    const key = await ctx.db.get("aiProviderKeys", keyId);
+    if (!key?.chatgpt || key.chatgpt.refreshLease?.id !== leaseId) return false;
+    const chatgpt = { ...key.chatgpt, refreshLease: undefined };
+    if (outcome.kind === "refreshed") {
+      const { accessExpiresAt, secretRef, kekProvider, kekKeyId, wrappedDek, ciphertext, iv, authTag } = outcome;
+      await ctx.db.patch("aiProviderKeys", keyId, {
+        secretRef, kekProvider, kekKeyId, wrappedDek, ciphertext, iv, authTag,
+        chatgpt: { ...chatgpt, accessExpiresAt },
+      });
+    } else {
+      await ctx.db.patch("aiProviderKeys", keyId, {
+        chatgpt,
+        ...(outcome.kind === "signed_out" && { status: "invalid" as const, statusMessage: "The sign-in has ended." }),
+      });
+    }
+    return true;
+  },
+});
+
+/** Deletes the user's ChatGPT row, tokens included. */
+export const deleteChatGpt = mutation({
+  args: { internalKey: v.string(), userId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, userId }) => {
+    validateInternalKey(internalKey);
+    const key = await chatGptRow(ctx, userId);
+    if (key) await deleteKey(ctx, key);
+    return null;
   },
 });
 

@@ -42,6 +42,7 @@ import {
   utilityModel,
 } from "../platform";
 import {
+  CHATGPT_PROVIDER,
   modelAcceptsImages,
   modelIdsFor,
   runModelLabel,
@@ -49,6 +50,9 @@ import {
 } from "../registry";
 import { buildAgentKitModel, withEffort } from "./agentkit-model";
 import { assertSafeProviderBaseUrl } from "./base-url";
+import { CHATGPT_OFF_MESSAGE, checkChatGpt } from "./chatgpt/access";
+import { chatGptConfig } from "./chatgpt/config";
+import { chatGptRunModel, planFailureReply, readForRun } from "./chatgpt/plan-model";
 import {
   AI_NOT_CONFIGURED_MESSAGE,
   isPlatformConfigured,
@@ -56,6 +60,7 @@ import {
   platformCatalog,
   platformKeyRefused,
 } from "./platform-model";
+import { ProviderKeyError } from "./provider-key-error";
 import { openProviderKey } from "./sealed-key";
 import { OUT_OF_CREDIT_PATTERN, isOutOfCredit, testConnection } from "./test-connection";
 import { api } from "../../../../convex/_generated/api";
@@ -344,6 +349,9 @@ export async function validateModelChoice({
   if (!modelIdsFor(key).includes(modelId)) {
     throw new ModelChoiceError("Model is not available for this key", 400);
   }
+  if (key.provider === CHATGPT_PROVIDER && !chatGptConfig()) {
+    throw new ModelChoiceError(CHATGPT_OFF_MESSAGE, 400);
+  }
 
   const label = runModelLabel(modelId, key);
   if (withImages && !modelAcceptsImages(modelId, key)) {
@@ -442,14 +450,17 @@ export async function takePromoRun({
   };
 }
 
-/** A run's key could not be used. `message` is written as the assistant reply. */
-export class ProviderKeyError extends Error {}
-
-export { KEY_FAILURE_SUFFIX, RUN_IMAGES_REFUSED_MESSAGE };
+export { KEY_FAILURE_SUFFIX, ProviderKeyError, RUN_IMAGES_REFUSED_MESSAGE };
 
 export const keyFailureMessage = (reason: string) =>
   `${reason} Update it in [Settings → AI providers](${AI_PROVIDERS_SETTINGS_PATH}) and try again. ` +
   KEY_FAILURE_SUFFIX;
+
+/** The reply when the provider refuses the user's key itself. */
+export const keyRejectedReply = (key: Pick<Doc<"aiProviderKeys">, "provider" | "label">) =>
+  key.provider === CHATGPT_PROVIDER
+    ? planFailureReply("sign_in")
+    : keyFailureMessage(`Your ${key.label} key was rejected by the provider.`);
 
 type AgentKitModel = ReturnType<typeof buildAgentKitModel>;
 
@@ -478,7 +489,7 @@ export async function resolveWorkerModel({ role, ...args }: Parameters<typeof re
 
 export interface RunModel {
   /** Set for runs on the user's own key. Holds no key material. */
-  key?: Pick<Doc<"aiProviderKeys">, "_id" | "userId" | "label">;
+  key?: Pick<Doc<"aiProviderKeys">, "_id" | "userId" | "provider" | "label">;
   /** Set for runs on the platform's key alone: whose key it is. */
   platformProvider?: PlatformProviderId;
   /** The platform's key alone: whether its provider refuses it, for a retry (`platformKeyRefused`). */
@@ -627,14 +638,29 @@ export async function resolveRunModel({
     );
   }
   if (key.status === "invalid") {
-    throw new ProviderKeyError(
-      keyFailureMessage(`Your ${key.label} key was rejected by the provider.`),
-    );
+    throw new ProviderKeyError(keyRejectedReply(key));
   }
   if (!modelIdsFor(key).includes(choice.modelId)) {
     throw new ProviderKeyError(
       keyFailureMessage(`Your ${key.label} key no longer offers ${choice.modelId}.`),
     );
+  }
+
+  if (key.provider === CHATGPT_PROVIDER) {
+    if (!chatGptConfig()) throw new ProviderKeyError(keyFailureMessage(CHATGPT_OFF_MESSAGE));
+    const read = readForRun({ internalKey, keyId: key._id, projectId });
+    // An account's models have no small one we know of, so titles and repairs run on the picked one.
+    const build = () => chatGptRunModel({ internalKey, read, model: choice.modelId });
+    return {
+      key: { _id: key._id, userId: key.userId, provider: key.provider, label: key.label },
+      coding: build,
+      codingModel: { id: choice.modelId, label: runModelLabel(choice.modelId, key) },
+      title: build,
+      acceptsImages: modelAcceptsImages(choice.modelId, key),
+      metering: { source: "byok" },
+      // No clear answer is left for the inference itself, as below.
+      checkKey: async () => ({ rejected: !(await checkChatGpt({ internalKey, read }).catch(() => true)) }),
+    };
   }
 
   // The base URL was checked when the key was saved, but its host can since
@@ -665,7 +691,7 @@ export async function resolveRunModel({
   const titleModel = titleModelFor(key) ?? choice.modelId;
 
   return {
-    key: { _id: key._id, userId: key.userId, label: key.label },
+    key: { _id: key._id, userId: key.userId, provider: key.provider, label: key.label },
     coding: (temperature) => withEffort(build(codingModelId, temperature), { provider: key.provider, model: codingModelId, effort: choice.effort }),
     codingModel: { id: codingModelId, label: runModelLabel(codingModelId, key) },
     title: (temperature) => build(titleModel, temperature),

@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { PLATFORM_PROVIDER, keyGroupLabel, keyModels, pickerKeys } from "../registry";
+import { CHATGPT_PROVIDER, PLATFORM_PROVIDER, keyGroupLabel, keyModels, pickerKeys } from "../registry";
 import { resolveCatalogModel } from "../platform";
 import { fromChoiceValue, toChoiceValue } from "../model-choice";
 import { isUnsavedLockedDefault, usePlatformModelsOrCatalog, useSetAiPreferences } from "../hooks/use-ai-providers";
@@ -102,7 +102,7 @@ export const DefaultModelSelect = ({
       </Select>
       <p className="text-sm text-muted-foreground">
         {defaultKey
-          ? `Agent runs use your key "${defaultKey.label}" and consume no Codenaya credits.`
+          ? `Agent runs use ${defaultKey.provider === CHATGPT_PROVIDER ? "your ChatGPT plan" : `your key "${defaultKey.label}"`} and consume no Codenaya credits.`
           : "Agent runs use Codenaya's key and consume Codenaya credits."}
       </p>
     </div>

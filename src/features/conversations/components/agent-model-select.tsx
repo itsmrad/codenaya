@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  CHATGPT_PROVIDER,
   PLATFORM_PROVIDER,
   keyDisplayName,
   keyGroupLabel,
@@ -65,6 +66,8 @@ interface AgentModelSelectProps {
   footer?: ReactNode;
   /** Put each model's vendor mark before its name. */
   withIcons?: boolean;
+  /** Leave out the user's ChatGPT plan, for work it can't be used for. */
+  withoutPlan?: boolean;
 }
 
 /**
@@ -81,9 +84,10 @@ export const AgentModelSelect = ({
   header,
   footer,
   withIcons = false,
+  withoutPlan = false,
 }: AgentModelSelectProps) => {
   const icon = (vendor: string) => withIcons && <VendorIcon vendor={vendor} />;
-  const keys = useAiProviderKeys() ?? [];
+  const keys = (useAiProviderKeys() ?? []).filter(({ provider }) => !withoutPlan || provider !== CHATGPT_PROVIDER);
   const keyGroups = pickerKeys(keys, value.keyId);
   const selectedKey = keys.find((key) => key._id === value.keyId);
   const platform = usePlatformModelsOrCatalog();
