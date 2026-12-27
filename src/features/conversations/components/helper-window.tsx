@@ -14,7 +14,7 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { closeHelper, type OpenHelper } from "../hooks/use-open-helper";
 import { shouldEscapeCancelRun } from "../run-cancel";
 import { useChatDraft } from "../store/chat-drafts";
-import { helperStatus, type SwarmTask, swarmRowStart, swarmSelfCheckStatus } from "../swarm-status";
+import { helperStatus, type SwarmTask, swarmRowStart, swarmSelfCheckStatus, waitsForHelpers } from "../swarm-status";
 import { AgentRun, FileChip, MARGIN } from "./agent-run";
 import { UserMessage } from "./chat-message";
 import { RunPrompts } from "./chat-notices";
@@ -107,6 +107,7 @@ const HelperWindow = ({ message, tasks, task, lead, active, onBack, onOpenFile }
               <AgentRun
                 steps={task.steps}
                 added={helpersInRun(message, tasks, task.steps, task)}
+                waitsFor={waitsForHelpers(tasks, message.status ?? "completed", task)}
                 status={live ? "processing" : ended}
                 startedAt={swarmRowStart(task, status) ?? task._creationTime}
                 completedAt={task.endedAt}

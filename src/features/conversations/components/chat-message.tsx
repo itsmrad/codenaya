@@ -47,7 +47,7 @@ import { PlanEditor } from "./plan-editor";
 import { ReplyText } from "./reply-text";
 import { ShipCard } from "./ship-card";
 import { parseSuggestion } from "../suggestions";
-import { helperStatus, swarmSoloReason } from "../swarm-status";
+import { swarmSoloReason, waitsForHelpers } from "../swarm-status";
 import { helpersInRun } from "./helper-list";
 import type { RunCredits } from "../hooks/use-resend";
 import { RunEndingCard, endingCard } from "./run-ending-card";
@@ -433,7 +433,7 @@ export const AssistantMessage = ({
       proofTried={message.proofCheckedAt !== undefined}
       canFixPoints={isLast && Boolean(onRetry)}
       added={between}
-      waitsFor={helpers && tasks?.some((task) => ["queued", "running"].includes(helperStatus(task, status))) ? "helpers" : undefined}
+      waitsFor={tasks && waitsForHelpers(tasks, status)}
       status={status}
       startedAt={message._creationTime}
       completedAt={message.completedAt}

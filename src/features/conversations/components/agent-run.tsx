@@ -609,8 +609,8 @@ export const AgentRun = ({
 
   // A run that ended on a broken preview doesn't get the success state.
   const previewNote = previewErrorsNote(status, previewErrors?.count ?? 0);
-  // Offline, the steps are as old as the connection: they say nothing about the run.
-  const hint = live && !reconnecting ? runWaitHint({ startedAt, steps, now }) : undefined;
+  // Offline, the steps are as old as the connection: they say nothing about the run. Nor do they while others work.
+  const hint = live && !reconnecting && !waitsFor ? runWaitHint({ startedAt, steps, now }) : undefined;
 
   const plural = (count: number, one: string) => count > 0 && `${count} ${one}${count === 1 ? "" : "s"}`;
   const stepCount = plural(toolSteps.length, "step") || "0 steps";
