@@ -71,6 +71,13 @@ const expiresIn = (ms: number) => t.run(async (ctx) => {
 });
 
 describe("signing in", () => {
+  it("goes on from 127.0.0.1, where OpenAI sends it, to the localhost the user is signed in on", async () => {
+    const path = "/api/ai-providers/chatgpt/callback?code=a%2Bb&state=s";
+    // As Next.js calls it: the URL names the server's own host, only the header the one that was asked.
+    const response = await callback(new Request(`http://localhost:3000${path}`, { headers: { host: "127.0.0.1:3000" } }));
+    expect([response.status, response.headers.get("location")]).toEqual([307, `http://localhost:3000${path}`]);
+  });
+
   it("registers the app on localhost, stores the account sealed and lists its models", async () => {
     const { authorizationUrl } = await begin();
     const asked = Object.fromEntries(new URL(authorizationUrl).searchParams);

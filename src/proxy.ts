@@ -50,11 +50,11 @@ const withClerk = clerkMiddleware(
   { signInUrl: SIGN_IN_URL, signUpUrl: SIGN_UP_URL },
 );
 
-// Before Clerk, which would start a session of its own on the other host.
-const proxy: typeof withClerk = (request: NextRequest, event: NextFetchEvent) => {
-  const ownCallback = ownCallbackUrl(request);
-  return ownCallback ? NextResponse.redirect(ownCallback) : withClerk(request, event);
-};
+// Without Clerk, which would start a session of its own on the other host. The route redirects, not
+// this proxy: Next.js shortens a proxy's redirect to a path when it leads to the server's own address,
+// and the browser would stay on 127.0.0.1.
+const proxy: typeof withClerk = (request: NextRequest, event: NextFetchEvent) =>
+  ownCallbackUrl(request) ? NextResponse.next() : withClerk(request, event);
 export default proxy;
 
 export const config = {
