@@ -45,7 +45,7 @@ export const requestTitle = async (data: TitleEvent) => {
  */
 export const generateTitle = inngest.createFunction(
   { id: "generate-title", middleware: [InferenceGateMiddleware], triggers: [{ event: TITLE_EVENT }] },
-  async ({ event, step }) => {
+  async ({ event, step, attempt, maxAttempts = Infinity }) => {
     const { messageId, conversationId, projectId, model, request } = event.data as TitleEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
@@ -58,7 +58,7 @@ export const generateTitle = inngest.createFunction(
     const runModel = await resolveRunModel({ internalKey, projectId, choice: model });
     try {
       const { source, title: pricing } = runModel.metering;
-      const gate = createInferenceGate({ internalKey, projectId, messageId, source, part: "title" });
+      const gate = createInferenceGate({ internalKey, projectId, messageId, source, part: "title", lastTry: attempt + 1 >= maxAttempts });
       const titleAgent = createAgent({ name: "title-generator", system: TITLE_GENERATOR_SYSTEM_PROMPT, model: runModel.title(0) });
       const { output, raw } = await gate.run(() => titleAgent.run(request, { step }));
 

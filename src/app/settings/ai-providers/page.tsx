@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 
 import { AiProvidersSettings } from "@/features/ai-providers/components/ai-providers-settings";
+import { chatGptConfig } from "@/features/ai-providers/server/chatgpt/config";
 import { PlanLimitsProvider } from "@/features/billing/components/plan-limits";
 import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { SettingsHeader } from "@/features/settings/components/settings-header";
@@ -9,7 +10,7 @@ import { SettingsHeader } from "@/features/settings/components/settings-header";
 export const instant = false;
 
 const AiProvidersSettingsPage = async () => {
-  // Read the switch per request, not baked in at build.
+  // Read the switches per request, not baked in at build.
   await connection();
   return (
     <>
@@ -18,7 +19,7 @@ const AiProvidersSettingsPage = async () => {
         description="Bring your own API keys for the models your agent runs on."
       />
       <PlanLimitsProvider restrictFree={billingRolloutEnabled()}>
-        <AiProvidersSettings />
+        <AiProvidersSettings chatGpt={chatGptConfig() !== null} />
       </PlanLimitsProvider>
     </>
   );

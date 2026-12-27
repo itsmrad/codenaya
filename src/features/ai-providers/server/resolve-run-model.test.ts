@@ -918,7 +918,7 @@ describe("resolveRunModel (agent run)", () => {
       keyId: "key_1",
       projectId: "p1",
     });
-    expect(run.key).toEqual({ _id: "key_1", userId: "user_1", label: "Work key" });
+    expect(run.key).toEqual({ _id: "key_1", userId: "user_1", provider: "openai", label: "Work key" });
     // The summary carries no key material.
     expect(JSON.stringify(run.key)).not.toContain(SECRET);
     expect(target(run.coding(0.3))).toMatchObject({

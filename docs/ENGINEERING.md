@@ -353,3 +353,4 @@ if (notFound) return notFound;
 | [0020](adr/0020-server-message-queue.md) | Messages sent during a run wait on the server and start one after another |
 | [0021](adr/0021-web-push-alerts.md) | Alerts while Codenaya is closed: web push, sent from Convex |
 | [0024](adr/0024-answers-beside-a-run.md) | A question asked during a run is answered at once by a second, read-only run |
+| [0025](adr/0025-chatgpt-plan-runs.md) | Runs on a user's ChatGPT plan: a sealed, refreshed sign-in, called through the relay |

@@ -1,3 +1,4 @@
+import { CHATGPT_PROVIDER } from "@/features/ai-providers/registry";
 import { platformCatalog } from "@/features/ai-providers/server/platform-model";
 import {
   ModelChoiceError,
@@ -49,6 +50,10 @@ async function checkBotModel({ creditsPerRun, trigger, ...args }: {
     const { internalKey, userId } = args;
     if (runModel.keyId) {
       const key = await convex.query(api.system.getAiProviderKeyForUser, { internalKey, userId, keyId: runModel.keyId });
+      // OpenAI's rules say nothing of runs its user isn't there for, so there are none (ADR 0025).
+      if (key?.provider === CHATGPT_PROVIDER) {
+        return { refusal: refused("bot_chatgpt_plan", "Bots can't run on a ChatGPT plan. Pick another model for this bot.") };
+      }
       if (key?.status === "invalid") {
         return { refusal: refused("bot_key_invalid", "The provider rejected the API key this bot runs on. Update the key, or pick another model for this bot.") };
       }

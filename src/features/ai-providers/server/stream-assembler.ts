@@ -9,8 +9,11 @@ import { createParser } from "eventsource-parser";
  * `stream_options: { include_usage: true }`.
  */
 
-/** AgentKit's names for the two formats `buildAgentKitModel` uses. */
-export type StreamFormat = "openai-chat" | "anthropic";
+/**
+ * AgentKit's names for the two formats `buildAgentKitModel` uses, and OpenAI's Responses API,
+ * whose reply comes back as a Chat Completions body.
+ */
+export type StreamFormat = "openai-chat" | "anthropic" | "openai-responses";
 
 /**
  * Most memory a reply may take, in a Convex action's 64 MiB: at the end, the reply and its
@@ -239,6 +242,96 @@ function anthropicAssembly(keep: Keep): Assembly {
   };
 }
 
+interface ResponseItem extends Fields {
+  type?: string;
+  content?: { type?: string; text?: string; refusal?: string }[];
+}
+
+function openAiResponsesAssembly(keep: Keep): Assembly {
+  const items = new Map<number, ResponseItem>();
+  let end: Fields | undefined;
+  let usage: Fields | undefined;
+
+  const all = () => {
+    const done = byIndex(items);
+    // Each item has an event of its own; the last event is to hold them all as well.
+    return done.length ? done : ((end?.output ?? []) as ResponseItem[]);
+  };
+  const textOf = () => all()
+    .filter(({ type }) => type === "message")
+    .map(({ content }) => (content ?? []).map((part) => part.text ?? part.refusal ?? "").join(""))
+    .filter(Boolean).join("\n\n");
+
+  return {
+    onData(data) {
+      switch (data.type) {
+        case "response.output_item.done": {
+          const item = data.item as ResponseItem;
+          // Reasoning can't be handed back in the format this becomes.
+          if (item.type !== "reasoning") itemAt(items, data.output_index, () => keep(item));
+          return;
+        }
+        case "response.completed":
+        case "response.incomplete":
+          end = keep(data.response as Fields);
+          usage = (end.usage as Fields | null | undefined) ?? undefined;
+          return;
+        case "response.failed":
+          throw providerFailure((data.response as Fields | undefined)?.error);
+        case "error":
+          throw providerFailure(data);
+      }
+      // Anything else repeats a part of an item before it is done.
+    },
+    result() {
+      if (!end) return undefined;
+      const calls = all().filter(({ type }) => type === "function_call");
+      const text = textOf();
+      const reason = (end.incomplete_details as { reason?: unknown } | null | undefined)?.reason;
+      const { input_tokens = 0, output_tokens = 0, total_tokens, input_tokens_details, output_tokens_details } =
+        (usage ?? {}) as { input_tokens?: number; output_tokens?: number } & Fields;
+      return {
+        id: end.id,
+        object: "chat.completion",
+        created: end.created_at,
+        model: end.model,
+        choices: [{
+          index: 0,
+          finish_reason: end.status === "incomplete"
+            ? (reason === "content_filter" ? "content_filter" : "length")
+            : calls.length ? "tool_calls" : "stop",
+          message: {
+            role: "assistant",
+            content: text || (calls.length ? null : ""),
+            ...(calls.length && {
+              tool_calls: calls.map((call) => ({
+                id: call.call_id, type: "function", function: { name: call.name, arguments: call.arguments },
+              })),
+            }),
+          },
+        }],
+        ...(usage && {
+          usage: {
+            prompt_tokens: input_tokens,
+            completion_tokens: output_tokens,
+            total_tokens: total_tokens ?? input_tokens + output_tokens,
+            prompt_tokens_details: { cached_tokens: (input_tokens_details as Fields | undefined)?.cached_tokens ?? 0 },
+            completion_tokens_details: { reasoning_tokens: (output_tokens_details as Fields | undefined)?.reasoning_tokens ?? 0 },
+          },
+        }),
+      };
+    },
+    text: textOf,
+    hasUsage: () => Boolean(usage),
+  };
+}
+
+const ASSEMBLIES: Record<StreamFormat, (keep: Keep) => Assembly> = {
+  "openai-chat": openAiAssembly,
+  anthropic: anthropicAssembly,
+  "openai-responses": openAiResponsesAssembly,
+};
+
 /** A tool call's input. Cut off at the output limit it can't be parsed; the run refuses that call (`markCutOffCalls`). */
 function parseInput(json: string, cutOff: boolean): unknown {
   try {
@@ -281,7 +374,7 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
     checkSize();
     return value;
   };
-  const assembly = format === "anthropic" ? anthropicAssembly(keep) : openAiAssembly(keep);
+  const assembly = ASSEMBLIES[format](keep);
   const parser = createParser({
     onEvent({ data }) {
       pending = 0;
