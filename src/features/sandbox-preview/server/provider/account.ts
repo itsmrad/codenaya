@@ -12,6 +12,9 @@ export const CONNECTION_TAG = "codenayaConnection";
  */
 export const EXPIRY_TAG = "codenayaExpiresAt";
 
+/** Set at create instead of the expiry on one that pauses at its timeout, which has no end of its own. */
+export const KEPT_TAG = "codenayaKept";
+
 /** What E2B's `connect` extends a lifetime to when not told. */
 const CONNECT_MS = 5 * 60_000;
 
@@ -30,9 +33,12 @@ export const forAccount = (provider: TaggedProvider, connectionId: string): Conn
   const { snapshot, createFromSnapshot, deleteSnapshot } = provider;
 
   const tagged = (metadata?: SandboxMeta) => ({ ...metadata, [CONNECTION_TAG]: connectionId });
-  const forCreate = (opts: { timeoutMs: number; metadata: SandboxMeta }) => ({
+  const forCreate = (opts: { timeoutMs: number; metadata: SandboxMeta; pauseOnTimeout?: boolean }) => ({
     timeoutMs: Math.min(opts.timeoutMs, provider.maxSessionMs),
-    metadata: { ...tagged(opts.metadata), [EXPIRY_TAG]: String(Date.now() + provider.maxSessionMs) },
+    metadata: {
+      ...tagged(opts.metadata),
+      ...(opts.pauseOnTimeout ? { [KEPT_TAG]: "true" } : { [EXPIRY_TAG]: String(Date.now() + provider.maxSessionMs) }),
+    },
   });
   const isTagged = (metadata: SandboxMeta) => metadata[CONNECTION_TAG] === connectionId;
   const assertTagged = (metadata: SandboxMeta) => {
@@ -70,7 +76,7 @@ export const forAccount = (provider: TaggedProvider, connectionId: string): Conn
       // Before connecting: that alone extends the lifetime, or resumes a paused sandbox.
       const metadata = await provider.readMetadata(id, { requestTimeoutMs: timeout() });
       assertTagged(metadata);
-      const left = Number(metadata[EXPIRY_TAG]) - Date.now();
+      const left = metadata[KEPT_TAG] === "true" ? provider.maxSessionMs : Number(metadata[EXPIRY_TAG]) - Date.now();
       // Also when the tag is missing: how long it has lived is then unknown.
       if (!(left > 0)) throw new SandboxNotFoundError("Sandbox not found");
       const timeoutMs = Math.min(opts?.timeoutMs ?? CONNECT_MS, left);
@@ -84,6 +90,20 @@ export const forAccount = (provider: TaggedProvider, connectionId: string): Conn
     list: async (query) =>
       (await provider.list({ ...query, metadata: tagged(query.metadata) }))
         .filter(({ metadata }) => isTagged(metadata))
+        .map((listed) => ({ ...listed, account: connectionId })),
+    pause: provider.pause && (async (id, opts) => {
+      const timeout = sharedTimeout(opts?.requestTimeoutMs);
+      assertTagged(await provider.readMetadata(id, { requestTimeoutMs: timeout() }));
+      await provider.pause!(id, { requestTimeoutMs: timeout() });
+    }),
+    readMetadata: async (id, opts) => {
+      const metadata = await provider.readMetadata(id, opts);
+      assertTagged(metadata);
+      return metadata;
+    },
+    listEvery: async (metadata, opts) =>
+      (await provider.listEvery(tagged(metadata), opts))
+        .filter((listed) => isTagged(listed.metadata))
         .map((listed) => ({ ...listed, account: connectionId })),
     listStarted: async (opts) =>
       (await provider.listEvery(tagged(), opts)).filter(({ metadata }) => isTagged(metadata)).map(({ id }) => id),
