@@ -815,7 +815,7 @@ export const ProjectIdView = ({
               activeView !== "board" && "invisible"
             )}
           >
-            <ProjectSwarmBoard projectId={projectId} />
+            <ProjectSwarmBoard projectId={projectId} onShowChat={showChat} />
           </div>
         )}
         <div

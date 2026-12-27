@@ -6,15 +6,16 @@ import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
 import { userConvexClient } from "./convex-client";
 
-// The swarm board (S4): seeded agentTasks rows stream status changes in, and
+// A swarm's helpers in the chat: seeded agentTasks rows stream status changes in, and
 // the composer's Swarm mode sends mode "swarm". No LLM runs.
-test.describe("chat swarm board", () => {
+// Scroll, focus, phone and keyboard are in browser-harness/journeys/helpers.spec.ts.
+test.describe("swarm helpers in the chat", () => {
   test.skip(
     !hasClerkCredentials() || !hasInternalKey(),
     "Needs CLERK_SECRET_KEY, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY and CODENAYA_CONVEX_INTERNAL_KEY",
   );
 
-  test("shows workers live, expands a log and cancels unfinished workers", async ({ page }) => {
+  test("shows helpers live, opens their windows and cancels unfinished ones", async ({ page }) => {
     test.setTimeout(120_000);
     const errors = collectConsoleErrors(page);
     await signIn(page);
@@ -29,57 +30,38 @@ test.describe("chat swarm board", () => {
       await page.goto(`/projects/${projectId}?engine=webcontainer`);
       await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 
-      const board = page.getByRole("region", { name: "Swarm board" });
-      await expect(board.getByText(/^Swarm · 1 lead · 3 workers · \d+:\d\d · 1 done$/)).toBeVisible({ timeout: 60_000 });
-      await expect(board.getByText("Delegated 2 tasks")).toBeVisible();
-      const row = (title: string) => board.getByRole("button", { name: new RegExp(title) });
-      const nested = board.getByRole("list", { name: "Page sections workers" });
-      await expect(nested.getByRole("button")).toHaveCount(2);
-      await expect(nested.getByRole("button", { name: /Hero section/ })).toBeVisible();
-      await expect(nested.getByRole("button", { name: /Pricing table/ })).toBeVisible();
-      await expect(nested.getByRole("button", { name: /Footer/ })).toHaveCount(0);
-      await expect(row("Hero section")).toContainText("Done");
-      await expect(row("Pricing table")).toContainText("Running");
-      await expect(row("Footer")).toContainText("Queued");
+      const chat = page.getByTestId("chat-panel");
+      const line = (title: string, status: string) => chat.getByRole("button", { name: `Open ${title}, ${status}`, exact: true });
+      const windowOf = (title: string) => chat.getByRole("region", { name: title, exact: true });
+      await expect(line("Page sections, 2 workers", "Running")).toBeVisible({ timeout: 60_000 });
+      await expect(line("Footer", "Queued")).toBeVisible();
+      await expect(line("Hero section", "Done")).toHaveCount(0);
 
-      // Expanding a worker shows its own step log.
-      const hero = row("Hero section");
-      await expect(hero).toHaveAttribute("aria-expanded", "false");
-      await hero.click();
-      await expect(hero).toHaveAttribute("aria-expanded", "true");
-      await expect(board.getByText("Added the hero section.")).toBeVisible();
-      await expect(hero).toContainText("Self-check ok");
-      await expect(board.getByText("Self-check: scoped-ok", { exact: true })).toBeVisible();
-      await hero.focus();
-      await expect(hero).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(hero).toHaveAttribute("aria-expanded", "false");
+      await line("Page sections, 2 workers", "Running").click();
+      const sections = windowOf("Page sections");
+      const workers = sections.getByRole("list", { name: "Workers of Page sections" });
+      await expect(workers.getByRole("button")).toHaveCount(2);
+      await line("Hero section", "Done").click();
+      const hero = windowOf("Hero section");
+      await expect(hero.getByText("Added the hero section.")).toBeVisible();
+      await expect(hero.getByText("self-check ok")).toBeVisible();
+      await hero.getByRole("button", { name: "Back to Page sections" }).click();
 
-      // A status change streams in without a reload.
+      // A status change streams in without a reload, in the window that is open.
+      await line("Pricing table", "Running").click();
+      const pricing = windowOf("Pricing table");
+      await expect(pricing.getByRole("button", { name: "Stop this helper" })).toBeVisible();
       await swarm.finishPricing();
-      await expect(row("Pricing table")).toContainText("Done");
-      await expect(row("Pricing table")).toContainText("Self-check skipped");
-      await row("Pricing table").click();
-      await expect(board.getByText("Self-check: skipped (limit of 2 per run reached)", { exact: true })).toBeVisible();
-      await expect(board.getByText(/ · 2 done$/)).toBeVisible();
+      await expect(pricing.getByText("self-check skipped")).toBeVisible();
+      await pricing.getByText("Details").click();
+      await expect(pricing.getByText("skipped (limit of 2 per run reached)", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(line("Pricing table", "Done")).toBeFocused();
+      await page.keyboard.press("Escape");
 
-      // Stopping the parent run shows its unfinished workers as cancelled.
+      // Stopping the parent run shows its unfinished helpers as cancelled.
       await swarm.cancel();
-      await expect(row("Footer")).toContainText("Cancelled");
-      await expect(row("Hero section")).toContainText("Done");
-      for (const [width, height] of [[1280, 900], [390, 844]]) {
-        await page.setViewportSize({ width, height });
-        // Mobile chat is a tab; the desktop's selected Preview view can hide it.
-        if (width < 768) await page.getByRole("tab", { name: "Chat", exact: true }).click();
-        for (const theme of ["light", "dark"]) {
-          await page.evaluate((value) => document.documentElement.classList.toggle("dark", value === "dark"), theme);
-          await expect(nested.getByRole("button", { name: /Hero section/ })).toBeVisible();
-          // Hovered nested row: the tile, guide line and chips must all stay inside the card.
-          await row("Hero section").hover();
-          expect(await board.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-          await test.info().attach(`swarm-board-${width}-${theme}`, { body: await board.screenshot(), contentType: "image/png" });
-        }
-      }
+      await expect(line("Footer", "Cancelled")).toBeVisible();
     } finally {
       await user.mutation(api.projects.remove, { id: projectId }).catch(() => {});
     }

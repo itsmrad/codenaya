@@ -197,7 +197,7 @@ describe("a request for an environment variable", () => {
 test("the chat loads the card with this project's first question", async () => {
   const notices = createElement(ChatNotices, {
     projectId: PROJECT, conversationId: null, model: { modelId: DEFAULT_AGENT_MODEL_ID, keyId: "k1" },
-    mode: "build", continuingSwarm: false,
+    mode: "build", continuingSwarm: false, covered: false,
   });
   data.questions = [question({ projectId: "p2" })];
   await render(notices);

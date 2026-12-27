@@ -86,7 +86,7 @@ export const messageStepValidator = v.object({
   // words. Absent on failed checks and on older steps.
   checks: v.optional(v.object({ checked: v.array(v.string()), notChecked: v.array(v.string()) })),
   // What became of a swarm helper ("Pages finished"): the helper it is about (ADR 0027).
-  agentTaskId: v.optional(v.string()),
+  agentTaskId: v.optional(v.id("agentTasks")),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */

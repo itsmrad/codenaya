@@ -3,7 +3,7 @@
 import { formatDuration } from "@/lib/format-duration";
 import { useNow } from "@/hooks/use-now";
 
-import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ChevronRightIcon } from "lucide-react";
 
@@ -63,7 +63,7 @@ const MarkGlyph = ({ name, animate, className }: { name: GlyphName; animate?: bo
 const liveGlyph = (tool = ""): GlyphName =>
   FILE_WRITE_TOOLS.has(tool) ? "writing" : tool === "readFiles" || tool === "listFiles" || tool === "searchFiles" ? "reading" : tool ? "running" : "thinking";
 
-/** Shared by every file chip so run logs, swarm rows and changed files read alike. */
+/** Shared by every file chip so run logs, a helper's files and changed files read alike. */
 const CHIP = "inline-flex h-6 min-w-0 items-center rounded-[6px] bg-muted px-2 text-xs";
 
 interface FileChipProps {
@@ -71,7 +71,7 @@ interface FileChipProps {
   onOpen?: (path: string) => void;
   /** A skill, URL or env var name rather than a project file. */
   label?: boolean;
-  /** Show the whole path, for swarm rows. */
+  /** Show the whole path, for a helper's own files. */
   full?: boolean;
 }
 
@@ -328,22 +328,19 @@ const RunRowView = ({
   );
 };
 
-/** The log of expanded swarm rows, without another run header. */
+/** A run's rows, without its header. */
 export const AgentRunLog = ({
-  steps,
-  live,
-  failed,
-  onOpenFile,
+  list,
+  newFrom = Infinity,
+  ...row
 }: {
-  steps: AgentStep[];
-  live: boolean;
-  /** The task failed, so a step it left open failed too. */
-  failed?: boolean;
-  onOpenFile?: (path: string) => void;
-}) => (
-  <div className={MARGIN}>
-    {rows({ steps, failed }, live).map((row) => (
-      <RunRowView key={row.key} row={row} live={live} onOpenFile={onOpenFile} />
+  list: RunRow[];
+  /** Rows from here on just arrived, and fade up. */
+  newFrom?: number;
+} & Pick<ComponentProps<typeof RunRowView>, "added" | "live" | "onOpenFile">) => (
+  <div>
+    {list.map((entry, index) => (
+      <RunRowView key={entry.key} row={entry} entryIndex={index >= newFrom ? index - newFrom : undefined} {...row} />
     ))}
   </div>
 );
@@ -457,7 +454,7 @@ const CheckScope = ({ checked, notChecked }: BuildCheckScope) => (
   </div>
 );
 
-/** A message the user added to the run, and when the agent read it. */
+/** What stands between the steps of a run: a message the user added, when the agent read it, or the helpers it called. */
 export interface AddedMessage {
   id: string;
   at: number;
@@ -477,6 +474,8 @@ interface AgentRunProps {
   proofTried?: boolean;
   /** Oldest first. In their places while the run is open, under its summary when it is folded. */
   added?: AddedMessage[];
+  /** Who works while the agent itself does nothing. */
+  waitsFor?: string;
   status: "processing" | "completed" | "cancelled";
   startedAt: number;
   completedAt?: number;
@@ -513,17 +512,19 @@ const LiveLabel = ({
   line,
   reply,
   progress,
+  waitsFor,
 }: {
   /** "Step 3 of 6 · …" from the run's checklist, shown in place of the step. */
   progress: string | null;
   line: StepLine | null;
   reply: { projectId: Id<"projects">; messageId: Id<"messages"> } | null;
+  waitsFor?: string;
 }) => {
   const writing = Boolean(useLiveText(line || progress ? null : reply)?.text);
   return (
     <span className="min-w-0 truncate">
       {/* The glyph beside it moves; the dots would say the same again. */}
-      {progress ?? (line ? currentLabel(line).replace(/…$/, "") : writing ? "Writing…" : currentLabel(line))}
+      {progress ?? (line ? currentLabel(line).replace(/…$/, "") : writing ? "Writing…" : waitsFor ? `Waiting for ${waitsFor}…` : currentLabel(line))}
     </span>
   );
 };
@@ -540,6 +541,7 @@ export const AgentRun = ({
   canFixPoints = false,
   proofTried,
   added = [],
+  waitsFor,
   status,
   startedAt,
   completedAt,
@@ -662,6 +664,7 @@ export const AgentRun = ({
                 <LiveLabel
                   progress={liveTodoProgress(todos, current?.line?.step.tool)}
                   line={current?.line ?? null}
+                  waitsFor={waitsFor}
                   reply={projectId && messageId ? { projectId, messageId } : null}
                 />
               )}{" "}
@@ -751,23 +754,15 @@ export const AgentRun = ({
           {live && proofPoints.length > 0
             ? <ProofPointList points={proofPoints} live />
             : todos.length > 0 && <RunTodoList todos={todos} live={live} />}
-          <div>
-            {list.map((row, index) => (
-              <RunRowView
-                key={row.key}
-                row={row}
-                added={added}
-                live={live}
-                entryIndex={index >= batch.start ? index - batch.start : undefined}
-                onOpenFile={onOpenFile}
-              />
-            ))}
-          </div>
+          <AgentRunLog list={list} added={added} live={live} newFrom={batch.start} onOpenFile={onOpenFile} />
         </CollapsibleContent>
       )}
       {(hidden || !open) && added.length > 0 && (
         <div className="mt-2.25 space-y-2">
-          {added.map(({ id, node }) => <Fragment key={id}>{node}</Fragment>)}
+          {/* A swarm's main agent answered meanwhile (ADR 0027): a question doesn't stay without its answer. */}
+          {added.some(({ id }) => id === "helpers")
+            ? <AgentRunLog list={list.filter(({ kind }) => kind === "words" || kind === "added")} added={added} live={live} />
+            : added.map(({ id, node }) => <Fragment key={id}>{node}</Fragment>)}
         </div>
       )}
       {(wrote || outcome) && (

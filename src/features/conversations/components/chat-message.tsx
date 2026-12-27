@@ -47,7 +47,8 @@ import { PlanEditor } from "./plan-editor";
 import { ReplyText } from "./reply-text";
 import { ShipCard } from "./ship-card";
 import { parseSuggestion } from "../suggestions";
-import { SwarmBoard } from "./swarm-board";
+import { helperStatus, swarmSoloReason } from "../swarm-status";
+import { helpersInRun } from "./helper-list";
 import type { RunCredits } from "../hooks/use-resend";
 import { RunEndingCard, endingCard } from "./run-ending-card";
 import { type StuckRetry, StuckRunCard } from "./stuck-run-card";
@@ -360,6 +361,9 @@ export const AssistantMessage = ({
     }
   };
   const tasks = useAgentTasks(message.mode === "swarm" ? message._id : null);
+  const helpers = helpersInRun(message, tasks, steps);
+  const between = helpers ? [...(added ?? []), ...helpers].sort((a, b) => a.at - b.at) : added;
+  const solo = tasks?.length === 0 && status !== "cancelled" && swarmSoloReason(message.steps ?? [], status === "processing");
 
   const restoreAction = onRestore && status !== "processing" && (
     <MessageAction
@@ -420,7 +424,7 @@ export const AssistantMessage = ({
     />
   );
 
-  const run = (status === "processing" || steps.length > 0 || added || message.todos || message.proofPoints) && (
+  const run = (status === "processing" || steps.length > 0 || between || message.todos || message.proofPoints) && (
     <AgentRun
       steps={steps}
       todos={message.todos}
@@ -428,7 +432,8 @@ export const AssistantMessage = ({
       proofPictureUrls={saved.proofPictureUrls}
       proofTried={message.proofCheckedAt !== undefined}
       canFixPoints={isLast && Boolean(onRetry)}
-      added={added}
+      added={between}
+      waitsFor={helpers && tasks?.some((task) => ["queued", "running"].includes(helperStatus(task, status))) ? "helpers" : undefined}
       status={status}
       startedAt={message._creationTime}
       completedAt={message.completedAt}
@@ -445,12 +450,9 @@ export const AssistantMessage = ({
   );
 
   return (
-    <div data-message-id={message._id} className={cn("group/msg relative flex w-full flex-col gap-3", message.mode !== "swarm" && MARGIN)}>
-      {message.mode === "swarm" ? (
-        <SwarmBoard message={message} tasks={tasks} onOpenFile={onOpenFile}>
-          {run ? <div className={MARGIN}>{run}</div> : undefined}
-        </SwarmBoard>
-      ) : run}
+    <div data-message-id={message._id} className={cn("group/msg relative flex w-full flex-col gap-3", MARGIN)}>
+      {run}
+      {solo && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Built solo: {solo}</p>}
       {message.pinCheck && <PinCheck check={message.pinCheck} pictures={saved.pinPictures} />}
       {status === "cancelled" && steps.length === 0 && !ending && (
         <p className="text-sm text-muted-foreground">Request cancelled</p>

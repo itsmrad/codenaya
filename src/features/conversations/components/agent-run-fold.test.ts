@@ -110,3 +110,17 @@ it("leaves finished steps out of a quiet chat, but not what failed or what the u
   expect(button(/^Worked for.*1 error/)).toBeTruthy();
   expect(host.textContent).not.toContain("c.ts");
 });
+
+it("keeps a swarm's talk when it folds: the user's question, the answer and what became of each helper", async () => {
+  const said = (id: string, text: string, startedAt: number, extra: Partial<AgentStep> = {}): AgentStep =>
+    ({ id, kind: "thinking", words: true, text, status: "done", startedAt, ...extra });
+  const talk = [
+    tool("d", "delegateTasks", "Menu"), said("answer", "Yes, both get one.", 30),
+    said("helper-menu", "Menu finished", 40, { agentTaskId: "menu" as AgentStep["agentTaskId"] }),
+  ];
+  const added = [{ id: "helpers", at: 1, node: "Menu, Done" }, { id: "question", at: 20, node: "Dark mode?" }, { id: "helper-menu", at: 40, node: "Menu finished, open" }];
+  await act(async () => root.render(createElement(AgentRun, { steps: talk, added, status: "completed", startedAt: 0, completedAt: 1_000 })));
+  expect(button(/^Worked for/).getAttribute("aria-expanded")).toBe("false");
+  expect(host.textContent).toMatch(/Dark mode\?.*Yes, both get one\..*Menu finished, open/);
+  expect(host.textContent!.match(/Menu finished/g)).toHaveLength(1);
+});

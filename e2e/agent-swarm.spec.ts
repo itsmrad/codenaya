@@ -103,7 +103,7 @@ test.describe.serial("agent swarm run", () => {
     const trigger = page.getByRole("combobox", { name: "Agent model" });
     await trigger.click();
     await page.getByRole("group", { name: new RegExp(label) }).getByRole("option", { name: STUB_MODEL }).click();
-    await expect(trigger).toHaveText(STUB_MODEL);
+    await expect(trigger).toContainText(STUB_MODEL);
     const modes = page.getByRole("radiogroup", { name: "Message mode" });
     await modes.getByRole("radio", { name: "Swarm" }).click();
     await expect(modes.getByRole("radio", { name: "Swarm" })).toBeChecked();
@@ -115,8 +115,9 @@ test.describe.serial("agent swarm run", () => {
     return (await sent).postDataJSON() as { conversationId: string; model: unknown; mode: string };
   };
 
-  const board = () => page.getByRole("region", { name: "Swarm board" }).last();
-  const row = (name: string) => board().getByRole("button", { name });
+  /** A helper's line in the open chat. */
+  const line = (title: string, status: string) => page.getByRole("button", { name: `Open ${title}, ${status}`, exact: true });
+  const windowOf = (title: string) => page.getByRole("region", { name: title, exact: true });
 
   test("the orchestrator delegates two pages and both workers finish with their files", async () => {
     test.setTimeout(240_000);
@@ -124,13 +125,13 @@ test.describe.serial("agent swarm run", () => {
     expect((await sendSwarm()).mode).toBe("swarm");
 
     await expect(page.getByText(ORCHESTRATOR_REPLY)).toBeVisible({ timeout: 180_000 });
-    await expect(row("Orchestrator: Coordinate the build, Done")).toBeVisible();
     for (const { title, path } of TASKS) {
-      const worker = row(`Worker: ${title}, Done`);
-      await expect(worker).toBeVisible();
-      await expect(worker).toContainText(path);
+      await line(title, "Done").click();
+      const helper = windowOf(title);
+      await expect(helper.getByText(`Build the ${title.toLowerCase()}.`)).toBeVisible();
+      await expect(helper.getByText(`Wrote ${path}.`)).toBeVisible();
+      await helper.getByRole("button", { name: "Back to orchestrator" }).click();
     }
-    await expect(board().getByText(/^Swarm · 2 workers · \d+:\d\d · 2 done$/)).toBeVisible();
 
     // Both files landed in the one file tree; the explorer lives on the Code tab.
     await page.getByRole("tab", { name: "Code" }).click();
@@ -151,7 +152,7 @@ test.describe.serial("agent swarm run", () => {
     try {
       await sendSwarm();
       for (const { title } of TASKS) {
-        await expect(row(`Worker: ${title}, Running`)).toBeVisible({ timeout: 120_000 });
+        await expect(line(title, "Running")).toBeVisible({ timeout: 120_000 });
       }
       await expect(page.getByText(STARTED_REPLY)).toBeVisible({ timeout: 60_000 });
       await check(release);
@@ -164,19 +165,32 @@ test.describe.serial("agent swarm run", () => {
   test("the orchestrator answers a question while both workers are busy", async () => {
     test.setTimeout(240_000);
     await withBusyWorkers(async (release) => {
+      // A helper is watched in its own window, and what is in the message box waits there.
+      const input = page.getByPlaceholder("Describe a change or ask a question…");
+      await input.fill("A draft for later");
+      await line(TASKS[0].title, "Running").click();
+      await expect(windowOf(TASKS[0].title).getByRole("button", { name: "Stop this helper" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(line(TASKS[0].title, "Running")).toBeFocused();
+      await expect(input).toHaveValue("A draft for later");
+
       // Enter sends it straight to a swarm's orchestrator, without a choice first.
-      const input = page.getByRole("textbox", { name: "Message" });
       await input.fill(QUESTION);
       await input.press("Enter");
       await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 60_000 });
       for (const { title } of TASKS) {
-        await expect(row(`Worker: ${title}, Running`)).toBeVisible();
+        await expect(line(title, "Running")).toBeVisible();
       }
 
       release();
       await expect(page.getByText(ORCHESTRATOR_REPLY)).toBeVisible({ timeout: 120_000 });
+      // What became of each helper stays in the chat, and opens its window.
       for (const { title } of TASKS) {
-        await expect(page.getByText(`${title} finished`)).toBeVisible();
+        const ended = page.getByRole("button", { name: `${title} finished`, exact: true });
+        // The run folds when it ends, and shows the link twice until it has.
+        await expect(ended).toHaveCount(1);
+        await ended.click();
+        await windowOf(title).getByRole("button", { name: "Back to orchestrator" }).click();
       }
     });
   });
@@ -185,9 +199,8 @@ test.describe.serial("agent swarm run", () => {
     test.setTimeout(240_000);
     await withBusyWorkers(async () => {
       await page.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(row("Orchestrator: Coordinate the build, Cancelled")).toBeVisible({ timeout: 60_000 });
       for (const { title } of TASKS) {
-        await expect(row(`Worker: ${title}, Cancelled`)).toBeVisible();
+        await expect(line(title, "Cancelled")).toBeVisible({ timeout: 60_000 });
       }
     });
   });

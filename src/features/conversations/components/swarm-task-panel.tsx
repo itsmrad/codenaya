@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { RotateCcwIcon, SquareIcon } from "lucide-react";
 
@@ -15,51 +15,21 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { convexErrorMessage } from "@/lib/convex-error";
-import { cn } from "@/lib/utils";
 
 import type { Doc } from "../../../../convex/_generated/dataModel";
 import { useStopAgentTask } from "../hooks/use-agent-tasks";
 import { useChatSendBlock, useQueueChatMessage } from "../hooks/use-queue-chat-message";
 import { MAX_CORRECTION_CHARS, repeatTaskMessage } from "../repeat-task";
-import { useChatStore } from "../store/use-chat-store";
 import type { SwarmTask } from "../swarm-status";
-import { FileChip } from "./agent-run";
 
-/** An owned path can be a folder, which the editor can't open. */
-const isFilePath = (path: string) => /\.[^/]+$/.test(path);
-
-/** The task a helper was given and the files it owned, in its opened board row. */
-export const SwarmTaskBrief = ({ task, onOpenFile }: { task: SwarmTask; onOpenFile?: (path: string) => void }) => {
-  const [expanded, setExpanded] = useState(false);
-  // About three lines in a narrow chat.
-  const long = task.brief.length > 120 || task.brief.split("\n").length > 3;
-  return (
-    <div className="space-y-2 pr-2 pl-10 text-xs text-muted-foreground">
-      <div>
-        <p className="font-medium text-foreground">Its task</p>
-        <p className={cn("mt-0.5 whitespace-pre-wrap [overflow-wrap:anywhere]", long && !expanded && "line-clamp-3")}>{task.brief}</p>
-        {long && (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((value) => !value)}
-            className="mt-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-9"
-          >
-            {expanded ? "Show less" : "Show the whole task"}
-          </button>
-        )}
-      </div>
-      <div>
-        <p className="font-medium text-foreground">Its files</p>
-        <div className="mt-1 flex min-w-0 flex-wrap gap-1">
-          {task.ownedPaths.map((path) => (
-            <FileChip key={path} path={path} full onOpen={isFilePath(path) ? onOpenFile : undefined} />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-};
+/** The bar at the end of a helper's window, in the place and the look of the message box. */
+const ActionBar = ({ label, text, children }: { label?: string; text: string; children?: ReactNode }) => (
+  <div role={label ? "group" : undefined} aria-label={label} className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border bg-card px-4 py-3.5">
+    <p className="min-w-0 flex-1 basis-36 text-sm text-muted-foreground">{text}</p>
+    {children}
+  </div>
+);
+const ACTION = "max-md:h-11 pointer-coarse:h-11";
 
 const StopTask = ({ task }: { task: SwarmTask }) => {
   const stopTask = useStopAgentTask();
@@ -75,15 +45,15 @@ const StopTask = ({ task }: { task: SwarmTask }) => {
     }
   };
   return (
-    <>
-      <Button type="button" size="sm" variant="outline" disabled={stopping} onClick={() => void stop()}>
+    <ActionBar
+      label={`Actions for ${task.title}`}
+      text={`If you stop it, its current step still finishes.${task.role === "sub-orchestrator" ? " Its workers stop too." : ""}`}
+    >
+      <Button type="button" size="sm" variant="outline" className={ACTION} disabled={stopping} onClick={() => void stop()}>
         <SquareIcon aria-hidden className="size-3.5" />
         {stopping ? "Stopping…" : "Stop this helper"}
       </Button>
-      <p className="min-w-0 text-xs text-muted-foreground">
-        {task.role === "sub-orchestrator" ? "Its workers stop too. " : ""}The step it is on still finishes.
-      </p>
-    </>
+    </ActionBar>
   );
 };
 
@@ -91,12 +61,9 @@ const RepeatTask = ({ task, message }: { task: SwarmTask; message: Doc<"messages
   const [open, setOpen] = useState(false);
   const [change, setChange] = useState("");
   const queueChatMessage = useQueueChatMessage();
-  const selectConversation = useChatStore((state) => state.selectConversation);
   const sending = useChatSendBlock(message.projectId) !== null;
 
   const send = () => {
-    // The Agent board can show a run of another chat than the open one, and the open one sends.
-    selectConversation(message.projectId, message.conversationId);
     queueChatMessage({
       projectId: message.projectId,
       text: repeatTaskMessage(task, change),
@@ -109,10 +76,12 @@ const RepeatTask = ({ task, message }: { task: SwarmTask; message: Doc<"messages
 
   return (
     <>
-      <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => setOpen(true)}>
-        <RotateCcwIcon aria-hidden className="size-3.5" />
-        Repeat or correct
-      </Button>
+      <ActionBar label={`Actions for ${task.title}`} text="Do this part again, or say what should change.">
+        <Button type="button" size="sm" variant="outline" className={ACTION} disabled={sending} onClick={() => setOpen(true)}>
+          <RotateCcwIcon aria-hidden className="size-3.5" />
+          Repeat or correct
+        </Button>
+      </ActionBar>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -147,18 +116,11 @@ const RepeatTask = ({ task, message }: { task: SwarmTask; message: Doc<"messages
 
 /** What the user can do with one helper: stop it during the run, repeat or correct its part afterwards. */
 export const SwarmTaskActions = ({ task, message }: { task: SwarmTask; message: Doc<"messages"> }) => {
-  const live = message.status === "processing";
-  const unfinished = task.status === "queued" || task.status === "running";
-  if (live && !unfinished) {
-    return task.stoppedByUser ? (
-      <p className="pr-2 pl-10 text-xs text-muted-foreground">
-        The step it is on still finishes. You can repeat this part when the run is over.
-      </p>
-    ) : null;
-  }
+  if (message.status !== "processing") return <RepeatTask task={task} message={message} />;
+  if (task.status === "queued" || task.status === "running") return <StopTask task={task} />;
   return (
-    <div role="group" aria-label={`Actions for ${task.title}`} className="flex flex-wrap items-center gap-2 pt-1 pr-2 pl-10">
-      {live ? <StopTask task={task} /> : <RepeatTask task={task} message={message} />}
-    </div>
+    <ActionBar
+      text={`${task.stoppedByUser ? "Its current step still finishes. " : ""}You can repeat or correct this part when the whole run is over.`}
+    />
   );
 };

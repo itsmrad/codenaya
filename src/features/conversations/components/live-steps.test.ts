@@ -12,6 +12,7 @@ vi.mock("convex/react", async (original) => ({
   ...(await original<object>()),
   useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) =>
     args === "skip" ? undefined : results[getFunctionName(query)],
+  useQueries: () => ({}),
   useMutation: () => () => undefined,
 }));
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined, useRestoreInfo: () => undefined }));
@@ -63,11 +64,23 @@ it("says that a running reply is writing", () => {
   expect(renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true }))).toContain("Writing…");
 });
 
-it("shows a running swarm's live steps on the agent board", () => {
+it("says that a swarm's main agent waits for its helpers, until the last has ended", () => {
+  const helper = { _id: "task", _creationTime: 0, taskId: "menu", role: "worker", title: "Menu", status: "running", steps: [], ownedPaths: [], startedAt: 0, updatedAt: 0 };
+  const shown = () => renderToStaticMarkup(createElement(AssistantMessage, { message: { ...reply, mode: "swarm" }, isLast: true }));
+  results["conversations:getActiveRun"] = undefined;
+  results["conversations:getLiveText"] = undefined;
+  results["agentTasks:listForMessage"] = [helper];
+  expect(shown()).toContain("Waiting for helpers…");
+  results["agentTasks:listForMessage"] = [{ ...helper, status: "done" }];
+  expect(shown()).toContain("Thinking…");
+});
+
+it("counts a running swarm's live steps on the agent board", () => {
   results["conversations:getByProject"] = [{ _id: reply.conversationId }];
   results["conversations:getMessages"] = [{ ...reply, mode: "swarm" }];
+  results["conversations:getActiveRun"] = { messageId: reply._id, steps: [{ ...writing, status: "done" }], firstBuild: false };
   results["agentTasks:listForMessage"] = [];
-  expect(renderToStaticMarkup(createElement(ProjectSwarmBoard, { projectId }))).toContain("hero.tsx");
+  expect(renderToStaticMarkup(createElement(ProjectSwarmBoard, { projectId, onShowChat: () => {} }))).toContain("1 step done");
 });
 
 it("keeps a run that has been quiet for long a running run", () => {

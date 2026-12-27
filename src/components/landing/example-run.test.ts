@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AI_PROVIDERS } from "@/features/ai-providers/registry";
 import type { AgentStep } from "@/features/conversations/agent-steps";
 import { AgentRunLog } from "@/features/conversations/components/agent-run";
+import { rows } from "@/features/conversations/run-rows";
 import { RUN_STEPS, STREAK_SOURCE } from "./example-run";
 import { streak } from "./streak";
 import { MODELS } from "./your-model";
@@ -18,8 +19,8 @@ const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " 
 
 describe("the example run", () => {
   it("is worded like the chat's own run log", () => {
-    const rows = RUN_STEPS.flatMap((beat) => [...beat.rows]);
-    const steps = rows.map(
+    const shown = RUN_STEPS.flatMap((beat) => [...beat.rows]);
+    const steps = shown.map(
       ({ tool, label, files }, i): AgentStep => ({
         id: String(i),
         kind: tool ? "tool" : "thinking",
@@ -31,9 +32,9 @@ describe("the example run", () => {
       }),
     );
     // One step at a time: a longer log starts with a summary of its steps.
-    const log = steps.map((step) => renderToStaticMarkup(createElement(AgentRunLog, { steps: [step], live: false })));
+    const log = steps.map((step) => renderToStaticMarkup(createElement(AgentRunLog, { list: rows({ steps: [step] }, false), live: false })));
     expect(words(log.join(" "))).toBe(
-      rows.map(({ label, files }) => [label, ...files.map((path) => path.replace("src/", ""))].join(" ")).join(" "),
+      shown.map(({ label, files }) => [label, ...files.map((path) => path.replace("src/", ""))].join(" ")).join(" "),
     );
   });
 
